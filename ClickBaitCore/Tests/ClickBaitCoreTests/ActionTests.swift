@@ -52,6 +52,7 @@ struct CommandParserTests {
         ("Please open up the Notes app.", "open_app", "notes"),
         ("Can you launch System Settings?", "open_app", "system settings"),
         ("Hey ClickBait, open Spotify please", "open_app", "spotify"),
+        ("Hey Deckhand, open Spotify please", "open_app", "spotify"),
         ("Quit Music.", "quit_app", "music"),
         ("Close the Calendar app", "quit_app", "calendar"),
     ])

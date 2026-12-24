@@ -30,13 +30,13 @@ final class AppVolumeTap {
         description.uuid = UUID()
         description.muteBehavior = .mutedWhenTapped
         description.isPrivate = true
-        description.name = "ClickBait volume"
+        description.name = "Deckhand volume"
         guard AudioHardwareCreateProcessTap(description, &tap) == noErr, tap != kAudioObjectUnknown else {
             Log.app.error("Volume: couldn't tap the app (permission, or macOS before 14.2)")
             return nil
         }
         let settings: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "ClickBait volume",
+            kAudioAggregateDeviceNameKey: "Deckhand volume",
             kAudioAggregateDeviceUIDKey: "ClickBait-volume-\(UUID().uuidString)",
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: true,

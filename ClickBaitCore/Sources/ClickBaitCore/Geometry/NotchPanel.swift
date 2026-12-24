@@ -92,6 +92,8 @@ public enum NotchPanel {
     /// The open island (user's choice, 2026-10-20; ClickBait's colours): 640 wide, 160 tall — 8 top, a 34 pt header, 98 pt of
     /// cards, 10 bottom.
     public static let expandedSize = (width: 640.0, height: 160.0)
+    /// Beside an open card, each side: room for the next card's edge to show (`NotchDeck`).
+    public static let deckPeek = 72.0
     /// The shelf (files, AirDrop, note) gets taller cards for its file drop.
     public static let shelfSize = (width: 640.0, height: 176.0)
     /// The Mirror photo booth: a 420 × 236 camera beside its shutter and the last four shots.
@@ -118,10 +120,11 @@ public enum NotchPanel {
     /// `prompter`: Studio's prompter, prompting in the notch — the open notch *is* the prompter,
     /// at its size (user's ask, 2026-11-01: "the thing does not turn into the prompter").
     public static func shape(_ state: State, notch: Rect?, activity: Bool, hud: Bool,
-                             shelf: Bool = false, settings: Bool = false, mirror: Bool = false, chat: Bool = false,
+                             shelf: Bool = false, settings: Bool = false, mirror: Bool = false, chat: Bool = false, deck: Bool = false,
                              prompter: (width: Double, height: Double)? = nil)
         -> (width: Double, height: Double, radius: Double) {
-        let expanded = prompter ?? (settings ? settingsSize : mirror ? mirrorSize : chat ? chatSize : shelf ? shelfSize : expandedSize)
+        var expanded = prompter ?? (settings ? settingsSize : mirror ? mirrorSize : chat ? chatSize : shelf ? shelfSize : expandedSize)
+        if deck { expanded.width += 2 * deckPeek }
         guard let notch else {
             // The volume HUD keeps its full size without a notch (a second display): its wings
             // either side of an empty middle, and the corridor under them.
@@ -153,11 +156,11 @@ public enum NotchPanel {
     /// covers, so menu-bar items either side stay clickable.
     public static func frame(_ state: State, screen: Rect, visible: Rect, notch: Rect?, activity: Bool = false,
                              hud: Bool = false, shelf: Bool = false,
-                             settings: Bool = false, mirror: Bool = false, chat: Bool = false,
+                             settings: Bool = false, mirror: Bool = false, chat: Bool = false, deck: Bool = false,
                              prompter: (width: Double, height: Double)? = nil) -> Rect? {
         guard state != .hidden else { return nil }
         let look = shape(state, notch: notch, activity: activity, hud: hud,
-                         shelf: shelf, settings: settings, mirror: mirror, chat: chat, prompter: prompter)
+                         shelf: shelf, settings: settings, mirror: mirror, chat: chat, deck: deck, prompter: prompter)
         let width = min(look.width + 2 * ear, screen.width - 16)
         let centre = notch?.midX ?? screen.midX
         let x = min(max(centre - width / 2, screen.minX + 8), screen.maxX - 8 - width)

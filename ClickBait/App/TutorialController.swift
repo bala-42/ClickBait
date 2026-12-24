@@ -181,7 +181,7 @@ final class TutorialController {
         }
         let front = NSWorkspace.shared.frontmostApplication
         if blocklist.isBlocked(bundleID: front?.bundleIdentifier) {
-            stop(message: "Tutorial stopped: ClickBait doesn't look at \(front?.localizedName ?? "that app").")
+            stop(message: "Tutorial stopped: Deckhand doesn't look at \(front?.localizedName ?? "that app").")
             return
         }
 

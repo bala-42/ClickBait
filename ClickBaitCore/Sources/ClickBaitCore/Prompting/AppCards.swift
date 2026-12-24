@@ -67,7 +67,7 @@ public enum AppCards {
             Mark unread: Message ▸ Mark ▸ as Unread (⇧⌘U). Junk: Message ▸ Move to Junk. Flag: Message ▸ Flag.
             Signatures: Mail ▸ Settings ▸ Signatures. Rules: Mail ▸ Settings ▸ Rules. Accounts: Mail ▸ Settings ▸ Accounts.
             Search: the search field at the top right of the window.
-            ClickBait never sends mail: the user checks the message and clicks Send.
+            Deckhand never sends mail: the user checks the message and clicks Send.
             """),
         Card(app: "Calendar", aliases: ["Apple Calendar", "iCal"], text: """
             New event: File ▸ New Event (⌘N), or double-click a time. New calendar: File ▸ New Calendar.
@@ -82,7 +82,7 @@ public enum AppCards {
             Send a file or photo: drag it in, or the + button left of the text field. Reply to one message: right-click ▸ Reply.
             Delete a conversation: right-click it ▸ Delete. Pin: right-click ▸ Pin.
             Account: Messages ▸ Settings ▸ iMessage.
-            ClickBait never sends a message: the user presses Return.
+            Deckhand never sends a message: the user presses Return.
             """),
         Card(app: "System Settings", aliases: ["System Preferences", "Settings"], text: """
             Fastest: the search field at the top of the sidebar.
@@ -122,7 +122,7 @@ public enum AppCards {
         Card(app: "Terminal", aliases: [], text: """
             New window ⌘N, new tab ⌘T. Clear the screen ⌘K. Stop a running command ⌃C.
             Colours and font: Terminal ▸ Settings ▸ Profiles. Default shell is zsh (~/.zshrc).
-            ClickBait never runs commands: give the exact command in "code" for the user to copy and run.
+            Deckhand never runs commands: give the exact command in "code" for the user to copy and run.
             """),
         Card(app: "Maps", aliases: ["Apple Maps"], text: """
             Search: the field at the top of the sidebar. Directions: the Directions button (⌘R), then pick driving, walking,

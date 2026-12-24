@@ -16,7 +16,7 @@ enum WindowLayers {
     static func check() {
         assert(notch.rawValue > NSWindow.Level.mainMenu.rawValue, "the notch panel must cover the menu bar")
         assert(dock.rawValue > notch.rawValue, "the dock must stay above the notch panel")
-        assert(guidance.rawValue < NSWindow.Level.mainMenu.rawValue, "guidance stays under the menu bar and ClickBait's own")
+        assert(guidance.rawValue < NSWindow.Level.mainMenu.rawValue, "guidance stays under the menu bar and Deckhand's own")
         assert(NSWindow.Level.screenSaver.rawValue > dock.rawValue, "the companion and peel flight must stay above the dock")
     }
 }

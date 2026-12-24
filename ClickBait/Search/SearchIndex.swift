@@ -445,7 +445,7 @@ actor SearchIndex {
                 items.append(.init(id: "fact:\(fact)", kind: .note, title: fact, place: "remembered", text: ""))
             }
         }
-        for (folder, place) in [("Notes", "ClickBait notes"), ("answers", "saved answers")] {
+        for (folder, place) in [("Notes", "Deckhand notes"), ("answers", "saved answers")] {
             let dir = base.appendingPathComponent(folder)
             for url in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
             where url.pathExtension == "md" {

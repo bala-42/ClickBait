@@ -2,12 +2,20 @@ import ClickBaitCore
 import SwiftUI
 
 extension NotchController.Model {
-    /// The cards, left to right (`NotchDeck`): jobs (the newest beside Studio), then the five.
-    var deck: [Tab] { jobs.reversed().map { .job($0.id) } + Tab.cards }
+    /// The cards, left to right (`NotchDeck`): jobs (the newest beside TempBox), then the seven,
+    /// Home in the middle. Monitor is last, or right after Home while it's live.
+    var deck: [Tab] {
+        var cards = Tab.cards
+        if MonitorModel.shared.live { cards.insert(cards.removeLast(), at: 4) }
+        return jobs.reversed().map { .job($0.id) } + cards
+    }
+
+    /// A card is up, with its neighbours beside it (not the hello, the morning or the prompter).
+    var showsDeck: Bool { tab.isCard && !greeting && morning == nil && !StudioModel.shared.inNotch }
 }
 
 extension NotchController.Model.Tab {
-    static let cards: [Self] = [.mirror, .shelf, .home, .ask, .music]
+    static let cards: [Self] = [.tempBox, .mirror, .shelf, .home, .ask, .music, .monitor]
 
     /// In the deck; settings and the bubbles' pages aren't.
     var isCard: Bool {
@@ -20,10 +28,74 @@ extension NotchController.Model.Tab {
         switch self {
         case .home: "Home"
         case .job: "Background job"
-        case .mirror, .shelf, .ask: IslandPills.pill(for: self, music: nil)?.name
+        case .mirror, .shelf, .ask, .monitor, .tempBox: IslandPills.pill(for: self, music: nil)?.name
         case .music: "Playback"
         case .settings, .gallery, .timer, .volume: nil
         }
+    }
+}
+
+/// The cards either side of the open one, their edges showing: a click brings one in.
+struct DeckPeeks: View {
+    let model: NotchController.Model
+    let onPick: (NotchController.Model.Tab) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            peek(-1)
+            Spacer(minLength: 0)
+            peek(1)
+        }
+        .padding(.top, 44)
+        .padding(.bottom, 14)
+    }
+
+    @ViewBuilder private func peek(_ step: Int) -> some View {
+        let deck = model.deck
+        if let card = NotchDeck.card(from: model.tab, by: step, in: deck) {
+            DeckPeek(card: card, job: model.jobs.first { .job($0.id) == card }?.job, leading: step < 0) { onPick(card) }
+        }
+    }
+}
+
+/// One neighbour: a card in its colour running off the notch's edge, with its bean and name.
+private struct DeckPeek: View {
+    let card: NotchController.Model.Tab
+    let job: BackgroundJob?
+    let leading: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let width = CGFloat(NotchPanel.deckPeek) - 4
+        let pill = IslandPills.pill(for: card, music: nil)
+        let tint = job?.kind.tone.color ?? pill?.tint ?? NotchPalette.secondary
+        let shape = UnevenRoundedRectangle(topLeadingRadius: leading ? 0 : 16, bottomLeadingRadius: leading ? 0 : 16,
+                                           bottomTrailingRadius: leading ? 16 : 0, topTrailingRadius: leading ? 16 : 0, style: .continuous)
+        Button(action: action) {
+            VStack(spacing: 6) {
+                if let pill {
+                    TabBean(pill: pill, size: 26)
+                } else if job != nil {
+                    Image(systemName: "gearshape.fill").font(.system(size: 18)).foregroundStyle(tint)
+                } else {
+                    BeanFace(mood: .idle, eyes: .both(.pill()), size: 26, badge: false)
+                }
+                Text(job == nil ? card.cardName ?? "" : "Job")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(NotchPalette.text)
+                    .lineLimit(1)
+            }
+            .frame(width: width)
+            .frame(maxHeight: .infinity)
+            .background(shape.fill(tint.opacity(hovering ? 0.5 : 0.28)))
+            .overlay(shape.stroke(Color.white.opacity(hovering ? 0.3 : 0.12), lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(job?.question ?? card.cardName ?? "")
+        .accessibilityLabel("\(leading ? "Previous" : "Next") card: \(job?.question ?? card.cardName ?? "")")
     }
 }
 

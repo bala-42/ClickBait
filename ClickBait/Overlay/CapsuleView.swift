@@ -90,7 +90,7 @@ struct DockTileView: View {
         case .failed: state = "failed"
         case .stopped: state = "stopped"
         }
-        return "Background ClickBait, \(state): \(presentation.question)"
+        return "Background job, \(state): \(presentation.question)"
     }
 }
 

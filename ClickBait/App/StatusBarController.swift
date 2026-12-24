@@ -16,7 +16,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     /// How the answering model is doing; read each time the menu opens (set by the app delegate).
     var checkHealth: @MainActor () async -> HealthLadder.Item? = { nil }
     private let answerItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let backgroundCapsulesItem = NSMenuItem(title: "Background ClickBaits", action: nil, keyEquivalent: "")
+    private let backgroundCapsulesItem = NSMenuItem(title: "Background jobs", action: nil, keyEquivalent: "")
     private let backgroundCapsulesMenu = NSMenu()
     private let internetItem = NSMenuItem(title: "Internet: off 🔒", action: nil, keyEquivalent: "")
     private let recentItem = NSMenuItem(title: "Recent Searches", action: nil, keyEquivalent: "")
@@ -111,7 +111,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         let menu = NSMenu()
         internetItem.action = #selector(toggleInternet)
         internetItem.target = self
-        internetItem.toolTip = "Internet Mode: free lookups when you ask; Gemini answers are a separate opt-in. Off every time ClickBait starts."
+        internetItem.toolTip = "Internet Mode: free lookups when you ask; Gemini answers are a separate opt-in. Off every time Deckhand starts."
         menu.addItem(internetItem)
         menu.addItem(.separator())
         menu.delegate = self
@@ -132,7 +132,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.addItem(backgroundCapsulesItem)
         menu.addItem(recentItem)
         let remembered = item("Remembered…", action: #selector(openRemembered), key: "")
-        remembered.toolTip = "What you asked ClickBait to remember, one line each. Edit or delete freely."
+        remembered.toolTip = "What you asked Deckhand to remember, one line each. Edit or delete freely."
         menu.addItem(remembered)
         let notes = item("Notes Folder…", action: #selector(openNotes), key: "")
         notes.toolTip = "Your own .md notes. Lines that fit a question go to the local model."
@@ -164,7 +164,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         soundsItem.action = #selector(toggleSounds)
         soundsItem.target = self
         soundsItem.state = settings.soundCues ? .on : .off
-        soundsItem.toolTip = "A soft sound when a background ClickBait is done, and when ClickBait needs your yes."
+        soundsItem.toolTip = "A soft sound when a background job is done, and when Deckhand needs your yes."
         menu.addItem(soundsItem)
         greetingsItem.action = #selector(toggleGreetings)
         greetingsItem.target = self
@@ -182,8 +182,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         revealCaptureItem.target = self
         menu.addItem(revealCaptureItem)
         menu.addItem(.separator())
-        menu.addItem(item("About ClickBait", action: #selector(openAbout), key: ""))
-        menu.addItem(item("Quit ClickBait", action: #selector(quit), key: "q"))
+        menu.addItem(item("About Deckhand", action: #selector(openAbout), key: ""))
+        menu.addItem(item("Quit Deckhand", action: #selector(quit), key: "q"))
         return menu
     }
 
@@ -245,7 +245,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             statusItem.button?.title = title
             statusItem.button?.font = NSFont.systemFont(ofSize: 10)
         }
-        statusItem.button?.setAccessibilityLabel(on ? "ClickBait, Internet Mode on" : "ClickBait, Internet Mode off")
+        statusItem.button?.setAccessibilityLabel(on ? "Deckhand, Internet Mode on" : "Deckhand, Internet Mode off")
         internetItem.title = on ? "Internet: on 🌐" : "Internet: off 🔒"
         internetItem.state = on ? .on : .off
         recentMenu.removeAllItems()
@@ -346,7 +346,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "ClickBait"
+        image.accessibilityDescription = "Deckhand"
         return image
     }()
 

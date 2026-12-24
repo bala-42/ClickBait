@@ -90,7 +90,7 @@ struct SpeechModelSection: View {
     private func chooseFile() {
         let panel = NSOpenPanel()
         panel.title = "Import a Speech Model"
-        panel.message = "Choose the SpeechModels folder, or a .zip of it, from a Mac where ClickBait has the model (~/Library/Application Support/ClickBait/SpeechModels)."
+        panel.message = "Choose the SpeechModels folder, or a .zip of it, from a Mac where Deckhand has the model (~/Library/Application Support/ClickBait/SpeechModels)."
         panel.prompt = "Import"
         panel.canChooseFiles = true
         panel.canChooseDirectories = true

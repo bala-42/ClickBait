@@ -24,13 +24,13 @@ enum PermissionKind: CaseIterable, Identifiable {
     var reason: String {
         switch self {
         case .microphone:
-            "Lets ClickBait hear your question while you hold Control+Option."
+            "Lets Deckhand hear your question while you hold Control+Option."
         case .camera:
             "Optional: a front-camera mirror and photo booth inside the notch. Photos are kept only if you save them."
         case .screenRecording:
-            "Lets ClickBait see the screen you're asking about. Screenshots never leave your Mac."
+            "Lets Deckhand see the screen you're asking about. Screenshots never leave your Mac."
         case .accessibility:
-            "Lets ClickBait notice the hotkey in any app and aim the pointer at real buttons."
+            "Lets Deckhand notice the hotkey in any app and aim the pointer at real buttons."
         }
     }
 

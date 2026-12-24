@@ -240,7 +240,7 @@ public struct TutorialPlan: Equatable, Sendable {
     /// its chat in front and names it).
     static func realApp(_ name: String) -> String? {
         switch name.lowercased() {
-        case "clickbait": nil
+        case "clickbait", "deckhand": nil
         case "system preferences": "System Settings"
         default: name
         }
@@ -338,7 +338,7 @@ public enum TutorialQuestion {
     /// decision, 2026-10-24: one point can't show a task of several clicks).
     public static func asksToBeShown(_ text: String) -> Bool {
         var words = ImpliedPointer.normalized(text).split(separator: " ").map(String.init)
-        while let first = words.first, ["please", "can", "could", "you", "would", "will", "hey", "clickbait", "just"].contains(first) {
+        while let first = words.first, ["please", "can", "could", "you", "would", "will", "hey", "deckhand", "clickbait", "just"].contains(first) {
             words.removeFirst()
         }
         return words.starts(with: ["show", "me"]) && words.dropFirst(2).first != "how"
@@ -389,7 +389,7 @@ public enum TutorialQuestion {
     }
 
     /// Words people start with before the request itself ("okay, show me…", "so where's…").
-    static let leadIns: Set = ["please", "can", "could", "you", "would", "will", "hey", "clickbait", "okay", "ok",
+    static let leadIns: Set = ["please", "can", "could", "you", "would", "will", "hey", "deckhand", "clickbait", "okay", "ok",
                                "so", "um", "uh", "and", "now", "right", "alright", "then", "just", "oh", "well"]
 
     /// Asks *where* something is — showing where (blue), never how (lavender) — anywhere in
@@ -418,7 +418,7 @@ public enum TutorialQuestion {
 
     public static func isContentRequest(_ text: String) -> Bool {
         var words = ImpliedPointer.normalized(text).split(separator: " ").map(String.init)
-        while let first = words.first, ["please", "can", "could", "you", "would", "will", "hey", "clickbait"].contains(first) {
+        while let first = words.first, ["please", "can", "could", "you", "would", "will", "hey", "deckhand", "clickbait"].contains(first) {
             words.removeFirst()
         }
         return words.first.map(contentVerbs.contains) ?? false
@@ -464,7 +464,7 @@ public enum TutorialQuestion {
     public static func onlyOpens(_ text: String, app: String) -> Bool {
         let filler: Set = ["how", "do", "i", "can", "you", "to", "get", "go", "open", "opening", "launch", "the", "my",
                            "show", "me", "where", "is", "s", "find", "take", "bring", "up", "access", "a", "an", "app",
-                           "mac", "macs", "macbook", "please", "hey", "clickbait", "on", "this", "into", "in", "want",
+                           "mac", "macs", "macbook", "please", "hey", "deckhand", "clickbait", "on", "this", "into", "in", "want",
                            "settings", "setting", "preferences", "preference"]
         let named = Set(ImpliedPointer.normalized(app).split(separator: " ").map(String.init))
         return ImpliedPointer.normalized(text).split(separator: " ").allSatisfy { filler.contains(String($0)) || named.contains(String($0)) }

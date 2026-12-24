@@ -394,8 +394,8 @@ struct DockHandleView: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.15), value: hovering)
-        .help("Show background ClickBaits (click, or shake the pointer here)")
-        .accessibilityLabel("Show background ClickBaits")
+        .help("Show background jobs (click, or shake the pointer here)")
+        .accessibilityLabel("Show background jobs")
         .accessibilityValue("\(model.count) waiting")
     }
 }
@@ -553,7 +553,7 @@ private struct FollowUpThread: View {
         if fromUser { question(text) } else {
             AgentAnswerText(text: text)
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("ClickBait: " + text)
+                .accessibilityLabel("Deckhand: " + text)
         }
     }
 

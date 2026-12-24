@@ -109,7 +109,7 @@ struct DescriptionEditor: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("What does this picture show?").font(.system(size: 13, weight: .semibold)).foregroundStyle(AquaDark.textPrimary)
                     Text(item.title).font(.system(size: 11)).foregroundStyle(AquaDark.textSecondary).lineLimit(1)
-                    Text("Your words are kept over ClickBait's.").font(.system(size: 11)).foregroundStyle(AquaDark.textTertiary)
+                    Text("Your words are kept over Deckhand's.").font(.system(size: 11)).foregroundStyle(AquaDark.textTertiary)
                 }
             }
             TextField("", text: $text, prompt: Text("Describe it in your own words").foregroundStyle(AquaDark.textTertiary), axis: .vertical)
@@ -131,7 +131,7 @@ struct DescriptionEditor: View {
             HStack(spacing: 8) {
                 Button("Describe again") { save("") }
                     .buttonStyle(ResultPillStyle())
-                    .help("Let ClickBait describe it again")
+                    .help("Let Deckhand describe it again")
                 Spacer()
                 Button("Cancel") { done(nil) }
                     .buttonStyle(ResultPillStyle())

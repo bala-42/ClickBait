@@ -22,7 +22,7 @@ struct SavedAnswerTests {
         let text = SavedAnswer.markdown([(.user, "how do I zip a folder?"), (.assistant, "Right-click it ▸ Compress."),
                                          (.user, "and unzip?"), (.assistant, "Double-click the .zip.")],
                                         date: oct20, calendar: calendar)
-        #expect(text.hasPrefix("# how do I zip a folder?\n\n_Saved from ClickBait on 2026-10-20._\n\n**You:** how do I zip a folder?"))
+        #expect(text.hasPrefix("# how do I zip a folder?\n\n_Saved from Deckhand on 2026-10-20._\n\n**You:** how do I zip a folder?"))
         #expect(text.contains("Right-click it ▸ Compress.\n\n**You:** and unzip?\n\nDouble-click the .zip."))
     }
 

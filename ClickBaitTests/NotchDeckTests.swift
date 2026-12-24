@@ -17,12 +17,12 @@ struct NotchDeckTests {
         .init(job: BackgroundJob(question: question, kind: kind, homeBundleID: nil, homePID: nil, conversation: Conversation()), task: nil)
     }
 
-    @Test func homeIsInTheMiddleAndJobsAreLeftOfStudio() throws {
+    @Test func homeIsInTheMiddleAndJobsAreLeftOfTempBox() throws {
         let (notch, _) = try makeNotch()
-        #expect(notch.model.deck == [.mirror, .shelf, .home, .ask, .music])
+        #expect(notch.model.deck == [.tempBox, .mirror, .shelf, .home, .ask, .music, .monitor])
         let newest = entry("b", .answer), oldest = entry("a", .files)
         notch.jobsChanged([newest, oldest])
-        #expect(notch.model.deck == [.job(oldest.id), .job(newest.id), .mirror, .shelf, .home, .ask, .music])
+        #expect(notch.model.deck == [.job(oldest.id), .job(newest.id), .tempBox, .mirror, .shelf, .home, .ask, .music, .monitor])
     }
 
     @Test func browsingMovesEndsTheHintAndKeepsTheCameraOff() throws {
@@ -61,7 +61,7 @@ struct NotchDeckTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let cards: [(String, NotchController.Model.Tab)] = [
             ("job-running", .job(running.id)), ("job-done", .job(done.id)), ("studio", .mirror),
-            ("inventory", .shelf), ("home-hint", .home), ("lookup", .ask), ("playback", .music),
+            ("inventory", .shelf), ("home-hint", .home), ("lookup", .ask), ("playback", .music), ("monitor", .monitor), ("tempbox", .tempBox),
         ]
         for (name, tab) in cards {
             if name == "lookup" { settings.notchDeckSeen = true }

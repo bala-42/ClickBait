@@ -113,7 +113,7 @@ final class Speaker: NSObject {
     /// Plays a sample in Settings.
     func preview() {
         stop()
-        speak("Hi, I'm ClickBait. Hold Control and Option, and ask me anything about your screen.")
+        speak("Hi, I'm Deckhand. Hold Control and Option, and ask me anything about your screen.")
     }
 
     /// The chosen voice, else the best-quality voice for the system language.

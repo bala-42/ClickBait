@@ -1,7 +1,7 @@
 import AppKit
 
 /// Settings → Privacy → Uninstall (idea from Sentient OS's teardown): after a confirmation,
-/// removes everything ClickBait keeps on this Mac and resets only its own permissions, then
+/// removes everything Deckhand keeps on this Mac and resets only its own permissions, then
 /// quits. Ollama, its models and a SearXNG container stay (they aren't ClickBait's); the app
 /// itself goes to the Trash by hand, so a copy being built or tested is never deleted.
 @MainActor
@@ -16,15 +16,15 @@ enum Uninstaller {
     static func confirmAndRun() {
         let alert = NSAlert()
         alert.alertStyle = .critical
-        alert.messageText = "Uninstall ClickBait?"
+        alert.messageText = "Uninstall Deckhand?"
         alert.informativeText = """
-            This deletes everything ClickBait keeps on this Mac: remembered facts, your notes folder, saved answers, \
+            This deletes everything Deckhand keeps on this Mac: remembered facts, your notes folder, saved answers, \
             Vision Memory (what it read and described in your pictures and videos, and your face reference), \
             the speech model, SearXNG settings, debug captures and all of its settings. It also \
-            resets ClickBait's Microphone, Camera, Screen Recording and Accessibility permissions. \
+            resets Deckhand's Microphone, Camera, Screen Recording and Accessibility permissions. \
             Ollama and its models stay.
 
-            ClickBait then quits. Drag it to the Trash to finish.
+            Deckhand then quits. Drag it to the Trash to finish.
             """
         alert.addButton(withTitle: "Uninstall").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")

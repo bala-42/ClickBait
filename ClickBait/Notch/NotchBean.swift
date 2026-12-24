@@ -103,7 +103,7 @@ struct NotchBean: View {
         }
         .help(felt?.reason ?? "")
         .accessibilityElement()
-        .accessibilityLabel("ClickBait, \(base.rawValue)\(felt.map { ", \($0.reason)" } ?? "")")
+        .accessibilityLabel("Deckhand, \(base.rawValue)\(felt.map { ", \($0.reason)" } ?? "")")
     }
 
     /// The glow, tint and badge colour for each mood.

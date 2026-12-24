@@ -17,7 +17,7 @@ enum FileActionError: LocalizedError {
         switch self {
         case .nothingSelected: "Select some files in Finder first."
         case .finderNotAllowed:
-            "ClickBait isn't allowed to read your Finder selection. Turn it on in System Settings → Privacy & Security → Automation."
+            "Deckhand isn't allowed to read your Finder selection. Turn it on in System Settings → Privacy & Security → Automation."
         case .differentFolders: "The selected files need to be in the same folder."
         case .unsupported(let detail): detail
         case .failed(let detail): "That didn't work: \(detail)"

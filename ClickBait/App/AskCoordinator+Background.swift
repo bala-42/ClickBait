@@ -412,7 +412,7 @@ extension AskCoordinator {
         if settings.blocklist.isBlocked(bundleID: frontmost?.bundleIdentifier) {
             let name = frontmost?.localizedName ?? "this app"
             Log.ask.notice("Refused: frontmost app is on the blocklist")
-            show(error: "ClickBait doesn't look at \(name) — it's on your blocklist.")
+            show(error: "Deckhand doesn't look at \(name) — it's on your blocklist.")
             return false
         }
         guard CGPreflightScreenCaptureAccess() else {

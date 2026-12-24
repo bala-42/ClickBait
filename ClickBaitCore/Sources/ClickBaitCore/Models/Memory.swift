@@ -52,7 +52,7 @@ public struct Memory: Equatable, Sendable {
 
     /// The file to write back.
     public var file: String {
-        (["# What ClickBait remembers", "", "One fact per line; edit or delete freely. Newest wins.", ""]
+        (["# What Deckhand remembers", "", "One fact per line; edit or delete freely. Newest wins.", ""]
             + notes.map { "- \($0.date): \($0.text)" }).joined(separator: "\n") + "\n"
     }
 
@@ -105,7 +105,7 @@ public struct Memory: Equatable, Sendable {
     public func block(for question: String) -> String? {
         let lines = relevant(to: question)
         guard !lines.isEmpty else { return nil }
-        return (["What the user asked ClickBait to remember (their own facts; use them when they fit):"]
+        return (["What the user asked Deckhand to remember (their own facts; use them when they fit):"]
             + lines.map { "- \($0)" }).joined(separator: "\n")
     }
 

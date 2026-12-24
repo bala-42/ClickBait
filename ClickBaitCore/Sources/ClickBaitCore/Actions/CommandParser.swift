@@ -11,7 +11,7 @@ public enum CommandParser {
     ]
     /// Polite lead-ins that still make an order: "please open…", "can you open…".
     static let leadIns = [
-        "hey clickbait", "clickbait", "please", "can you", "could you", "would you", "will you", "can u", "go ahead and", "now",
+        "hey deckhand", "deckhand", "hey clickbait", "clickbait", "please", "can you", "could you", "would you", "will you", "can u", "go ahead and", "now",
     ]
 
     public static func parse(_ transcript: String, allowedShortcuts: [String]) -> ActionRequest? {

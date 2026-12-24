@@ -91,15 +91,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.keyEquivalentModifierMask = modifiers
             return item
         }
-        menu("ClickBait", [
-            item("About ClickBait", #selector(AppDelegate.showAbout), ""),
+        menu("Deckhand", [
+            item("About Deckhand", #selector(AppDelegate.showAbout), ""),
             item("Setup and Permissions…", #selector(AppDelegate.showSetup), ","),
             .separator(),
-            item("Hide ClickBait", #selector(NSApplication.hide(_:)), "h"),
+            item("Hide Deckhand", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""),
             .separator(),
-            item("Quit ClickBait", #selector(NSApplication.terminate(_:)), "q"),
+            item("Quit Deckhand", #selector(NSApplication.terminate(_:)), "q"),
         ])
         menu("Edit", [
             item("Undo", Selector(("undo:")), "z"),
@@ -193,11 +193,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Nil is success: never `?? reason` (it turned every start into "isn't ready" while the
         // microphone recorded on, with no stop button: 2026-10-24, as the dock's once did).
         notch.model.voiceStart = { [weak self] in
-            guard let self else { return "ClickBait isn't ready." }
+            guard let self else { return "Deckhand isn't ready." }
             return coordinator.startCardRecording()
         }
         notch.model.voiceFinish = { [weak self] in
-            guard let self else { return .failure(AskCoordinator.CardVoiceError(message: "ClickBait isn't ready.")) }
+            guard let self else { return .failure(AskCoordinator.CardVoiceError(message: "Deckhand isn't ready.")) }
             return await coordinator.finishCardRecording()
         }
         notch.model.voiceCancel = { [weak self] in self?.coordinator.cancelCardRecording() }
@@ -333,13 +333,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         capsules.onFollowUpSend = { [weak self] id, text in self?.coordinator.askInBackground(text, jobID: id) }
         capsules.onCardVoiceStart = { [weak self] in
             // Nil is success: never `?? reason`, which turned every start into a failure.
-            guard let self else { return "ClickBait isn't ready." }
+            guard let self else { return "Deckhand isn't ready." }
             return coordinator.startCardRecording()
         }
         capsules.onCardVoiceCancel = { [weak self] in self?.coordinator.cancelCardRecording() }
         capsules.cardMicrophoneLevel = { [weak self] in self?.coordinator.cardMicrophoneLevel ?? 0 }
         capsules.onCardVoiceFinish = { [weak self] in
-            guard let self else { return .failure(AskCoordinator.CardVoiceError(message: "ClickBait isn't ready.")) }
+            guard let self else { return .failure(AskCoordinator.CardVoiceError(message: "Deckhand isn't ready.")) }
             return await coordinator.finishCardRecording()
         }
         coordinator.onPeel = { [weak self] job in
@@ -1182,7 +1182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings.agentNoticesAsked = true
             let alert = NSAlert()
             alert.messageText = "Tell you when Claude Code or Codex needs you?"
-            alert.informativeText = "ClickBait shows a pill by the cursor when Claude Code needs you or finishes, and when Codex finishes, unless you're already looking at it. For Claude Code it adds two small hooks to its settings (~/.claude/settings.json), beside your own; switching this off in Settings takes them out. Nothing is sent anywhere."
+            alert.informativeText = "Deckhand shows a pill by the cursor when Claude Code needs you or finishes, and when Codex finishes, unless you're already looking at it. For Claude Code it adds two small hooks to its settings (~/.claude/settings.json), beside your own; switching this off in Settings takes them out. Nothing is sent anywhere."
             alert.addButton(withTitle: "Turn on")
             alert.addButton(withTitle: "Not now")
             NSApp.activate()

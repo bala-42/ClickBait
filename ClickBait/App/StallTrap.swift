@@ -25,7 +25,7 @@ final class StallTrap: @unchecked Sendable {
         let top = UInt(bitPattern: pthread_get_stackaddr_np(thread))
         stackBounds = (top - UInt(pthread_get_stacksize_np(thread)))...top
         let watchdog = Thread { [self] in watch() }
-        watchdog.name = "ClickBait stall trap"
+        watchdog.name = "Deckhand stall trap"
         watchdog.qualityOfService = .utility
         watchdog.start()
         Log.app.notice("Stall trap: watching the main thread (freezes over \(Int(self.threshold * 1000), privacy: .public) ms)")

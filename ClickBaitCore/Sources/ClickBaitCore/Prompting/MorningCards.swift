@@ -45,7 +45,7 @@ public enum MorningCards {
         var parts = ["Today is \(day.string(from: now))." + (name.map { " Their name is \($0)." } ?? "")]
         if !events.isEmpty { parts.append("Today's events:\n" + events.prefix(10).map(line).joined(separator: "\n")) }
         if !reminders.isEmpty { parts.append("Reminders due today or overdue:\n" + reminders.prefix(10).map(line).joined(separator: "\n")) }
-        if !facts.isEmpty { parts.append("What they asked ClickBait to remember:\n" + facts.prefix(10).map { "- " + $0 }.joined(separator: "\n")) }
+        if !facts.isEmpty { parts.append("What they asked Deckhand to remember:\n" + facts.prefix(10).map { "- " + $0 }.joined(separator: "\n")) }
         return parts.joined(separator: "\n\n")
     }
 

@@ -144,7 +144,7 @@ struct ChatView: View {
     }
 
     private var title: some View {
-        Text("ClickBait")
+        Text("Deckhand")
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(inNotch ? NotchPalette.secondary : AquaDark.textSecondary)
             .shadow(color: .black.opacity(inNotch ? 0 : 0.5), radius: 0, y: -0.5)  // Aqua's engraved title
@@ -322,7 +322,7 @@ struct ChatView: View {
     private var placeholder: String {
         // Lookup's note: "find …" searches this Mac (user's ask, 2026-11-02).
         if inNotch { return model.messages.isEmpty ? "Ask, or type “find …” to look something up" : "Follow up, or “find …” to look something up" }
-        return model.messages.isEmpty ? "Ask ClickBait…" : "Ask a follow-up…"
+        return model.messages.isEmpty ? "Ask Deckhand…" : "Ask a follow-up…"
     }
 
     private var canSend: Bool {

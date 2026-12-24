@@ -58,7 +58,7 @@ final class TestDriver {
     }
 
     func run(_ names: [String]) async {
-        note("# ClickBait test drive, \(Date().formatted(date: .abbreviated, time: .shortened))")
+        note("# Deckhand test drive, \(Date().formatted(date: .abbreviated, time: .shortened))")
         for name in names {
             note("\n## \(name)")
             switch name {
@@ -615,7 +615,7 @@ final class TestDriver {
         try? await Task.sleep(for: .seconds(1))
         let names = ["welcome", "microphone", "accessibility", "screen-recording", "model", "speech", "ready"]
         for (index, name) in names.enumerated() {
-            if let window = NSApp.windows.first(where: { $0.isVisible && $0.title == "Welcome to ClickBait" }) {
+            if let window = NSApp.windows.first(where: { $0.isVisible && $0.title == "Welcome to Deckhand" }) {
                 move(to: quartz(CGPoint(x: window.frame.midX, y: window.frame.midY)))
             }
             try? await Task.sleep(for: .seconds(name == "ready" ? 6 : 0.8))
@@ -628,7 +628,7 @@ final class TestDriver {
             await click(at: CGPoint(x: button.midX, y: button.midY))
         }
         try? await Task.sleep(for: .seconds(0.6))
-        check(!NSApp.windows.contains { $0.isVisible && $0.title == "Welcome to ClickBait" }, "setup: went through all 7 steps and closed")
+        check(!NSApp.windows.contains { $0.isVisible && $0.title == "Welcome to Deckhand" }, "setup: went through all 7 steps and closed")
     }
 
     /// Opens and folds the notch by hand five times; the frame probe logs each motion
@@ -715,7 +715,7 @@ final class TestDriver {
         let lines = points?.split(separator: "\n").filter { $0.hasPrefix("•") } ?? []
         note("  - point form: \"\((points ?? "").prefix(220))\"")
         check(lines.count >= 2 && points?.contains("Priya") == true, "\"give it to me in point form\" gives points, keeping the facts")
-        let email = "From: Blu Revolution\nI was one of the first to try ClickBait, a fun week project. Thanks for the update!"
+        let email = "From: Blu Revolution\nI was one of the first to try Deckhand, a fun week project. Thanks for the update!"
         let reply = await hooks.coordinator.writeDictation("reply to this email, thank them and ask what they use it for",
                                                            subject: nil, screen: email, app: "Mail")
         note("  - reply: \"\((reply ?? "").prefix(260))\"")
@@ -748,7 +748,7 @@ final class TestDriver {
     }
 
     private func ask(_ question: String) {
-        note("  - asking \"\(question)\" (chat busy before: \(hooks.chat.model.isBusy), ClickBait busy: \(hooks.coordinator.isBusy))")
+        note("  - asking \"\(question)\" (chat busy before: \(hooks.chat.model.isBusy), Deckhand busy: \(hooks.coordinator.isBusy))")
         hooks.coordinator.startTypedChat(trigger: "test drive")
         hooks.chat.model.draft = question
         hooks.chat.model.send()

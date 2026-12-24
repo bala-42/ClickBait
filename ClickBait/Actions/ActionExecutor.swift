@@ -259,7 +259,7 @@ enum AppleScriptRunner {
             guard let error else { return (result?.stringValue, nil) }
             let number = error[NSAppleScript.errorNumber] as? Int
             if number == -1743 {
-                return (nil, "ClickBait isn't allowed to control \(app). Turn it on in System Settings → Privacy & Security → Automation.")
+                return (nil, "Deckhand isn't allowed to control \(app). Turn it on in System Settings → Privacy & Security → Automation.")
             }
             return (nil, error[NSAppleScript.errorMessage] as? String ?? "AppleScript error \(number ?? 0)")
         }.value
@@ -394,7 +394,7 @@ enum ReminderStore {
         var errorDescription: String? {
             switch self {
             case .notAllowed:
-                "ClickBait isn't allowed to add reminders. Turn it on in System Settings → Privacy & Security → Reminders."
+                "Deckhand isn't allowed to add reminders. Turn it on in System Settings → Privacy & Security → Reminders."
             case .noList: "There's no reminders list to add to. Open Reminders once to set one up."
             }
         }

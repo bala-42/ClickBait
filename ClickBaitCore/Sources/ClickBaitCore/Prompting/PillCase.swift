@@ -8,7 +8,7 @@ public enum PillCase {
     /// Mac apps, places and menus that keep their capital even first in a sentence; the app
     /// adds every installed app's name.
     public static let macNames: Set<String> = [
-        "Finder", "Safari", "Chrome", "Google", "Claude", "ClickBait", "Settings", "System", "History", "Downloads",
+        "Finder", "Safari", "Chrome", "Google", "Claude", "ClickBait", "Deckhand", "Settings", "System", "History", "Downloads",
         "Documents", "Desktop", "Applications", "Bookmarks", "Preferences", "Mail", "Messages", "Notes", "Photos",
         "Music", "Calendar", "Reminders", "Preview", "Terminal", "Xcode", "Slack", "YouTube", "Gmail", "Spotify",
         "Mac", "Dock", "Spotlight", "Siri", "AirDrop", "iCloud", "Apple", "Wi-Fi", "Bluetooth", "Trash",

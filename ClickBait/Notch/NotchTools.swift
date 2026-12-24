@@ -172,7 +172,7 @@ enum AppRemover {
         let bundle = Bundle(url: app)
         let name = app.deletingPathExtension().lastPathComponent
         guard let bundleID = bundle?.bundleIdentifier, AppLeftovers.removable(bundleID: bundleID, path: app.path) else {
-            return .refused("\(name) is part of macOS (or ClickBait), so it stays")
+            return .refused("\(name) is part of macOS (or Deckhand), so it stays")
         }
         let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
         var found = AppLeftovers.places(bundleID: bundleID, name: name).map { library.appending(path: $0) }

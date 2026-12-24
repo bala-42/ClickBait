@@ -88,7 +88,7 @@ struct MemoryTests {
         var ask = AskRequest(question: "open my browser", screenshotJPEG: Data(), screenshotWidth: 640, screenshotHeight: 400,
                              context: ScreenContext())
         ask.remembered = memory.block(for: ask.question)
-        #expect(Prompt.userText(for: ask).contains("What the user asked ClickBait to remember (their own facts; use them when they fit):\n- I use Chrome"))
+        #expect(Prompt.userText(for: ask).contains("What the user asked Deckhand to remember (their own facts; use them when they fit):\n- I use Chrome"))
         #expect(Prompt.userText(for: ask).hasSuffix("The user said: open my browser"))
     }
 }

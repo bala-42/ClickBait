@@ -438,7 +438,7 @@ private struct GuidePill: View {
         .animation(.easeInOut(duration: 0.25), value: tone)
         .contentTransition(.opacity)  // names crossfade between stops
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("ClickBait is pointing at \(target ?? label)")
+        .accessibilityLabel("Deckhand is pointing at \(target ?? label)")
         // Back to the pop's start in the same update as the new words (no full-size frame).
         .onChange(of: label) { _, _ in
             guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }

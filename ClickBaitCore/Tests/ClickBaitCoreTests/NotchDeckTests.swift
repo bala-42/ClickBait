@@ -23,6 +23,14 @@ struct NotchDeckTests {
         #expect(wheel.add(deltaX: -SwipeGesture.wheelLine, deltaY: 0) == 1)
     }
 
+    @Test func theOpenNotchHasRoomForACardEitherSide() {
+        let plain = NotchPanel.shape(.expanded, notch: nil, activity: false, hud: false)
+        let deck = NotchPanel.shape(.expanded, notch: nil, activity: false, hud: false, deck: true)
+        #expect(deck.width == plain.width + 2 * NotchPanel.deckPeek)
+        #expect(deck.height == plain.height)
+        #expect(NotchPanel.shape(.collapsed, notch: nil, activity: false, hud: false, deck: true).width == NotchPanel.pillSize.width)
+    }
+
     @Test func oneCardAGesture() {
         var swipe = SwipeGesture()
         #expect(swipe.add(deltaX: -60, deltaY: 0, began: true) == 1)

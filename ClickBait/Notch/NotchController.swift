@@ -68,7 +68,7 @@ final class NotchController {
             didSet { if tab == .ask, chat?.messages.isEmpty == false { chatting = true } }
         }
         enum Tab: Hashable {
-            case home, ask, shelf, settings, mirror, music, gallery, timer, volume
+            case home, ask, shelf, settings, mirror, music, monitor, tempBox, gallery, timer, volume
             /// A background job's card, left of Studio while the job is in the dock.
             case job(UUID)
         }
@@ -90,6 +90,8 @@ final class NotchController {
             let most: (width: Double, height: Double)
             switch tab {
             case .home where morning != nil: most = (420, 220)
+            case .home where !greeting: return (NotchPanel.expandedSize.width, 270)
+            case .monitor: return (NotchPanel.expandedSize.width, 380)
             case .volume: most = (640, 360)
             case .timer: most = (NotchPanel.expandedSize.width, NotchPanel.expandedSize.height)
             case .gallery: most = galleryPage?.size ?? GalleryPage.gridSize
@@ -113,16 +115,16 @@ final class NotchController {
         /// The bean's mood, read from the companion (set by the app delegate).
         var mood: @MainActor () -> Bean.Mood = { .idle }
         /// The launch hello: the open island shows only the bean, big, among sparkles.
-        var greeting = false
+        var greeting = false { didSet { if greeting != oldValue { onResize() } } }
         /// The morning greeting, typed out in a narrow open notch (user's ask, 2026-11-02).
         var morning: String?
         /// A question typed in the ask tab: goes to ClickBait's chat (set by the app delegate).
         var ask: @MainActor (String) -> Void = { _ in }
         /// The Ask card's voice button, through the dock's recorder (set by the app delegate):
         /// start (nil, or why not), stop and hear, drop, and the loudness for its waveform.
-        var voiceStart: @MainActor () -> String? = { "ClickBait isn't ready." }
+        var voiceStart: @MainActor () -> String? = { "Deckhand isn't ready." }
         var voiceFinish: @MainActor () async -> Result<String, AskCoordinator.CardVoiceError> = {
-            .failure(AskCoordinator.CardVoiceError(message: "ClickBait isn't ready."))
+            .failure(AskCoordinator.CardVoiceError(message: "Deckhand isn't ready."))
         }
         var voiceCancel: @MainActor () -> Void = {}
         var micLevel: @MainActor () -> Float = { 0 }
@@ -167,7 +169,7 @@ final class NotchController {
         /// The bubbles' pages (gallery, timer, volume) stay open with their bubbles until left
         /// (user's ask, 2026-11-02), like Settings and the shelf.
         var holdsOpen: Bool {
-            editing || [.settings, .mirror, .shelf, .gallery, .timer, .volume].contains(tab) || showsChat || CleaningMode.shared.on
+            editing || [.settings, .mirror, .monitor, .shelf, .gallery, .timer, .volume].contains(tab) || showsChat || CleaningMode.shared.on
         }
         let note: Note
         init(note: Note) { self.note = note }
@@ -366,7 +368,7 @@ final class NotchController {
         if before == .collapsed || before == .hidden, !StudioModel.shared.inNotch { model.activeDisplay = Self.displayUnderPointer() }
         model.state = after
         if after == .peek || after == .expanded { NotificationCenter.default.post(name: .clickBaitNotchShown, object: nil) }  // setup's notch step
-        if after != .expanded, [.settings, .mirror, .music].contains(model.tab) { model.tab = .home }  // the camera stops
+        if after != .expanded, [.settings, .mirror, .music, .monitor].contains(model.tab) { model.tab = .home }  // the camera and live view stop
         if after != .expanded, case .job = model.tab { model.tab = .home }
         if after != .expanded { model.greeting = false; model.morning = nil; model.editing = false; model.showsKeys = false }
         if after == .collapsed, let text = pendingMorning {
@@ -572,13 +574,13 @@ final class NotchController {
                   let frame = NotchPanel.frame(state, screen: Self.rect(screen.frame), visible: Self.rect(screen.visibleFrame),
                                                notch: notch, activity: model.activity, hud: hud,
                                                shelf: model.tab == .shelf, settings: model.tab == .settings,
-                                               mirror: model.tab == .mirror, chat: model.showsChat, prompter: Self.prompter ?? model.pageSize) else {
+                                               mirror: model.tab == .mirror, chat: model.showsChat, deck: model.showsDeck, prompter: Self.prompter ?? model.pageSize) else {
                 // Displays without a physical notch still receive the same centered panel.
                 guard let displayID = Self.displayID(screen),
                       let frame = NotchPanel.frame(state, screen: Self.rect(screen.frame), visible: Self.rect(screen.visibleFrame),
                                                    notch: nil, activity: model.activity, hud: hud,
                                                    shelf: model.tab == .shelf, settings: model.tab == .settings,
-                                                   mirror: model.tab == .mirror, chat: model.showsChat, prompter: Self.prompter ?? model.pageSize) else { continue }
+                                                   mirror: model.tab == .mirror, chat: model.showsChat, deck: model.showsDeck, prompter: Self.prompter ?? model.pageSize) else { continue }
                 positionPanel(frame, notch: nil, displayID: displayID)
                 continue
             }
@@ -629,7 +631,7 @@ final class NotchController {
                 go(self?.model.tab == .timer ? .home : .timer)
             },
         ], right: [
-            .init(id: "settings", symbol: "gearshape", label: "ClickBait settings") { go(.settings) },
+            .init(id: "settings", symbol: "gearshape", label: "Deckhand settings") { go(.settings) },
             .init(id: "volume", symbol: "speaker.wave.2", label: "Volume mixer", on: model.tab == .volume) { [weak self] in
                 go(self?.model.tab == .volume ? .home : .volume)
             },
@@ -649,7 +651,7 @@ final class NotchController {
             if near, let open = NotchPanel.frame(.expanded, screen: Self.rect(screen.frame), visible: Self.rect(screen.visibleFrame),
                                                  notch: Self.notch(on: screen), activity: model.activity, hud: false,
                                                  shelf: model.tab == .shelf, settings: model.tab == .settings,
-                                                 mirror: model.tab == .mirror, chat: model.showsChat, prompter: Self.prompter ?? model.pageSize) {
+                                                 mirror: model.tab == .mirror, chat: model.showsChat, deck: model.showsDeck, prompter: Self.prompter ?? model.pageSize) {
                 let width = max(open.width, target.width) * 1.12, height = max(open.height, target.height) * 1.12
                 room = CGRect(x: target.midX - width / 2, y: target.maxY - height, width: width, height: height)
             }
@@ -842,13 +844,9 @@ final class NotchController {
         let unit = event.hasPreciseScrollingDeltas ? 1 : SwipeGesture.wheelLine
         let step = swipe.add(deltaX: Double(event.scrollingDeltaX) * unit, deltaY: Double(event.scrollingDeltaY) * unit, began: began,
                              ended: event.phase == .ended || event.phase == .cancelled)
-        guard let step, showsDeck, !Self.scrollsSideways(under: event, in: panel),
+        guard let step, model.state == .expanded, model.showsDeck, !CleaningMode.shared.on, !Self.scrollsSideways(under: event, in: panel),
               let card = NotchDeck.card(from: model.tab, by: step, in: model.deck) else { return }
         browse(to: card)
-    }
-
-    private var showsDeck: Bool {
-        model.state == .expanded && !model.greeting && model.morning == nil && !StudioModel.shared.inNotch && !CleaningMode.shared.on
     }
 
     /// Whether what's under the pointer has more to scroll sideways (the shelf's files).
@@ -1062,7 +1060,7 @@ final class NotchController {
         (model.state, model.tab, model.greeting, model.activity, model.showsKeys, model.hud) = (state, tab, greeting, activity, keys, hud)
         if let chat { (model.chat, model.chatting) = (chat, true) }
         let look = NotchPanel.shape(state, notch: model.notch, activity: activity, hud: hud != nil,
-                                    shelf: tab == .shelf, settings: tab == .settings, mirror: tab == .mirror, chat: model.showsChat)
+                                    shelf: tab == .shelf, settings: tab == .settings, mirror: tab == .mirror, chat: model.showsChat, deck: model.showsDeck, prompter: model.pageSize)
         let size = NSSize(width: look.width + 2 * NotchPanel.ear + 60, height: look.height + 30)
         let host = NSHostingView(rootView: NotchView(
             model: model, notch: model.notch, music: music, shelf: shelf,

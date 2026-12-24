@@ -22,7 +22,7 @@ public enum SavedAnswer {
     /// The file's text: a heading with the first question, the date, then each turn.
     public static func markdown(_ turns: [(role: Role, text: String)], date: Date, calendar: Calendar = .current) -> String {
         let first = turns.first { $0.role == .user }?.text ?? "Answer"
-        var lines = ["# \(first)", "", "_Saved from ClickBait on \(day(date, calendar: calendar))._", ""]
+        var lines = ["# \(first)", "", "_Saved from Deckhand on \(day(date, calendar: calendar))._", ""]
         for turn in turns {
             switch turn.role {
             case .user: lines += ["**You:** \(turn.text)", ""]

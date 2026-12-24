@@ -632,7 +632,7 @@ enum AXInspector {
 
         var description: String {
             let top = roles.sorted { $0.value > $1.value }.prefix(6).map { "\($0.key)×\($0.value)" }.joined(separator: " ")
-            return "\(hits)/\(samples) hits, \(ownHits) on ClickBait's own windows, roles: \(top.isEmpty ? "none" : top)"
+            return "\(hits)/\(samples) hits, \(ownHits) on Deckhand's own windows, roles: \(top.isEmpty ? "none" : top)"
         }
     }
 

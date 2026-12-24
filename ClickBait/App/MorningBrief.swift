@@ -61,17 +61,19 @@ final class MorningBrief {
 
     /// Asked when the setting is turned on. Either may be refused; the cards then use what's left.
     static func requestAccess() {
+        Task { await askAccess() }
+    }
+
+    static func askAccess() async {
         let store = EKEventStore()
-        Task {
-            _ = try? await store.requestFullAccessToReminders()
-            _ = try? await store.requestFullAccessToEvents()
-        }
+        _ = try? await store.requestFullAccessToReminders()
+        _ = try? await store.requestFullAccessToEvents()
     }
 
     /// Incomplete reminders due by the end of today, if allowed.
     /// These EventKit callbacks may run off-main. Keep the whole EventKit read in nonisolated
     /// helpers so their completion closures do not inherit MorningBrief's MainActor isolation.
-    nonisolated private static func todayItems() async -> (reminders: [MorningCards.Item], events: [MorningCards.Item]) {
+    nonisolated static func todayItems() async -> (reminders: [MorningCards.Item], events: [MorningCards.Item]) {
         let store = EKEventStore()
         let reminders = await reminders(in: store)
         let events = events(in: store)

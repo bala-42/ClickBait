@@ -61,7 +61,7 @@ public enum OllamaSetup {
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
             "model": model, "stream": false, "keep_alive": OllamaProvider.keepAlive, "think": false,
             "options": ["num_ctx": OllamaProvider.contextTokens, "num_predict": 40],
-            "prompt": "You are ClickBait, a friendly helper that lives on the user's Mac. Say hello in one short sentence, all lowercase, no emoji.",
+            "prompt": "You are Deckhand, a friendly helper that lives on the user's Mac. Say hello in one short sentence, all lowercase, no emoji.",
         ])
         guard let request = Optional(request), let (data, _) = try? await URLSession.shared.data(for: request),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],

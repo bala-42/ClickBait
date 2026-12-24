@@ -109,7 +109,7 @@ public enum WebLookup {
     }
 
     static let strippedPhrases = [
-        #"\b(?:hey\s+clickbait|clickbait|can\s+you|could\s+you|would\s+you|please|for\s+me|quickly|real\s+quick)\b"#,
+        #"\b(?:hey\s+clickbait|clickbait|hey\s+deckhand|deckhand|can\s+you|could\s+you|would\s+you|please|for\s+me|quickly|real\s+quick)\b"#,
         #"\blook\s+(?:it|that|this|them|these|those)\s+up\b|\blook\s+up\b|\bsearch\s+(?:the\s+)?(?:web|internet|online)\s*(?:for)?\b"#,
         #"\bon\s+the\s+(?:web|internet)\b|\bonline\b|\bgoogle\s+(?:it|that|this)\b|^google\b|\bcheck\s+wikipedia\b|\bon\s+wikipedia\b"#,
         #"\bwhat'?s\s+the\s+latest\s+on\b"#,

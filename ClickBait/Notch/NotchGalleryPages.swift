@@ -265,7 +265,7 @@ final class KeepAwake {
     private func start(until end: Date?) {
         if !on {
             IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-                                        IOPMAssertionLevel(kIOPMAssertionLevelOn), "ClickBait: Keep awake" as CFString, &assertion)
+                                        IOPMAssertionLevel(kIOPMAssertionLevelOn), "Deckhand: Keep awake" as CFString, &assertion)
         }
         (on, endsAt) = (true, end)
         ticker?.cancel()

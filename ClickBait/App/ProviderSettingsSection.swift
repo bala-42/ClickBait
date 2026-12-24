@@ -20,7 +20,7 @@ struct ProviderSettingsSection: View {
     var body: some View {
         Text("Google AI Studio key")
             .font(.system(size: 15, weight: .semibold))
-        Text("Paste the API key you copied from Google AI Studio. ClickBait saves it in local preferences, not Keychain.")
+        Text("Paste the API key you copied from Google AI Studio. Deckhand saves it in local preferences, not Keychain.")
             .font(.callout)
             .foregroundStyle(.secondary)
         SecureField(hasGeminiKey ? "Gemini API key saved on this Mac" : "Paste Google AI Studio API key", text: $geminiKey)
@@ -49,7 +49,7 @@ struct ProviderSettingsSection: View {
         }
         Toggle("Use Gemini for Internet Mode answers", isOn: $settings.geminiInternetAnswers)
             .disabled(!hasGeminiKey)
-        Text("Gemini runs only when Internet Mode is on and a lookup returns results. Google receives the cleaned search phrase and retrieved excerpts; screenshots, raw screen text, and chat history stay on this Mac. Google may use free-tier prompts to improve its products. Uses Gemini 3.8 Flash without Search grounding. To keep usage on the free tier, use a Google project with billing off; ClickBait cannot inspect or change Google billing.")
+        Text("Gemini runs only when Internet Mode is on and a lookup returns results. Google receives the cleaned search phrase and retrieved excerpts; screenshots, raw screen text, and chat history stay on this Mac. Google may use free-tier prompts to improve its products. Uses Gemini 3.8 Flash without Search grounding. To keep usage on the free tier, use a Google project with billing off; Deckhand cannot inspect or change Google billing.")
             .font(.callout)
             .foregroundStyle(.secondary)
         switch geminiTestResult {

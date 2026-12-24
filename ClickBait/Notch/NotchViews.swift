@@ -133,7 +133,7 @@ struct NotchView: View {
         let prompter = (isHere ? NotchController.prompter : nil) ?? model.pageSize
         let look = NotchPanel.shape(state, notch: notch, activity: model.activity, hud: hud != nil,
                                     shelf: model.tab == .shelf, settings: model.tab == .settings, mirror: model.tab == .mirror,
-                                    chat: model.showsChat, prompter: prompter)
+                                    chat: model.showsChat, deck: model.showsDeck, prompter: prompter)
         let ear = CGFloat(NotchPanel.ear)
         let shape = NotchShape(ear: ear, bottom: CGFloat(look.radius))
         // The open size for this tab, whatever the state: the open content is laid out at it
@@ -170,7 +170,7 @@ struct NotchView: View {
             // open, up to 686 ms the first time (frame probe, 2026-10-25).
             if keepsOpenPanel {
                 OpenNotch(model: model, music: music, shelf: shelf, settings: settings, tabBeans: tabBeans,
-                          onTabChange: onTabChange, onMirror: { onTabChange(.mirror) }, onCollapse: onCollapse)
+                          onTabChange: onTabChange, onCollapse: onCollapse)
                     .frame(width: openFrame.width, height: openFrame.height, alignment: .top)
                     .padding(.horizontal, ear)
                     .frame(width: CGFloat(look.width) + 2 * ear, height: CGFloat(look.height), alignment: .top)
@@ -233,13 +233,20 @@ struct NotchView: View {
                     music.openPlayer()
                     onCollapse()
                 })
-                .position(x: ear + place.x, y: place.y)
+                .position(x: ear + place.x + (open && model.showsDeck ? CGFloat(NotchPanel.deckPeek) : 0), y: place.y)
                 .opacity(place.visible ? 1 : 0)
                 .allowsHitTesting(place.visible)
         }
         .overlay(alignment: .bottom) {
-            if open, model.tab.isCard, !model.greeting, model.morning == nil, !StudioModel.shared.inNotch, !CleaningMode.shared.on {
+            if open, model.showsDeck, !CleaningMode.shared.on {
                 DeckDots(model: model, onPick: model.browse).transition(.opacity)
+            }
+        }
+        .overlay(alignment: .top) {
+            if open, model.showsDeck, !CleaningMode.shared.on {
+                DeckPeeks(model: model, onPick: model.browse)
+                    .frame(width: CGFloat(look.width), height: CGFloat(look.height))
+                    .transition(.opacity)
             }
         }
         .contentShape(shape)
@@ -255,7 +262,7 @@ struct NotchView: View {
                    value: Motion(state: state, tab: model.tab, width: look.width, height: look.height, activity: model.activity))
         .environment(\.notchLive, open && model.settled)
         .accessibilityElement(children: open ? .contain : .ignore)
-        .accessibilityLabel(open ? "ClickBait notch" : model.activity ? "Now playing: \(music.title)" : "ClickBait notch, closed")
+        .accessibilityLabel(open ? "Deckhand notch" : model.activity ? "Now playing: \(music.title)" : "Deckhand notch, closed")
         .accessibilityHint(open ? "" : "Click to open")
         .accessibilityAddTraits(open ? [] : .isButton)
     }
@@ -414,7 +421,6 @@ private struct OpenNotch: View {
     @Bindable var settings: AppSettings
     let tabBeans: Namespace.ID
     let onTabChange: (NotchController.Model.Tab) -> Void
-    let onMirror: () -> Void
     let onCollapse: () -> Void
     /// A new one each time the notch opens (this view is rebuilt then).
     @State private var cheer = NotchCheer.next(after: nil)
@@ -444,10 +450,13 @@ private struct OpenNotch: View {
                         JobNotchCard(entry: entry, onGoThere: { onCollapse(); model.goToJob(id) }, onRemove: { model.removeJob(id) })
                             .transition(.opacity.combined(with: .scale(scale: 0.97)))
                     }
+                case .monitor: MonitorCard(blocked: settings.blocklist.apps.map(\.bundleID)).transition(.opacity.combined(with: .scale(scale: 0.97)))
+                case .tempBox: TempBoxCard().transition(.opacity.combined(with: .scale(scale: 0.97)))
                 case .settings, .mirror: EmptyView()
                 }
             }
             .modifier(DeckSlide(slide: model.slide))
+            .clipShape(Rectangle().inset(by: -6))  // passing cards stay clear of the peeks
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(.horizontal, 12)
         }
@@ -537,22 +546,16 @@ private struct OpenNotch: View {
 
     private var home: some View {
         HStack(spacing: 12) {
-            FocusCard(music: music, mood: model.mood(), health: model.health, onOpen: { music.openPlayer(); onCollapse() })
-                .frame(width: 322)
-                .notchCard(wash: FocusCard.wash(for: model.mood()))
-            // Laid out as the Windows logo's four squares, each square keeping its colour (user's
-            // choice, 2026-10-23): Ask first, top-left in red; Music bottom-right in yellow.
-            IslandPills(pills: [NotchController.Model.Tab.ask, .shelf, .mirror, .music].compactMap { tab in
-                IslandPills.pill(for: tab, music: music).map { pill in
-                    var pill = pill
-                    pill.action = tab == .mirror ? onMirror : { onTabChange(tab) }
-                    return pill
-                }
-            }, tabBeans: tabBeans, showing: model.tab)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .notchCard()
+            VStack(spacing: 12) {
+                FocusCard(music: music, mood: model.mood(), health: model.health, onOpen: { music.openPlayer(); onCollapse() })
+                    .frame(height: 98)
+                    .notchCard(wash: FocusCard.wash(for: model.mood()))
+                HomeAgenda(model: model).notchCard()
+            }
+            .frame(width: 322)
+            HomeCalendar().frame(maxWidth: .infinity, maxHeight: .infinity).notchCard()
         }
-        .frame(height: 98)
+        .frame(height: 214)
     }
 }
 
@@ -565,7 +568,7 @@ private struct DeckSlide: ViewModifier {
         content.keyframeAnimator(initialValue: CGFloat.zero, trigger: slide.count) { view, x in
             view.offset(x: x)
         } keyframes: { _ in
-            MoveKeyframe(reduceMotion ? 0 : CGFloat(slide.step) * 48)
+            MoveKeyframe(reduceMotion ? 0 : CGFloat(slide.step) * 180)
             SpringKeyframe(0, duration: 0.45, spring: Spring(response: 0.35, dampingRatio: 0.8))
         }
     }
@@ -662,7 +665,7 @@ private struct FocusCard: View {
             // As boring.notch's player: the title bold, the artist under it in the cover's
             // colour, then the progress and the buttons.
             VStack(alignment: .leading, spacing: 0) {
-                MarqueeText(text: music.hasTrack ? music.title : "ClickBait", font: .system(size: 12, weight: .semibold))
+                MarqueeText(text: music.hasTrack ? music.title : "Deckhand", font: .system(size: 12, weight: .semibold))
                     .padding(.trailing, 32)
                 Text(music.hasTrack ? music.artist : modelNote?.shortWords ?? Self.status(mood))
                     .font(.system(size: 11))
@@ -923,8 +926,8 @@ private struct MusicPanel: View {
     }
 }
 
-/// The home's right card: four pills, two by two, each with a small bean.
-struct IslandPills: View {
+/// Each card's look: its bean, colour and name.
+enum IslandPills {
     struct Pill: Identifiable {
         let name: String
         let mood: Bean.Mood
@@ -935,82 +938,24 @@ struct IslandPills: View {
         var tint: Color?
         /// Dark eyes on a light colour (the yellow); white on the others.
         var inkEyes: Bool { tint == NotchPalette.windowsYellow }
-        var action: () -> Void = {}
         /// The tab it opens (its bean flies to that tab's header).
         var tab: NotchController.Model.Tab = .home
         var id: String { name }
     }
 
-    let pills: [Pill]
-    let tabBeans: Namespace.ID
-    /// The tab open now: its square's bean is up in the header, not here.
-    let showing: NotchController.Model.Tab
-
-    /// Each square's look, in one place for the square and its tab's header.
-    static func pill(for tab: NotchController.Model.Tab, music: MusicBridge?) -> Pill? {
+    /// Each square's look, in one place for its header and the edge beside its neighbours.
+    @MainActor static func pill(for tab: NotchController.Model.Tab, music: MusicBridge?) -> Pill? {
         switch tab {
         case .ask: Pill(name: "Lookup", mood: .thinking, eyes: .both(.pill()), tint: NotchPalette.windowsRed, tab: .ask)
         case .shelf: Pill(name: "Inventory", mood: .happy, eyes: .both(.chevron), tint: NotchPalette.windowsGreen, tab: .shelf)
         case .mirror: Pill(name: "Studio", mood: .idle, eyes: .both(.dot), holo: true, tint: NotchPalette.windowsBlue, tab: .mirror)
         case .music: Pill(name: music?.sourceName ?? "Playback", mood: .idle, eyes: .both(.pill(tilt: 8)), tint: NotchPalette.windowsYellow, tab: .music)
+        case .tempBox: Pill(name: "TempBox", mood: .idle, eyes: .both(.dot), tint: Color(hex: 0xA66BDB), tab: .tempBox)
+        case .monitor: Pill(name: "Monitor", mood: .idle, eyes: .both(.pill()), tint: Color(hex: 0x2FB5A8), tab: .monitor)
         case .home, .settings, .gallery, .timer, .volume, .job: nil
         }
     }
 
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)], spacing: 4) {
-            ForEach(pills) { IslandPill(pill: $0, tabBeans: tabBeans, away: $0.tab == showing) }
-        }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-private struct IslandPill: View {
-    let pill: IslandPills.Pill
-    let tabBeans: Namespace.ID
-    /// Its tab is open: the bean is in the header.
-    let away: Bool
-    @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button(action: pill.action) { face }
-            .buttonStyle(.plain)
-            .modifier(lift)
-    }
-
-    private var lift: PillLift { PillLift(hovering: $hovering, label: pill.name) }
-
-    private var face: some View {
-        let color = pill.tint ?? NotchBean.color(for: pill.mood)
-        // A see-through shade of its own colour, the four names in one dark grey (user's choice,
-        // 2026-10-24); the bean sits on a soft dark halo so it stands out from the same colour.
-        return ZStack {
-                // A light, see-through shade of its colour: the colour over a frosted white, so the
-                // dark grey name and the full-colour bean both stand out against it.
-                Capsule().fill(.white.opacity(hovering ? 0.62 : 0.55))
-                Capsule().fill(color.opacity(hovering ? 0.62 : 0.5))
-                Capsule().fill(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center))
-                Capsule().stroke(.white.opacity(hovering ? 0.6 : 0.35), lineWidth: 1)
-                HStack(spacing: 0) {
-                    TabBean(pill: pill, size: 22)
-                        .matchedGeometryEffect(id: pill.tab, in: tabBeans, isSource: !away)
-                        .opacity(away ? 0 : 1)
-                        .shadow(color: .black.opacity(0.45), radius: 2.5, y: 1)
-                        .padding(.leading, 8)
-                    Spacer()
-                }
-                Text(pill.name)
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(NotchPalette.pillText)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 28)
-            .shadow(color: color.opacity(hovering ? 0.35 : 0), radius: 10, y: 2)
-    }
 }
 
 /// A square's bean (solid in its colour, the Mirror's holo), watching the pointer: in its
@@ -1030,20 +975,6 @@ struct TabBean: View {
             }
         }
         .frame(width: size, height: size)
-    }
-}
-
-/// A pill's hover: it grows and brightens a touch.
-private struct PillLift: ViewModifier {
-    @Binding var hovering: Bool
-    let label: String
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(hovering ? 1.04 : 1)
-            .brightness(hovering ? 0.06 : 0)
-            .onHover { hover in withAnimation(Look.Motion.press) { hovering = hover } }
-            .accessibilityLabel(label)
     }
 }
 

@@ -16,7 +16,7 @@ public enum ScreenNeed {
     /// What people say before the question itself ("hey, can you tell me who…"): left out
     /// before looking at how it starts (user's "who is Steve Jobs" was sent with the screen,
     /// and the model said it couldn't tell, 2026-10-24).
-    static let leadIns = ["hey", "hi", "clickbait", "ok", "okay", "so", "um", "please", "can you", "could you",
+    static let leadIns = ["hey", "hi", "deckhand", "clickbait", "ok", "okay", "so", "um", "please", "can you", "could you",
                           "would you", "do you know", "tell me", "i want to know", "i d like to know", "i wonder",
                           "quick question", "just"]
     /// Pronouns that lean on what was said before: a follow-up with one needs the conversation's screen.

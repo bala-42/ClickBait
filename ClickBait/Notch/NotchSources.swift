@@ -234,7 +234,7 @@ final class MusicBridge {
                     lines = (try await AppleScriptRunner.run(Self.stateScript(candidate), app: candidate.name) ?? "").components(separatedBy: "\n")
                     error = nil
                 } catch {
-                    self.error = "Allow ClickBait to control \(candidate.name) in System Settings → Privacy & Security → Automation."
+                    self.error = "Allow Deckhand to control \(candidate.name) in System Settings → Privacy & Security → Automation."
                 }
             }
             let video = await youtubeVideo()
@@ -445,7 +445,7 @@ final class MusicBridge {
                 }
                 error = nil
             } catch {
-                self.error = "Allow ClickBait to control \(player.name) in System Settings → Privacy & Security → Automation."
+                self.error = "Allow Deckhand to control \(player.name) in System Settings → Privacy & Security → Automation."
             }
         }
     }

@@ -851,7 +851,7 @@ extension AskCoordinator {
         }
         let frontmost = NSWorkspace.shared.frontmostApplication
         if settings.blocklist.isBlocked(bundleID: frontmost?.bundleIdentifier) {
-            show(error: "ClickBait doesn't look at this app — it's on your blocklist.")
+            show(error: "Deckhand doesn't look at this app — it's on your blocklist.")
             return
         }
         guard CGPreflightScreenCaptureAccess() else {

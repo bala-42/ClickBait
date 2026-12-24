@@ -27,7 +27,8 @@ struct NotchSmokeTests {
         for item in Self.cases {
             let rep = try #require(notch.snapshot(item.state, tab: item.tab, greeting: item.greeting), "\(item.name)")
             let look = NotchPanel.shape(item.state, notch: nil, activity: false, hud: false,
-                                        shelf: item.tab == .shelf, settings: item.tab == .settings)
+                                        shelf: item.tab == .shelf, settings: item.tab == .settings,
+                                        deck: item.tab.isCard && !item.greeting)
             #expect(rep.size.width == CGFloat(look.width + 2 * NotchPanel.ear + 60), "\(item.name) width")
             #expect(Self.colours(in: rep) >= 12, "\(item.name) looks blank")
             try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "\(item.name).png"))
@@ -42,7 +43,7 @@ struct NotchSmokeTests {
         try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "chat.png"))
         // The ⓘ card hangs under its button over the cards, the panel keeping its size.
         let keys = try #require(notch.snapshot(.expanded, keys: true), "keys")
-        #expect(keys.size.height == CGFloat(NotchPanel.expandedSize.height + 30), "keys height")
+        #expect(keys.size.height == CGFloat(270 + 30), "keys height")
         try keys.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "keys.png"))
         // The volume HUD's Pac-Man level, at 60 %.
         let hud = try #require(notch.snapshot(.collapsed, hud: (0.6, false)), "hud")

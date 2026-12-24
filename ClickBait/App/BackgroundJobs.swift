@@ -76,7 +76,7 @@ final class BackgroundJobs {
     private func keepAwake(_ on: Bool) {
         if on, awake == nil {
             awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated,
-                                                          reason: "ClickBait is answering in the background")
+                                                          reason: "Deckhand is answering in the background")
         } else if !on, let activity = awake {
             ProcessInfo.processInfo.endActivity(activity)
             awake = nil

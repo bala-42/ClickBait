@@ -119,7 +119,7 @@ struct SettingsView: View {
                 }
             }
             .scrollIndicators(.never)
-            Text("ClickBait \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+            Text("Deckhand \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
                 .font(.system(size: 11)).foregroundStyle(SettingsLook.tertiary)
                 .padding(.leading, 12).padding(.top, 8)
         }
@@ -135,7 +135,7 @@ struct SettingsView: View {
         case .general:
             if let health, health != .ready {
                 SettingsGroup("Needs attention") {
-                    ButtonRow(health.words, "ClickBait can't do everything until this is fixed.", button: "Fix") {
+                    ButtonRow(health.words, "Deckhand can't do everything until this is fixed.", button: "Fix") {
                         selectedPage = .permissions
                     }
                 }
@@ -149,7 +149,7 @@ struct SettingsView: View {
                 Divider().overlay(SettingsLook.hairline)
                 ToggleRow("Greetings", "A hello by the cursor each time your Mac wakes or you unlock it.", isOn: $settings.greetings)
                 Divider().overlay(SettingsLook.hairline)
-                ToggleRow("Sounds", "A soft sound when a background ClickBait is done or needs your yes.", isOn: $settings.soundCues)
+                ToggleRow("Sounds", "A soft sound when a background job is done or needs your yes.", isOn: $settings.soundCues)
                 Divider().overlay(SettingsLook.hairline)
                 ToggleRow("Claude Code and Codex notices", "A pill by the cursor when Claude Code needs you or finishes, and when Codex finishes, unless you're already looking at it. Adds two small hooks to Claude Code's settings while on; nothing is sent anywhere.",
                           isOn: $settings.agentNotices)
@@ -178,19 +178,19 @@ struct SettingsView: View {
                           isOn: $settings.youtubeThumbnailsAlways)
             }
             SettingsGroup("Your things") {
-                LinkRow("Remembered", "What you asked ClickBait to remember.") { MemoryStore.shared.reveal() }
+                LinkRow("Remembered", "What you asked Deckhand to remember.") { MemoryStore.shared.reveal() }
                 Divider().overlay(SettingsLook.hairline)
                 LinkRow("Notes folder", "Your .md notes that answers can use.") { MemoryStore.shared.revealNotes() }
                 Divider().overlay(SettingsLook.hairline)
                 LinkRow("Saved answers", "Answers you saved from the chat.") { AnswerArchive.reveal() }
             }
-            SettingsGroup("ClickBait") {
-                LinkRow("About ClickBait", "Version, licence and credits.", external: true) { menu?.openAbout() }
+            SettingsGroup("Deckhand") {
+                LinkRow("About Deckhand", "Version, licence and credits.", external: true) { menu?.openAbout() }
                 Divider().overlay(SettingsLook.hairline)
-                ButtonRow("Quit ClickBait", "The companion and notch go away until you open it again.", button: "Quit", destructive: true) { menu?.quit() }
+                ButtonRow("Quit Deckhand", "The companion and notch go away until you open it again.", button: "Quit", destructive: true) { menu?.quit() }
             }
         case .shortcuts:
-            SettingsGroup("Talk to ClickBait") {
+            SettingsGroup("Talk to Deckhand") {
                 ForEach(Array(ShortcutList.items.enumerated()), id: \.offset) { index, item in
                     if index > 0 { Divider().overlay(SettingsLook.hairline) }
                     HStack(spacing: 12) {
@@ -230,7 +230,7 @@ struct SettingsView: View {
                 }
                 .settingsRow()
             }
-            Text(micTest.failure ?? "Speak normally: the bars move as ClickBait hears you. Nothing is kept.")
+            Text(micTest.failure ?? "Speak normally: the bars move as Deckhand hears you. Nothing is kept.")
                 .font(.system(size: 12)).foregroundStyle(micTest.failure == nil ? SettingsLook.tertiary : CompanionTone.problem)
                 .padding(.leading, 4).padding(.top, -12)
         case .speech:
@@ -244,7 +244,7 @@ struct SettingsView: View {
         case .internet:
             SettingsGroup("Internet Mode") {
                 ToggleRow(settings.internet.isOn ? "On 🌐" : "Off 🔒",
-                          "Free lookups when you ask. Gemini answers are a separate opt-in. Off every time ClickBait starts.",
+                          "Free lookups when you ask. Gemini answers are a separate opt-in. Off every time Deckhand starts.",
                           isOn: Binding(get: { settings.internet.isOn },
                                         set: { if $0 != settings.internet.isOn { settings.internet.toggle() } }))
             }
@@ -276,7 +276,7 @@ struct SettingsView: View {
             }
             SettingsGroup("Browser") {
                 ToggleRow("YouTube controls in Chrome",
-                          chromeScripting == nil ? "Open Chrome, then switch this on: ClickBait ticks Chrome's own setting."
+                          chromeScripting == nil ? "Open Chrome, then switch this on: Deckhand ticks Chrome's own setting."
                               : "Play, pause, skip and the progress bar for YouTube in the notch.",
                           isOn: Binding(get: { chromeScripting == true }, set: { _ in toggleChrome() }))
                     .disabled(chromeScripting == nil)
@@ -288,7 +288,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 10) { BlocklistEditor(blocklist: $settings.blocklist) }.settingsRow()
             }
             SettingsGroup("Screen capture") {
-                ToggleRow("Hide ClickBait in its screenshots", "Its own windows stay out of what it sees. Other apps' recordings are unchanged.",
+                ToggleRow("Hide Deckhand in its screenshots", "Its own windows stay out of what it sees. Other apps' recordings are unchanged.",
                           isOn: $settings.ignoreNotchInCaptures)
             }
             SettingsGroup("Saved covers") {
@@ -300,7 +300,7 @@ struct SettingsView: View {
                 .onAppear { savedCovers = CoverCache.count }
             }
             SettingsGroup("Uninstall") {
-                ButtonRow("Uninstall ClickBait", "Deletes its files, speech model and settings. Ollama stays.", button: "Uninstall…",
+                ButtonRow("Uninstall Deckhand", "Deletes its files, speech model and settings. Ollama stays.", button: "Uninstall…",
                           destructive: true) { Uninstaller.confirmAndRun() }
             }
         case .debugging:
@@ -630,16 +630,16 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     }
     var subtitle: String {
         switch self {
-        case .general: "How ClickBait behaves on your Mac."
-        case .shortcuts: "The keys that summon ClickBait."
-        case .microphone: "Which microphone ClickBait listens through."
-        case .permissions: "What ClickBait may see, hear and do on your Mac."
-        case .commands: "Choose which spoken shortcuts ClickBait can run."
-        case .voice: "Choose how ClickBait reads answers aloud."
+        case .general: "How Deckhand behaves on your Mac."
+        case .shortcuts: "The keys that summon Deckhand."
+        case .microphone: "Which microphone Deckhand listens through."
+        case .permissions: "What Deckhand may see, hear and do on your Mac."
+        case .commands: "Choose which spoken shortcuts Deckhand can run."
+        case .voice: "Choose how Deckhand reads answers aloud."
         case .speech: "Set up on-device speech recognition."
         case .aiModel: "Paste your Google AI Studio key and configure Gemini for Internet Mode."
         case .internet: "Optional search sources for Internet Mode."
-        case .privacy: "Control which apps ClickBait may inspect."
+        case .privacy: "Control which apps Deckhand may inspect."
         case .debugging: "Manage temporary diagnostic captures."
         }
     }
@@ -811,7 +811,7 @@ struct VisionMemorySection: View {
             ToggleRow("Screenshots and documents", "Also describe screenshots, charts and documents. Text that looks like a password, card or ID number is never kept either way.",
                       isOn: $settings.visionScreenshots)
             Divider().overlay(SettingsLook.hairline)
-            ToggleRow("Work on battery", "Off: only while plugged in. It always waits while you're asking ClickBait something, in Low Power Mode, or when the Mac is hot.",
+            ToggleRow("Work on battery", "Off: only while plugged in. It always waits while you're asking Deckhand something, in Low Power Mode, or when the Mac is hot.",
                       isOn: $settings.visionOnBattery)
             Divider().overlay(SettingsLook.hairline)
             ToggleRow("Search the Photos library", "“Find the picture of the airport” also looks in Photos (not its Hidden album). All on this Mac.",
@@ -993,7 +993,7 @@ private struct CommandsSettingsSection: View {
             .toggleStyle(AquaToggleStyle())
 
         HStack {
-            Text("Shortcuts ClickBait may run").font(.headline)
+            Text("Shortcuts Deckhand may run").font(.headline)
             Spacer()
             if isLoading { ProgressView().controlSize(.small) }
             Button("Refresh") { load() }
@@ -1054,10 +1054,10 @@ enum ShortcutList {
     static let items: [Item] = [
         Item(title: "Push to talk", detail: "Hold, ask out loud, let go.", how: "Hold", keys: [("⌃", "control"), ("⌥", "option")]),
         Item(title: "Explain", detail: "Explains the highlighted text.", how: "Tap", keys: [("⌥", "option"), ("⌘", "command")]),
-        Item(title: "Text mode", detail: "Type to ClickBait instead of talking.", how: "Double-tap", keys: [("⌥", "option"), ("⌘", "command")]),
+        Item(title: "Text mode", detail: "Type to Deckhand instead of talking.", how: "Double-tap", keys: [("⌥", "option"), ("⌘", "command")]),
         Item(title: "Snip", detail: "Hold and circle something to ask about it.", how: "Hold", keys: [("⌥", "option"), ("⌘", "command")]),
         Item(title: "Dictate", detail: "Hold and speak; the words go where you type.", how: "Hold", keys: [("fn", ""), ("⌃", "control")]),
-        Item(title: "Stop", detail: "Stops what ClickBait is doing.", how: "Press", keys: [("esc", "")]),
+        Item(title: "Stop", detail: "Stops what Deckhand is doing.", how: "Press", keys: [("esc", "")]),
     ]
 }
 

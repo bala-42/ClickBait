@@ -1,4 +1,4 @@
-# ClickBait
+# Deckhand (ClickBait)
 
 > The only clickbait worth following.
 
@@ -118,11 +118,11 @@ Both hotkeys only fire when pressed on their own, so shortcuts like ⌃⌥← or
 
 ### The notch
 
-On a Mac with a notch, ClickBait lives there too: hover to peek, click to open. **Home** shows what's
-playing (Music, Spotify, a YouTube tab) with its controls, or the bean drifting in space, which you can
-grab and fling. Swipe sideways with two fingers, or click the dots, to move between the cards:
+On a Mac with a notch, Deckhand lives there too: hover to peek, click to open. **Home** shows the time, the
+month, today's events and reminders, and what's playing (Music, Spotify, a YouTube tab) with its controls,
+or the bean drifting in space, which you can grab and fling. Swipe sideways with two fingers, or click the dots, to move between the cards:
 **Studio** (the camera and a teleprompter), **Inventory** (files to hand over or AirDrop), **Home**,
-**Lookup** (chat and search) and **Playback**. Background jobs get cards of their own on the far left.
+**Lookup** (chat and search), **Playback** and **Monitor** (one window, live). **TempBox** has its place but isn't built yet. Background jobs get cards of their own on the far left.
 **Settings** is one click away. The volume keys show a pixel Pac-Man, and the brightness keys a pixel
 sky that moves from night to noon; both can be switched off in **Settings → Notch**.
 

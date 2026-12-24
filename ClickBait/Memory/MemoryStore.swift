@@ -129,7 +129,7 @@ enum RememberPrompt {
     static func confirm(_ suggestion: String) -> String? {
         let alert = NSAlert()
         alert.messageText = "Remember this?"
-        alert.informativeText = "ClickBait will use it in later answers. Edit it first if you like. It stays on this Mac."
+        alert.informativeText = "Deckhand will use it in later answers. Edit it first if you like. It stays on this Mac."
         let field = NSTextField(string: String(suggestion.prefix(200)))
         field.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
         field.setAccessibilityLabel("The line to remember")

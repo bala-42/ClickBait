@@ -32,7 +32,7 @@ final class PermissionGuide {
     static let appURL = Bundle.main.bundleURL
 
     var instruction: AttributedString {
-        let markdown = "Turn **ClickBait** on in the list. Not there? Drag it in."
+        let markdown = "Turn **Deckhand** on in the list. Not there? Drag it in."
         return (try? AttributedString(markdown: markdown)) ?? AttributedString(markdown)
     }
 

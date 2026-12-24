@@ -27,9 +27,9 @@ public enum SpeechModelImportError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .noModel:
-            "That isn't a speech model: no “openai_whisper-…” folder inside. Choose the SpeechModels folder (or a .zip of it) from a Mac where ClickBait downloaded the model."
+            "That isn't a speech model: no “openai_whisper-…” folder inside. Choose the SpeechModels folder (or a .zip of it) from a Mac where Deckhand downloaded the model."
         case .unsupported(let variant):
-            "That's the “\(variant)” model; ClickBait uses tiny.en, base.en, small.en or Large Turbo."
+            "That's the “\(variant)” model; Deckhand uses tiny.en, base.en, small.en or Large Turbo."
         case .several(let variants):
             "That holds several models (\(variants.joined(separator: ", "))). Pick one in Settings → Speech recognition first, then import again."
         case .incomplete(let variant, let missing):

@@ -74,7 +74,7 @@ extension AskCoordinator {
         guard conversation != nil, !isAnswering, state != .listening else { return }
         let frontmost = NSWorkspace.shared.frontmostApplication
         if settings.blocklist.isBlocked(bundleID: frontmost?.bundleIdentifier) {
-            onChatError?("ClickBait doesn't look at \(frontmost?.localizedName ?? "this app") — it's on your blocklist.")
+            onChatError?("Deckhand doesn't look at \(frontmost?.localizedName ?? "this app") — it's on your blocklist.")
             return
         }
         guard CGPreflightScreenCaptureAccess() else {
@@ -411,7 +411,7 @@ extension AskCoordinator {
     /// Why the microphone can't be used for a card's voice panel or dictation now, or nil.
     func voiceUnavailable() -> String? {
         guard state == .idle, currentFlow == nil, !isAnswering, !isCardRecording, !isDictating else {
-            return "ClickBait is busy with a question. Try again in a moment."
+            return "Deckhand is busy with a question. Try again in a moment."
         }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else {
             return "Microphone access is off. Open Permissions… from the menu bar icon."

@@ -29,7 +29,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "Welcome to ClickBait"
+        window.title = "Welcome to Deckhand"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         [.miniaturizeButton, .zoomButton].forEach { window.standardWindowButton($0)?.isHidden = true }
@@ -211,7 +211,7 @@ struct OnboardingView: View {
 
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 12) {
-            title("Meet ClickBait")
+            title("Meet Deckhand")
             line("A little triangle that lives by your cursor. Ask about anything on your screen. It all runs on this Mac.")
             line("Setup takes a few minutes: three permissions and two downloads.")
         }
@@ -226,7 +226,7 @@ struct OnboardingView: View {
             }
             line(kind.reason)
             if kind == .accessibility || kind == .screenRecording {
-                line("System Settings opens with a small ClickBait card beside it: drag the card into the list and turn ClickBait on.")
+                line("System Settings opens with a small Deckhand card beside it: drag the card into the list and turn Deckhand on.")
             }
             if status == .granted {
                 tick("allowed")
@@ -235,12 +235,12 @@ struct OnboardingView: View {
                     .controlSize(.large)
             }
             if status != .granted, kind == .accessibility || kind == .screenRecording {
-                line("Already switched on there? That switch belongs to an older copy of ClickBait. Start over, then turn it on again.")
+                line("Already switched on there? That switch belongs to an older copy of Deckhand. Start over, then turn it on again.")
                 Button(small("Start over")) { permissions.startOver(kind) }
             }
             if kind == .screenRecording {
-                line("macOS may ask you to quit and reopen ClickBait after this. Reopen it here, and setup carries on where you left off.")
-                Button(small("Reopen ClickBait")) { Self.reopen() }
+                line("macOS may ask you to quit and reopen Deckhand after this. Reopen it here, and setup carries on where you left off.")
+                Button(small("Reopen Deckhand")) { Self.reopen() }
             }
         }
     }
@@ -248,14 +248,14 @@ struct OnboardingView: View {
     private var modelStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             title("Choose your brain")
-            line("ClickBait thinks with a model that runs on this Mac through Ollama, a free app. Answers never leave your Mac.")
+            line("Deckhand thinks with a model that runs on this Mac through Ollama, a free app. Answers never leave your Mac.")
             switch model.state {
             case .checking:
                 ProgressView().controlSize(.small)
             case .noOllama:
                 let installed = AppLocator.installed()["Ollama"]
-                line(installed == nil ? "First install Ollama. ClickBait notices when it's running and carries on."
-                                      : "Ollama is installed but not running. Open it and ClickBait carries on.")
+                line(installed == nil ? "First install Ollama. Deckhand notices when it's running and carries on."
+                                      : "Ollama is installed but not running. Open it and Deckhand carries on.")
                 if let installed {
                     Button(small("Open Ollama")) { NSWorkspace.shared.openApplication(at: installed, configuration: .init()) }
                         .controlSize(.large)
@@ -284,7 +284,7 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 12) {
             title(done.count == 7 ? "Try your first question" : "Almost there")
             if done.count < 7 {
-                line("Still to do: " + missing.joined(separator: ", ") + ". ClickBait works without them, with less.")
+                line("Still to do: " + missing.joined(separator: ", ") + ". Deckhand works without them, with less.")
                 Button(small("Finish setup")) { step = OnboardingStep.start(welcomed: true, done: done) }
             }
             if let hello { line("“\(hello)”").italic() } else if model.isReady { ProgressView().controlSize(.small) }
@@ -295,7 +295,7 @@ struct OnboardingView: View {
             }
             .padding(12)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-            line("Tap one, and ClickBait asks it for you, right here.")
+            line("Tap one, and Deckhand asks it for you, right here.")
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(["where's the share button?", "what can you do?", "what's on my screen?"], id: \.self) { question in
                     Button { NotificationCenter.default.post(name: .clickBaitAskFromSetup, object: question) } label: {
@@ -344,7 +344,7 @@ struct OnboardingView: View {
             }
             if heardHello { tick(heard.map { "heard: “\($0)”" } ?? "I heard you") }
             else if !speech.isReady {
-                line("ClickBait can't hear you until the speech model is downloaded.")
+                line("Deckhand can't hear you until the speech model is downloaded.")
                 Button(small("Get the speech model")) { step = .speech }
             }
         }

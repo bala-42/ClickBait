@@ -114,7 +114,7 @@ final class AppVolumeMixer {
               let tap = AppVolumeTap(processes: app.processes, outputUID: uid, gain: Float(level)) else {
             volumes[app.bundleID] = nil
             appOutputs[app.bundleID] = nil
-            problem = "couldn't change \(app.name)'s sound — allow ClickBait in System Settings → Privacy & Security → Screen & System Audio Recording"
+            problem = "couldn't change \(app.name)'s sound — allow Deckhand in System Settings → Privacy & Security → Screen & System Audio Recording"
             return
         }
         taps[app.bundleID] = tap
