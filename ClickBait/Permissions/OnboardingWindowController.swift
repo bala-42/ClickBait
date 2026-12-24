@@ -234,6 +234,10 @@ struct OnboardingView: View {
                 Button(small(status == .notDetermined && kind == .microphone ? "Allow" : "Open System Settings")) { permissions.request(kind) }
                     .controlSize(.large)
             }
+            if status != .granted, kind == .accessibility || kind == .screenRecording {
+                line("Already switched on there? That switch belongs to an older copy of ClickBait. Start over, then turn it on again.")
+                Button(small("Start over")) { permissions.startOver(kind) }
+            }
             if kind == .screenRecording {
                 line("macOS may ask you to quit and reopen ClickBait after this. Reopen it here, and setup carries on where you left off.")
                 Button(small("Reopen ClickBait")) { Self.reopen() }
@@ -281,6 +285,7 @@ struct OnboardingView: View {
             title(done.count == 7 ? "Try your first question" : "Almost there")
             if done.count < 7 {
                 line("Still to do: " + missing.joined(separator: ", ") + ". ClickBait works without them, with less.")
+                Button(small("Finish setup")) { step = OnboardingStep.start(welcomed: true, done: done) }
             }
             if let hello { line("“\(hello)”").italic() } else if model.isReady { ProgressView().controlSize(.small) }
             VStack(alignment: .leading, spacing: 8) {
@@ -318,7 +323,7 @@ struct OnboardingView: View {
     private var notchStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             title("I live in your notch too")
-            line("Point at the top of your screen. I peek out; stay a moment and I open: what's playing, the shelf for files, the mirror, a quick ask.")
+            line("Point at the top of your screen. I peek out; stay a moment and I open: swipe sideways or click the dots for my cards: files, the camera, a quick ask, what's playing.")
             Toggle(small("Use the notch"), isOn: Binding(get: { settings.notchPanelEnabled }, set: { settings.notchPanelEnabled = $0 }))
             if notchSeen { tick("you found it") }
         }
@@ -338,7 +343,10 @@ struct OnboardingView: View {
                 Text(small("Control + Option")).foregroundStyle(.secondary)
             }
             if heardHello { tick(heard.map { "heard: “\($0)”" } ?? "I heard you") }
-            else if !speech.isReady { line("The speech model isn't ready yet: go back a step to get it.") }
+            else if !speech.isReady {
+                line("ClickBait can't hear you until the speech model is downloaded.")
+                Button(small("Get the speech model")) { step = .speech }
+            }
         }
     }
 

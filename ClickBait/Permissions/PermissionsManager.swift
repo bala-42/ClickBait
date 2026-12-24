@@ -146,6 +146,22 @@ final class PermissionsManager {
         refresh()
     }
 
+    /// Forgets ClickBait's own entry, then asks again. After an update macOS can keep the old
+    /// copy's switch on in System Settings while refusing this one.
+    func startOver(_ kind: PermissionKind) {
+        guard let service = kind.tccService, let bundleID = Bundle.main.bundleIdentifier else { return }
+        let reset = Process()
+        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        reset.arguments = ["reset", service, bundleID]
+        do {
+            try reset.run()
+            reset.waitUntilExit()
+        } catch {
+            Log.app.error("Permission reset failed: \(error.localizedDescription, privacy: .public)")
+        }
+        request(kind)
+    }
+
     /// Screen Recording and Accessibility are lists to switch ClickBait on in: the pane opens
     /// with `PermissionGuide`'s card beside it. The others just open their pane.
     func openSettings(for kind: PermissionKind) {
@@ -176,6 +192,17 @@ final class PermissionsManager {
             CGPreflightScreenCaptureAccess() ? .granted : .denied
         case .accessibility:
             AXIsProcessTrusted() ? .granted : .denied
+        }
+    }
+}
+
+private extension PermissionKind {
+    /// `tccutil`'s name for the two that are switched on in a list.
+    var tccService: String? {
+        switch self {
+        case .accessibility: "Accessibility"
+        case .screenRecording: "ScreenCapture"
+        case .microphone, .camera: nil
         }
     }
 }
