@@ -237,6 +237,11 @@ struct NotchView: View {
                 .opacity(place.visible ? 1 : 0)
                 .allowsHitTesting(place.visible)
         }
+        .overlay(alignment: .bottom) {
+            if open, model.tab.isCard, !model.greeting, model.morning == nil, !StudioModel.shared.inNotch, !CleaningMode.shared.on {
+                DeckDots(model: model, onPick: model.browse).transition(.opacity)
+            }
+        }
         .contentShape(shape)
         // Anything dropped anywhere on the notch goes on the shelf; dragged over the closed
         // notch, it opens on the shelf (`ShelfDrop`).
@@ -434,9 +439,15 @@ private struct OpenNotch: View {
                 case .gallery: GalleryView(model: model, settings: settings).fitsNotch(model).transition(.opacity.combined(with: .scale(scale: 0.97)))
                 case .timer: NotchTimerView().fitsNotch(model).transition(.opacity.combined(with: .scale(scale: 0.97)))
                 case .volume: NotchVolumePage().fitsNotch(model).transition(.opacity.combined(with: .scale(scale: 0.97)))
+                case .job(let id):
+                    if let entry = model.jobs.first(where: { $0.id == id }) {
+                        JobNotchCard(entry: entry, onGoThere: { onCollapse(); model.goToJob(id) }, onRemove: { model.removeJob(id) })
+                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    }
                 case .settings, .mirror: EmptyView()
                 }
             }
+            .modifier(DeckSlide(slide: model.slide))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(.horizontal, 12)
         }
@@ -460,6 +471,12 @@ private struct OpenNotch: View {
         .onChange(of: model.tab) { _, _ in model.showsKeys = false }
         // Kept built between opens now: a new cheer each time it opens.
         .onChange(of: model.state) { _, state in if state == .expanded { cheer = NotchCheer.next(after: cheer) } }
+    }
+
+    /// A card's name in it; at Home a cheer, or how the cards move until they've been moved once.
+    private var headerWords: String {
+        if model.tab == .home { return settings.notchDeckSeen ? cheer : "Swipe for more cards" }
+        return model.tab.cardName ?? cheer
     }
 
     private var header: some View {
@@ -489,7 +506,7 @@ private struct OpenNotch: View {
             Button {
                 if model.showsKeys { model.showsKeys = false } else if model.tab == .home { cheer = NotchCheer.next(after: cheer) } else { onTabChange(.home) }
             } label: {
-                Text(cheer)
+                Text(headerWords)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(NotchPalette.text)
                     .lineLimit(1)
@@ -498,9 +515,9 @@ private struct OpenNotch: View {
             }
             .buttonStyle(.plain)
             .padding(.leading, 16)
-            .animation(.easeOut(duration: 0.2), value: cheer)
+            .animation(.easeOut(duration: 0.2), value: headerWords)
             .help(model.tab == .home ? "Something new" : "Back to Home")
-            .accessibilityLabel(model.tab == .home ? cheer : "Back to Home: \(cheer)")
+            .accessibilityLabel(model.tab == .home ? headerWords : "Back to Home: \(headerWords)")
             Spacer()
             HStack(spacing: 16) {
                 InternetSwitch(internet: settings.internet)
@@ -536,6 +553,21 @@ private struct OpenNotch: View {
             .notchCard()
         }
         .frame(height: 98)
+    }
+}
+
+/// A swiped-to card comes in from the side it was on and settles (still with Reduce Motion).
+private struct DeckSlide: ViewModifier {
+    let slide: (step: Int, count: Int)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.keyframeAnimator(initialValue: CGFloat.zero, trigger: slide.count) { view, x in
+            view.offset(x: x)
+        } keyframes: { _ in
+            MoveKeyframe(reduceMotion ? 0 : CGFloat(slide.step) * 48)
+            SpringKeyframe(0, duration: 0.45, spring: Spring(response: 0.35, dampingRatio: 0.8))
+        }
     }
 }
 
@@ -918,10 +950,10 @@ struct IslandPills: View {
     static func pill(for tab: NotchController.Model.Tab, music: MusicBridge?) -> Pill? {
         switch tab {
         case .ask: Pill(name: "Lookup", mood: .thinking, eyes: .both(.pill()), tint: NotchPalette.windowsRed, tab: .ask)
-        case .shelf: Pill(name: "Shelf", mood: .happy, eyes: .both(.chevron), tint: NotchPalette.windowsGreen, tab: .shelf)
+        case .shelf: Pill(name: "Inventory", mood: .happy, eyes: .both(.chevron), tint: NotchPalette.windowsGreen, tab: .shelf)
         case .mirror: Pill(name: "Studio", mood: .idle, eyes: .both(.dot), holo: true, tint: NotchPalette.windowsBlue, tab: .mirror)
-        case .music: Pill(name: music?.sourceName ?? "Music", mood: .idle, eyes: .both(.pill(tilt: 8)), tint: NotchPalette.windowsYellow, tab: .music)
-        case .home, .settings, .gallery, .timer, .volume: nil
+        case .music: Pill(name: music?.sourceName ?? "Playback", mood: .idle, eyes: .both(.pill(tilt: 8)), tint: NotchPalette.windowsYellow, tab: .music)
+        case .home, .settings, .gallery, .timer, .volume, .job: nil
         }
     }
 
@@ -1395,7 +1427,7 @@ private struct ShelfView: View {
             ShelfDrop.listenForPaste(shelf: shelf)
         }
         .onDisappear { ShelfDrop.shelfShown = false }
-        .accessibilityLabel(shelf.files.isEmpty ? "Shelf, empty. Drop files here." : "Shelf, \(shelf.files.count) files")
+        .accessibilityLabel(shelf.files.isEmpty ? "Inventory, empty. Drop files here." : "Inventory, \(shelf.files.count) files")
     }
 
     private var noteCard: some View {

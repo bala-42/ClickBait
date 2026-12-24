@@ -272,11 +272,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         backgroundJobs.onChange = { [weak self] entries in
             self?.capsules.sync(entries)
             self?.statusBar?.updateBackgroundJobs(entries)
+            self?.notch.jobsChanged(entries)
             self?.announceFinished(entries)
         }
         capsules.canGoThere = { [weak self] in self.map { !$0.coordinator.isBusy } ?? false }
         capsules.onStop = { [weak self] in self?.backgroundJobs.stop($0) }
         capsules.onDismiss = { [weak self] in self?.backgroundJobs.remove($0) }
+        notch.model.goToJob = { [weak self] in self?.capsules.onGoThere?($0) }
+        notch.model.removeJob = { [weak self] id in
+            guard let self else { return }
+            if backgroundJobs.entries.first(where: { $0.id == id })?.job.isWorking == true { backgroundJobs.stop(id) } else { backgroundJobs.remove(id) }
+        }
         capsules.onLater = { [weak self] in self?.capsules.fold($0) }
         capsules.onGoThere = { [weak self] id in
             guard let self else { return }

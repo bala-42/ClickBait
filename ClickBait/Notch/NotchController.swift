@@ -67,7 +67,20 @@ final class NotchController {
             // Lookup opens on the last conversation when there is one (user's ask, 2026-11-02).
             didSet { if tab == .ask, chat?.messages.isEmpty == false { chatting = true } }
         }
-        enum Tab { case home, ask, shelf, settings, mirror, music, gallery, timer, volume }
+        enum Tab: Hashable {
+            case home, ask, shelf, settings, mirror, music, gallery, timer, volume
+            /// A background job's card, left of Studio while the job is in the dock.
+            case job(UUID)
+        }
+        /// The dock's jobs, newest first (`jobsChanged`), and what their cards' buttons do
+        /// (set by the app delegate).
+        var jobs: [BackgroundJobs.Entry] = []
+        var goToJob: @MainActor (UUID) -> Void = { _ in }
+        var removeJob: @MainActor (UUID) -> Void = { _ in }
+        /// Goes to a card from a swipe or a dot (set by the controller).
+        var browse: @MainActor (Tab) -> Void = { _ in }
+        /// The last swipe's direction and how many there were: the cards slide in from that side.
+        var slide = (step: 1, count: 0)
         /// The gallery's open page (nil: its tiles).
         var galleryPage: GalleryPage?
         /// A size of its own for this tab and page (the bubbles' pages), else nil: its content's
@@ -180,6 +193,8 @@ final class NotchController {
     private var targets: [UInt32: CGRect] = [:]
     private var pausedTask: Task<Void, Never>?
     private var pull = PullGesture()
+    private var swipe = SwipeGesture()
+    private var lastWheel = 0.0
     private var escapeMonitors: [Any] = []
     private var observers: [NSObjectProtocol] = []
 
@@ -199,6 +214,7 @@ final class NotchController {
         model = Model(note: Note(text: settings.notchNote, save: { [weak settings] in settings?.notchNote = $0 }))
         StudioModel.shared.foldNotch = { [weak self] in self?.apply(.escape) }
         StudioModel.shared.notchChanged = { [weak self] in self?.prompterChanged() }
+        model.browse = { [weak self] in self?.browse(to: $0) }
         model.openGallery = { [weak self] page in
             guard let self else { return }
             model.galleryPage = page
@@ -351,6 +367,7 @@ final class NotchController {
         model.state = after
         if after == .peek || after == .expanded { NotificationCenter.default.post(name: .clickBaitNotchShown, object: nil) }  // setup's notch step
         if after != .expanded, [.settings, .mirror, .music].contains(model.tab) { model.tab = .home }  // the camera stops
+        if after != .expanded, case .job = model.tab { model.tab = .home }
         if after != .expanded { model.greeting = false; model.morning = nil; model.editing = false; model.showsKeys = false }
         if after == .collapsed, let text = pendingMorning {
             pendingMorning = nil
@@ -770,6 +787,7 @@ final class NotchController {
             onTabChange: { [weak self] tab in
                 guard let self else { return }
                 model.editing = false  // the field it was typing in is gone
+                StudioModel.shared.cameraWaits = false
                 model.tab = tab
                 self.place()
             },
@@ -804,6 +822,63 @@ final class NotchController {
             }
             return event
         }) { pointerMonitors.append(click) }
+        if let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.swiped(event) }
+            return event
+        }) { pointerMonitors.append(scroll) }
+    }
+
+    // MARK: The deck
+
+    /// Sideways on the open notch, by trackpad or mouse wheel: the next card (`SwipeGesture`). Watched before the
+    /// views get it, so it works over the chat and the script, which scroll up and down.
+    private func swiped(_ event: NSEvent) {
+        guard event.momentumPhase.isEmpty, let panel = event.window as? Panel else { return }
+        var began = event.phase == .began
+        if event.phase.isEmpty {  // a mouse
+            began = event.timestamp - lastWheel > SwipeGesture.wheelRest
+            lastWheel = event.timestamp
+        }
+        let unit = event.hasPreciseScrollingDeltas ? 1 : SwipeGesture.wheelLine
+        let step = swipe.add(deltaX: Double(event.scrollingDeltaX) * unit, deltaY: Double(event.scrollingDeltaY) * unit, began: began,
+                             ended: event.phase == .ended || event.phase == .cancelled)
+        guard let step, showsDeck, !Self.scrollsSideways(under: event, in: panel),
+              let card = NotchDeck.card(from: model.tab, by: step, in: model.deck) else { return }
+        browse(to: card)
+    }
+
+    private var showsDeck: Bool {
+        model.state == .expanded && !model.greeting && model.morning == nil && !StudioModel.shared.inNotch && !CleaningMode.shared.on
+    }
+
+    /// Whether what's under the pointer has more to scroll sideways (the shelf's files).
+    private static func scrollsSideways(under event: NSEvent, in panel: Panel) -> Bool {
+        var view = panel.contentView?.hitTest(event.locationInWindow)
+        while let current = view {
+            if let scroll = current as? NSScrollView, let content = scroll.documentView,
+               content.frame.width > scroll.contentView.bounds.width + 1 { return true }
+            view = current.superview
+        }
+        return false
+    }
+
+    private func browse(to card: Model.Tab) {
+        let deck = model.deck
+        guard card != model.tab, let to = deck.firstIndex(of: card) else { return }
+        settings.notchDeckSeen = true
+        model.editing = false
+        StudioModel.shared.cameraWaits = true  // passing Studio doesn't turn the camera on
+        model.slide = (to > deck.firstIndex(of: model.tab) ?? 0 ? 1 : -1, model.slide.count + 1)
+        model.tab = card
+        place()
+    }
+
+    /// The dock's jobs changed: their cards follow. One that's gone while shown leaves you on Home.
+    func jobsChanged(_ entries: [BackgroundJobs.Entry]) {
+        model.jobs = entries
+        guard case .job(let id) = model.tab, !entries.contains(where: { $0.id == id }) else { return }
+        model.tab = .home
+        place()
     }
 
     private func pointerMoved() {
@@ -863,7 +938,8 @@ final class NotchController {
         }
         guard event.hasPreciseScrollingDeltas else { return }  // a mouse wheel isn't a pull
         let ended = event.phase == .ended || event.phase == .cancelled || event.momentumPhase == .began
-        if let pulled = pull.add(deltaY: Double(event.scrollingDeltaY), inverted: event.isDirectionInvertedFromDevice, ended: ended) {
+        // A sideways swipe's drift up or down isn't a pull.
+        if let pulled = pull.add(deltaY: swipe.isSideways ? 0 : Double(event.scrollingDeltaY), inverted: event.isDirectionInvertedFromDevice, ended: ended) {
             apply(pulled)
         }
     }
@@ -986,7 +1062,7 @@ final class NotchController {
         (model.state, model.tab, model.greeting, model.activity, model.showsKeys, model.hud) = (state, tab, greeting, activity, keys, hud)
         if let chat { (model.chat, model.chatting) = (chat, true) }
         let look = NotchPanel.shape(state, notch: model.notch, activity: activity, hud: hud != nil,
-                                    shelf: tab == .shelf, settings: tab == .settings, chat: model.showsChat)
+                                    shelf: tab == .shelf, settings: tab == .settings, mirror: tab == .mirror, chat: model.showsChat)
         let size = NSSize(width: look.width + 2 * NotchPanel.ear + 60, height: look.height + 30)
         let host = NSHostingView(rootView: NotchView(
             model: model, notch: model.notch, music: music, shelf: shelf,

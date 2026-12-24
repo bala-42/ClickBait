@@ -15,6 +15,8 @@ final class StudioModel {
 
     enum Mode: String { case mirror, prompter }
     var mode: Mode = .mirror
+    /// Reached by a swipe or a dot: the camera stays off until it's asked for.
+    var cameraWaits = false
 
     var name = "Untitled script"
     var text = "" {

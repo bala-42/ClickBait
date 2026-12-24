@@ -170,7 +170,7 @@ struct CapsuleView: View {
     }
 }
 
-private struct CapsuleProgressBar: View {
+struct CapsuleProgressBar: View {
     let progress: JobProgress
     let tone: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

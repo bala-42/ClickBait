@@ -264,9 +264,13 @@ struct PhotoBooth: View {
         .padding(.top, 8)
         .padding(.bottom, 12)
         // The camera runs only in Mirror.
-        .onAppear { if studio.mode == .mirror { camera.start() } }
+        .onAppear { if studio.mode == .mirror, !studio.cameraWaits { camera.start() } }
         .onDisappear { camera.stop() }
-        .onChange(of: studio.mode) { _, mode in if mode == .mirror { camera.start() } else { camera.stop() } }
+        .onChange(of: studio.mode) { _, mode in
+            studio.cameraWaits = false  // chosen by hand
+            if mode == .mirror { camera.start() } else { camera.stop() }
+        }
+        .onChange(of: studio.cameraWaits) { _, waits in if !waits, studio.mode == .mirror { camera.start() } }
     }
 
     private var viewfinder: some View {
@@ -275,6 +279,9 @@ struct PhotoBooth: View {
             switch camera.state {
             case .ready:
                 CameraPreview(session: camera.session)
+            case .starting where studio.cameraWaits:
+                Button { studio.cameraWaits = false } label: { status("camera", "Turn on the camera").contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
             case .starting:
                 status("camera", "Starting camera…")
             case .denied:

@@ -9,6 +9,7 @@ final class AppSettings {
     private enum Key {
         static let notchPanel = "settings.notchPanel"
         static let notchNote = "settings.notchNote"
+        static let notchDeckSeen = "settings.notchDeckSeen"
         static let notchVolumeHUD = "settings.notchVolumeHUD"
         static let notchBrightnessHUD = "settings.notchBrightnessHUD"
         static let soundCues = "settings.soundCues"
@@ -210,6 +211,10 @@ final class AppSettings {
     var microphoneUID: String? {
         didSet { defaults.set(microphoneUID, forKey: Microphones.defaultsKey) }
     }
+    /// The notch's cards have been swiped (or a dot clicked) once: its hint is done.
+    var notchDeckSeen: Bool {
+        didSet { defaults.set(notchDeckSeen, forKey: Key.notchDeckSeen) }
+    }
     var notchVolumeHUD: Bool {
         didSet { defaults.set(notchVolumeHUD, forKey: Key.notchVolumeHUD) }
     }
@@ -252,6 +257,7 @@ final class AppSettings {
         notchPanelEnabled = defaults.object(forKey: Key.notchPanel) as? Bool ?? true
         ignoreNotchInCaptures = defaults.object(forKey: Key.ignoreNotchInCaptures) as? Bool ?? true
         notchNote = defaults.string(forKey: Key.notchNote) ?? ""
+        notchDeckSeen = defaults.bool(forKey: Key.notchDeckSeen)
         notchVolumeHUD = defaults.object(forKey: Key.notchVolumeHUD) as? Bool ?? true
         notchBrightnessHUD = defaults.object(forKey: Key.notchBrightnessHUD) as? Bool ?? true
         soundCues = defaults.object(forKey: Key.soundCues) as? Bool ?? true

@@ -128,7 +128,7 @@ final class TestDriver {
     private func tabs() async {
         guard await openByHand() else { return check(false, "notch opens by pointing and clicking") }
         // Ask and Shelf (Music's square is named after what's playing).
-        for (label, tab) in [("Ask", NotchController.Model.Tab.ask), ("Shelf", .shelf)] {
+        for (label, tab) in [("Lookup", NotchController.Model.Tab.ask), ("Inventory", .shelf)] {
             guard let button = await element(label) else {
                 check(false, "\(label) square found")
                 continue
