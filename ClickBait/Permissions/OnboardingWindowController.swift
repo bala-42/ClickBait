@@ -22,7 +22,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         self.speech = speech
         model = ModelSetupChecker(settings: settings)
         // The notch's look, Taby's flow (user's ask, 2026-11-01): a black island hanging from
-        // the top of the screen, the bean in hyperspace on its left, the step on its right.
+        // the top of the screen, the mark in hyperspace on its left, the step on its right.
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: OnboardingView.size.width, height: OnboardingView.size.height),
             styleMask: [.titled, .closable, .fullSizeContentView],
@@ -34,6 +34,7 @@ final class OnboardingWindowController: NSWindowController, NSWindowDelegate {
         window.titleVisibility = .hidden
         [.miniaturizeButton, .zoomButton].forEach { window.standardWindowButton($0)?.isHidden = true }
         window.backgroundColor = .black
+        window.appearance = NSAppearance(named: .aqua)  // its sheets are light
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -126,7 +127,7 @@ struct OnboardingView: View {
     var body: some View {
         let current = step ?? OnboardingStep.start(welcomed: welcomed, done: done)
         HStack(spacing: 12) {
-            beanCard(current)
+            markCard(current)
             stepCard(current)
         }
         .padding(EdgeInsets(top: 34, leading: 14, bottom: 14, trailing: 14))
@@ -136,8 +137,10 @@ struct OnboardingView: View {
             heardHello = true
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .background(Color.black)
-        .environment(\.colorScheme, .dark)
+        .buttonStyle(PaperButtonStyle())
+        .background(NightDots())
+        .environment(\.colorScheme, .light)
+        .tint(Paper.pen)
         .animation(.easeInOut(duration: 0.2), value: current)
         // A permission just granted: on to the next step by itself.
         .onChange(of: done) { old, new in
@@ -149,23 +152,25 @@ struct OnboardingView: View {
 
     static let size = CGSize(width: 900, height: 520)
 
-    /// The bean in hyperspace, its face for the step: hello, curious through the permissions,
-    /// thinking while its brain downloads, listening for the voice, happy at the end.
-    private func beanCard(_ current: OnboardingStep) -> some View {
-        let mood: Bean.Mood = switch current {
-        case .welcome: .hello
-        case .model: model.isReady ? .happy : .thinking
-        case .speech, .hello: .listening
-        case .ready: .happy
-        default: .idle
+    /// The step's drawing, with a handwritten word.
+    private func markCard(_ current: OnboardingStep) -> some View {
+        let (drawing, word): (Doodle.Drawing, String) = switch current {
+        case .welcome: (.triangle, "hello!")
+        case .microphone, .speech, .hello: (.music, "I'm listening")
+        case .accessibility: (.list, "so I can help")
+        case .screenRecording: (.window, "so I can see")
+        case .model: (.box, model.isReady ? "all here" : "a brain in a box")
+        case .notch: (.camera, "up here")
+        case .ready: (.calendar, "ready when you are")
         }
-        return ZStack {
-            SpaceScene()
-            NotchBean(mood: mood, size: 120, badge: false, awake: true)
+        return VStack(spacing: 30) {
+            Doodle(drawing: drawing).scaleEffect(2.4).frame(width: 187, height: 150)
+            Text(word).font(Paper.hand(24)).foregroundStyle(Paper.pen)
         }
         .frame(width: 290)
         .frame(maxHeight: .infinity)
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background { PaperSheet() }
+        .clipShape(RoundedRectangle(cornerRadius: Paper.corner, style: .continuous))
         .accessibilityHidden(true)
     }
 
@@ -203,8 +208,8 @@ struct OnboardingView: View {
         }
         .padding(22)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.078, green: 0.082, blue: 0.094), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
+        .background { PaperSheet() }
+        .clipShape(RoundedRectangle(cornerRadius: Paper.corner, style: .continuous))
     }
 
     // MARK: Steps
@@ -301,7 +306,6 @@ struct OnboardingView: View {
                     Button { NotificationCenter.default.post(name: .clickBaitAskFromSetup, object: question) } label: {
                         Text("“\(question)”").frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(.bordered)
                     .disabled(!model.isReady)
                 }
                 if !model.isReady { line(download.brain == nil ? "These work once your brain is ready." : "Your brain is still downloading.") }
@@ -319,11 +323,11 @@ struct OnboardingView: View {
             .filter { !done.contains($0.0) }.map(\.1)
     }
 
-    /// Point at the top of the screen and the notch peeks; it ticks once it has.
+    /// Point at the top of the screen and the notch opens; it ticks once it has.
     private var notchStep: some View {
         VStack(alignment: .leading, spacing: 12) {
             title("I live in your notch too")
-            line("Point at the top of your screen. I peek out; stay a moment and I open: swipe sideways or click the dots for my cards: files, the camera, a quick ask, what's playing.")
+            line("Point at the top of your screen. Stay a moment and I open. Swipe, or click a small card, for my tools: files, the camera, a quick ask, what's playing.")
             Toggle(small("Use the notch"), isOn: Binding(get: { settings.notchPanelEnabled }, set: { settings.notchPanelEnabled = $0 }))
             if notchSeen { tick("you found it") }
         }
@@ -338,7 +342,7 @@ struct OnboardingView: View {
                 ForEach(["⌃", "⌥"], id: \.self) { key in
                     Text(key).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                         .frame(width: 52, height: 52)
-                        .background(Color(red: 1, green: 0.46, blue: 0.09), in: RoundedRectangle(cornerRadius: 12))
+                        .background(Paper.pen, in: RoundedRectangle(cornerRadius: 12))
                 }
                 Text(small("Control + Option")).foregroundStyle(.secondary)
             }
@@ -356,7 +360,7 @@ struct OnboardingView: View {
         HStack(spacing: 6) {
             ForEach(OnboardingStep.allCases, id: \.self) { step in
                 Capsule()
-                    .fill(step == current ? Color.accentColor : done.contains(step) ? Color.green.opacity(0.7) : Color.secondary.opacity(0.25))
+                    .fill(step == current ? Paper.pen : done.contains(step) ? Color.green.opacity(0.7) : Color.secondary.opacity(0.25))
                     .frame(width: step == current ? 18 : 6, height: 6)
             }
         }
@@ -373,15 +377,15 @@ struct OnboardingView: View {
             Spacer()
             switch current {
             case .welcome:
-                Button(small("Let's set it up")) { welcomed = true; step = .model }.keyboardShortcut(.defaultAction)
+                Button(small("Let's set it up")) { welcomed = true; step = .model }.keyboardShortcut(.defaultAction).buttonStyle(PaperButtonStyle(selected: true))
             case .ready:
-                Button(small("Done")) { finished = true; onDone() }.keyboardShortcut(.defaultAction)
+                Button(small("Done")) { finished = true; onDone() }.keyboardShortcut(.defaultAction).buttonStyle(PaperButtonStyle(selected: true))
             default:
                 Button(small(done.contains(current) || current == .model && model.downloading ? "Continue" : "Skip for now")) {
                     welcomed = true
                     step = current.next
                 }
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(.defaultAction).buttonStyle(PaperButtonStyle(selected: true))
             }
         }
     }
@@ -419,7 +423,7 @@ struct OnboardingView: View {
 }
 
 extension Notification.Name {
-    /// The notch peeked or opened (setup's notch step ticks).
+    /// The notch opened (setup's notch step ticks).
     static let clickBaitNotchShown = Notification.Name("ClickBait.notchShown")
     /// A voice question was heard; its words are the object (setup's "say hello" ticks).
     static let clickBaitHeard = Notification.Name("ClickBait.heard")

@@ -23,7 +23,7 @@ enum CompanionTone: Equatable {
     /// page (user's ask, 2026-11-02).
     case claude, codex
 
-    /// Wine (#9B1B48): something went wrong — the bean and the companion's problem pills
+    /// Wine (#9B1B48): something went wrong — the mark and the companion's problem pills
     /// (user's pick, 2026-10-21). Not one of the states, so a problem never reads as one.
     static let problem = Color(red: 155.0 / 255, green: 27.0 / 255, blue: 72.0 / 255)
 
@@ -106,7 +106,7 @@ final class OverlayModel {
     /// The companion's colour, always the same as the pill it shows.
     var tone: CompanionTone {
         if case .error = bubble { return .error }
-        if isDictating { return .action }
+        if isDictating || ringDone { return .action }
         // Lavender from the planning until the walkthrough is done or exited, opening apps
         // included (user's rule, 2026-10-23).
         if isTutoring { return .tutorial }
@@ -133,8 +133,13 @@ final class OverlayModel {
         }
     }
 
+    /// Something was just dropped on the ring: Shamrock while it's done and told.
+    var ringDone = false
     /// A walkthrough is checking what's next ("checking…"): it spins where it points.
     var isTutorialChecking = false
+    /// When the pointer came onto the notch's handle: the companion is a circle that goes round
+    /// once, and then the notch opens (user's ask, 2026-12-26). Nil: not on it.
+    var holdStart: Date?
     /// The tick a finished walkthrough shows (lavender, unlike other "done" pills).
     static let walkthroughDone = "done"
 

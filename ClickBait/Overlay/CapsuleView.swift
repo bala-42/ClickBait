@@ -22,11 +22,8 @@ final class CapsulePresentation {
     private(set) var seen: Bool
     let tone: CompanionTone
     let question: String
-    /// The tile bean's face, unlike the others in the dock.
-    let eyes: Bean.EyePair
 
-    init(entry: BackgroundJobs.Entry, eyes: Bean.EyePair) {
-        self.eyes = eyes
+    init(entry: BackgroundJobs.Entry) {
         self.entry = entry
         status = Self.status(of: entry.job)
         seen = entry.seen
@@ -56,7 +53,7 @@ struct DockTileView: View {
     var body: some View {
         let look = AgentDock.look(presentation.status, opened: presentation.seen, reduceMotion: reduceMotion)
         Button(action: onToggle) {
-            AgentTile(tone: presentation.tone, look: look, spinning: presentation.status == .working, eyes: presentation.eyes)
+            AgentTile(tone: presentation.tone, look: look, spinning: presentation.status == .working)
                 .contentShape(RoundedRectangle(cornerRadius: AgentDock.tileCorner, style: .continuous))
         }
         .buttonStyle(.plain)

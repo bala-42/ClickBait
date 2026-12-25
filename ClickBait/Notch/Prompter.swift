@@ -311,7 +311,7 @@ struct PrompterView: View {
                            help: studio.floating ? "Back under the notch" : "Float: move it anywhere") {
                 studio.floating.toggle()
             }
-            PrompterButton(symbol: "xmark", help: "Close the prompter") { studio.stopPrompting() }
+            PrompterButton(symbol: studio.floating ? "xmark" : "arrow.left", help: studio.floating ? "Close the prompter" : "Back to the script") { studio.stopPrompting() }
         }
         .padding(.leading, 16)
         .padding(.trailing, 36)  // room for the corner's resize grip
@@ -322,23 +322,22 @@ struct PrompterView: View {
     }
 }
 
-/// Studio's colour (user's ask, 2026-11-01): quicksilver blue, the Studio tab's own blue
-/// (`NotchPalette.windowsBlue` and its holo stops) with a liquid-metal shine. The prompter's
-/// ring, Studio's Mirror / Prompter switch, the cue being read.
+/// The prompter's ring: lavender to lilac (user's ask, 2026-12-25; it was blue), near the
+/// Studio card's own periwinkle.
 enum Quicksilver {
-    static let core = Color(hex: 0xB5DDF0)    // the bright highlight (the tab's lightest stop)
-    static let bright = Color(hex: 0x5FA3DA)
-    static let royal = Color(hex: 0x3A86C8)   // the Studio tab's blue
-    static let deep = Color(hex: 0x1F4FA0)    // the edges (its darkest stop)
-    /// The Studio blue at full strength, for glows that blur (blurring dulls a colour).
-    static let vivid = Color(hex: 0x2F7BF0)
-    /// For a button or pill: royal blue with a metallic top light.
+    static let core = Color(hex: 0xE9DDFB)    // the bright highlight
+    static let bright = Color(hex: 0xD3B8F5)
+    static let royal = Color(hex: 0xB18CEB)   // lilac
+    static let deep = Color(hex: 0x7E57C9)    // the edges
+    /// The lilac at full strength, for glows that blur (blurring dulls a colour).
+    static let vivid = Color(hex: 0xA06BF5)
+    /// For a button or pill: lilac with a metallic top light.
     static let fill = LinearGradient(colors: [bright, royal, deep], startPoint: .top, endPoint: .bottom)
 }
 
 /// The voice ring, after Moody's (user's ask, 2026-11-01: "moody has its own softer [look],
 /// respect it"; built afresh): a thick ring of light, heavily blurred, its top arc rising from
-/// the prompter's bottom edge with a dark centre, in the Studio blue. It swells and brightens
+/// the prompter's bottom edge with a dark centre, in lilac. It swells and brightens
 /// gently with the voice and settles when you stop — no hard rim, nothing popping.
 /// `level` 0…1 (the voice, smoothed slowly).
 struct QuicksilverRing: View {
@@ -356,7 +355,7 @@ struct QuicksilverRing: View {
                 let energy = min(1, level + breath * 0.05)
                 let diameter = box.size.width * (0.42 + energy * 0.16)
                 let thickness = diameter * (0.07 + energy * 0.05)
-                // Saturated Studio blues only: the whitish highlight greyed it under the blur.
+                // Saturated lilacs only: the whitish highlight greyed it under the blur.
                 let light = LinearGradient(colors: [Quicksilver.bright, Quicksilver.royal, Quicksilver.deep],
                                            startPoint: .top, endPoint: .bottom)
                 ZStack {

@@ -10,7 +10,7 @@ import ClickBaitCore
 /// `report.md` beside its screenshots.
 ///
 /// `open -n --env CLICKBAIT_TEST_DRIVE=all --env CLICKBAIT_TEST_DRIVE_OUT=<folder> ClickBait.app`
-/// (or a comma list: handle,tabs,bean,keys,voice,dock,stutter,walkthroughs,safari).
+/// (or a comma list: handle,tabs,keys,voice,dock,stutter,walkthroughs,safari).
 ///
 /// Safe by design: it never clicks a step that destroys something (`destructive`): it stops
 /// there and presses Esc. It puts back what it changes: brightness, volume, Finder's path bar,
@@ -48,7 +48,7 @@ final class TestDriver {
         guard let spec = env["CLICKBAIT_TEST_DRIVE"] else { return }
         let folder = URL(fileURLWithPath: env["CLICKBAIT_TEST_DRIVE_OUT"] ?? NSTemporaryDirectory() + "ClickBaitDrive")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let all = ["handle", "displays", "tabs", "bean", "keys", "voice", "stutter", "dock", "walkthroughs", "pointing", "safari"]
+        let all = ["handle", "displays", "tabs", "keys", "voice", "stutter", "dock", "walkthroughs", "pointing", "safari"]
         let wanted = spec == "all" ? all : spec.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(5))  // the speech model and the notch settle
@@ -65,7 +65,6 @@ final class TestDriver {
             case "handle": await handle()
             case "displays": await displays()
             case "tabs": await tabs()
-            case "bean": await bean()
             case "keys": await keys()
             case "voice": await voice()
             case "stutter": await stutter()
@@ -97,17 +96,17 @@ final class TestDriver {
 
     // MARK: - Checks
 
-    /// The folded notch's handle shows near the notch and hides away from it.
+    /// The folded notch's handle shows with the pointer on it and hides away from it.
     private func handle() async {
         guard let panel = hooks.notch.debugPanelFrame, let screen = NSScreen.main else { return check(false, "notch panel found") }
         hooks.notch.debugClose()
         move(to: quartz(CGPoint(x: screen.frame.midX, y: screen.frame.midY)))
-        let hidden = await wait(2) { !self.hooks.notch.model.nearNotch }
+        let hidden = await wait(2) { self.hooks.notch.model.holding == nil }
         check(hidden, "away from the notch: handle hidden")
-        // Just under the handle, on its own display (`NSScreen.main` follows the key window).
-        move(to: quartz(CGPoint(x: panel.midX, y: panel.minY - 20)))
-        let shown = await wait(2) { self.hooks.notch.model.nearNotch }
-        check(shown, "near the notch: handle shown")
+        // On the handle, on its own display (`NSScreen.main` follows the key window).
+        move(to: quartz(CGPoint(x: panel.midX, y: panel.maxY - 6)))
+        let shown = await wait(2) { self.hooks.notch.model.holding != nil }
+        check(shown, "on the notch: handle shown")
         await shot("handle-near")
         move(to: quartz(CGPoint(x: screen.frame.midX, y: screen.frame.midY)))
     }
@@ -152,38 +151,6 @@ final class TestDriver {
             check(home, "✕ in \(label) goes back home")
             try? await Task.sleep(for: .milliseconds(400))
         }
-        hooks.notch.debugClose()
-    }
-
-    /// The space bean: grabbed, pulled, let go, it springs back home.
-    private func bean() async {
-        guard await openByHand() else { return check(false, "notch opens by pointing and clicking") }
-        try? await Task.sleep(for: .milliseconds(600))
-        // Where the bean is laid out (its accessibility frame is reported at the wrong place):
-        // the space card's middle, 171 pt in and 91 pt down the 640 pt panel, centred on screen.
-        guard let panel = hooks.notch.debugPanelFrame else { return check(false, "notch panel found") }
-        let start = quartz(CGPoint(x: panel.midX - NotchPanel.expandedSize.width / 2 + 171, y: panel.maxY - 91))
-        let play = SpaceToyPlay.shared
-        move(to: CGPoint(x: start.x - 5, y: start.y))
-        try? await Task.sleep(for: .milliseconds(60))
-        move(to: start)
-        try? await Task.sleep(for: .milliseconds(200))
-        note("  - before the press: notch \(hooks.notch.model.state), tab \(hooks.notch.model.tab), pointer at \(Int(start.x)),\(Int(start.y)), panel \(panel)")
-        await shot("bean-before")
-        mouse(.leftMouseDown, at: start)
-        try? await Task.sleep(for: .milliseconds(60))
-        var held = false
-        for step in 1...12 {
-            mouse(.leftMouseDragged, at: CGPoint(x: start.x + CGFloat(step) * 9, y: start.y + CGFloat(step) * 1.5))
-            try? await Task.sleep(for: .milliseconds(16))
-            held = held || play.toy.held
-        }
-        await shot("bean-pulled")
-        let pulled = play.toy.offset.x
-        mouse(.leftMouseUp, at: CGPoint(x: start.x + 108, y: start.y + 18))
-        check(held && pulled > 20, "grabbed and pulled (\(Int(pulled)) pt)")
-        let home = await wait(4) { !play.toy.isMoving }
-        check(home && play.toy.offset == Point(x: 0, y: 0), "let go, it springs back home")
         hooks.notch.debugClose()
     }
 
@@ -373,6 +340,7 @@ final class TestDriver {
     private func noteLists() async {
         guard await openByHand() else { return check(false, "notch opens") }
         hooks.notch.model.tab = .shelf
+        hooks.notch.model.tool = .main
         try? await Task.sleep(for: .seconds(0.8))
         let note = hooks.notch.model.note
         let saved = note.text
@@ -598,6 +566,7 @@ final class TestDriver {
         let opened = await openByHand()
         note("  - opened: \(opened), state \(hooks.notch.model.state)")
         hooks.notch.model.tab = .shelf
+        hooks.notch.model.tool = .main
         if let screen = NSScreen.main { move(to: quartz(CGPoint(x: screen.frame.midX, y: screen.frame.midY))) }
         try? await Task.sleep(for: .seconds(2))
         note("  - after 2 s away: state \(hooks.notch.model.state), tab \(hooks.notch.model.tab)")
@@ -733,7 +702,7 @@ final class TestDriver {
 
     // MARK: - Doing things
 
-    /// Opens the notch as a person does: points at it, lets it peek, clicks.
+    /// Opens the notch as a person does: points at it and waits.
     private func openByHand() async -> Bool {
         hooks.notch.debugClose()
         try? await Task.sleep(for: .milliseconds(400))
@@ -742,8 +711,6 @@ final class TestDriver {
         move(to: CGPoint(x: top.x, y: top.y + 60))
         try? await Task.sleep(for: .milliseconds(150))
         move(to: top)
-        _ = await wait(1.5) { self.hooks.notch.model.state != .collapsed }
-        await click(at: top)
         return await wait(2) { self.hooks.notch.model.state == .expanded }
     }
 

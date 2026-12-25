@@ -5,7 +5,6 @@ import Testing
 struct NotchPanelTests {
     // A 14" MacBook Pro: 1512 × 982 pt, the menu bar 37 pt (notch height), notch ~185 pt wide.
     private let screen = Rect(x: 0, y: 0, width: 1512, height: 982)
-    private let visible = Rect(x: 0, y: 0, width: 1512, height: 945)
     private var notch: Rect {
         NotchPanel.notch(screen: screen, topInset: 37, leftArea: Rect(x: 0, y: 945, width: 663.5, height: 37),
                          rightArea: Rect(x: 848.5, y: 945, width: 663.5, height: 37))!
@@ -19,14 +18,9 @@ struct NotchPanelTests {
     @Test func statesMoveAsExpected() {
         var state = NotchPanel.State.hidden
         state = NotchPanel.next(state, on: .enabled(true));   #expect(state == .collapsed)
-        state = NotchPanel.next(state, on: .pointerEntered);  #expect(state == .peek)
-        state = NotchPanel.next(state, on: .pointerEntered);  #expect(state == .peek)  // stays
-        state = NotchPanel.next(state, on: .pointerStayed);   #expect(state == .expanded)  // slides open
+        state = NotchPanel.next(state, on: .pointerStayed);   #expect(state == .expanded)  // straight open, no step between
         state = NotchPanel.next(state, on: .clicked);         #expect(state == .expanded)  // a click inside keeps it open
         state = NotchPanel.next(state, on: .pointerLeft);     #expect(state == .collapsed)  // right back in
-        state = NotchPanel.next(state, on: .pointerStayed);   #expect(state == .collapsed)  // only from the peek
-        state = NotchPanel.next(state, on: .pointerEntered);  #expect(state == .peek)
-        state = NotchPanel.next(state, on: .pointerLeft);     #expect(state == .collapsed)  // passed by
         state = NotchPanel.next(state, on: .clicked);         #expect(state == .expanded)  // straight from the notch
         state = NotchPanel.next(state, on: .escape);          #expect(state == .collapsed)
         state = NotchPanel.next(state, on: .escape);          #expect(state == .collapsed)  // nothing to close
@@ -42,9 +36,6 @@ struct NotchPanelTests {
         #expect(plain.width == notch.width && plain.height == notch.height)
         let playing = NotchPanel.shape(.collapsed, notch: notch, activity: true, hud: false)
         #expect(playing.width == notch.width + 80)  // 248 → 356 px
-        let peek = NotchPanel.shape(.peek, notch: notch, activity: true, hud: false)
-        #expect(peek.width == notch.width + NotchPanel.peekWidth && peek.height == notch.height)
-        #expect(peek.radius == NotchPanel.compactCorner)
         let open = NotchPanel.shape(.expanded, notch: notch, activity: true, hud: false)
         #expect(open.width == NotchPanel.expandedSize.width && open.height == NotchPanel.expandedSize.height)  // the Nook
         let tray = NotchPanel.shape(.expanded, notch: notch, activity: false, hud: false, shelf: true)
@@ -59,7 +50,7 @@ struct NotchPanelTests {
 
     /// Brushing past doesn't count; once on, it takes `exitMargin` to leave; the screen's top edge counts.
     @Test func pointerHysteresis() throws {
-        let frame = try #require(NotchPanel.frame(.collapsed, screen: screen, visible: visible, notch: notch))
+        let frame = try #require(NotchPanel.frame(.collapsed, screen: screen, notch: notch))
         let beside = Point(x: frame.minX - 2, y: frame.midY)
         #expect(!NotchPanel.pointerOn(beside, frame: frame, wasOn: false))  // brushing past
         #expect(NotchPanel.pointerOn(beside, frame: frame, wasOn: true))    // resting on the edge
@@ -69,42 +60,42 @@ struct NotchPanelTests {
     }
 
     @Test func collapsedCoversOnlyTheBlack() throws {
-        let frame = try #require(NotchPanel.frame(.collapsed, screen: screen, visible: visible, notch: notch))
+        let frame = try #require(NotchPanel.frame(.collapsed, screen: screen, notch: notch))
         #expect(frame.width == notch.width + 2 * NotchPanel.ear)
         #expect(abs(frame.midX - notch.midX) < 0.01)
         #expect(frame.maxY == screen.maxY)
     }
 
     @Test func expandedHangsFromTheTopCentredOnTheNotch() throws {
-        let frame = try #require(NotchPanel.frame(.expanded, screen: screen, visible: visible, notch: notch))
+        let frame = try #require(NotchPanel.frame(.expanded, screen: screen, notch: notch))
         #expect(frame.maxY == screen.maxY)
         #expect(abs(frame.midX - notch.midX) < 0.01)
         #expect(frame.height == NotchPanel.expandedSize.height)
     }
 
-    @Test func withoutANotchItIsAPillUnderTheMenuBar() throws {
-        let pill = try #require(NotchPanel.frame(.collapsed, screen: screen, visible: visible, notch: nil))
-        #expect(pill.width == NotchPanel.pillSize.width + 2 * NotchPanel.ear)
-        #expect(pill.maxY <= visible.maxY)
-        let open = try #require(NotchPanel.frame(.expanded, screen: screen, visible: visible, notch: nil))
-        #expect(open.maxY <= visible.maxY)
+    @Test func withoutANotchItIsAtTheTopOfTheScreen() throws {
+        let pill = try #require(NotchPanel.frame(.collapsed, screen: screen, notch: nil))
+        #expect(pill.width == NotchPanel.handleSize.width + 2 * NotchPanel.ear && pill.height == NotchPanel.handleSize.height)
+        #expect(pill.maxY == screen.maxY)
+        let open = try #require(NotchPanel.frame(.expanded, screen: screen, notch: nil))
+        #expect(open.maxY == screen.maxY)
         #expect(open.minX >= screen.minX && open.maxX <= screen.maxX)
     }
 
     @Test func hiddenHasNoFrame() {
-        #expect(NotchPanel.frame(.hidden, screen: screen, visible: visible, notch: notch) == nil)
+        #expect(NotchPanel.frame(.hidden, screen: screen, notch: notch) == nil)
     }
 
     @Test func narrowScreensKeepItOnScreen() throws {
         let small = Rect(x: 0, y: 0, width: 400, height: 600)
-        let frame = try #require(NotchPanel.frame(.expanded, screen: small, visible: small, notch: nil))
+        let frame = try #require(NotchPanel.frame(.expanded, screen: small, notch: nil))
         #expect(frame.minX >= 0 && frame.maxX <= 400)
     }
 
-    /// The notch motion (2026-10-20): a lively spring open, a quick ease-out closed.
+    /// The notch motion: one spring both ways, and it has come to rest within the wait.
     @Test func islandMotion() {
-        #expect(NotchPanel.openSpring == (response: 0.5, damping: 0.72))
-        #expect(NotchPanel.closeCurve.duration == 0.34)
+        #expect(NotchPanel.openSpring == (response: 0.42, damping: 0.88))
+        #expect(NotchPanel.foldTime == 0.45)
     }
 
     /// The open island: 640 × 160, corners 22, flush with the top.
@@ -144,7 +135,6 @@ struct PullGestureTests {
     @Test func pullingDownOpensPushingUpCloses() {
         #expect(NotchPanel.next(.collapsed, on: .pulledDown) == .expanded)
         #expect(NotchPanel.next(.expanded, on: .pushedUp) == .collapsed)
-        #expect(NotchPanel.next(.peek, on: .pulledDown) == .expanded)
         #expect(NotchPanel.next(.expanded, on: .pulledDown) == .expanded)
         #expect(NotchPanel.next(.hidden, on: .pulledDown) == .hidden)
     }
@@ -169,7 +159,7 @@ struct PullGestureTests {
     }
 
     @Test func foldsLikeTheIsland() {
-        #expect(NotchPanel.openDwell == 0.2)
+        #expect(NotchPanel.openDwell == 0.8)
         #expect(NotchPanel.leaveHold == 0.4)
     }
 }
@@ -198,9 +188,9 @@ struct VolumeHUDTests {
     }
 
     @Test func theHUDsWingsSpreadEvenlyFromTheNotch() throws {
-        let screen = Rect(x: 0, y: 0, width: 1512, height: 982), visible = Rect(x: 0, y: 0, width: 1512, height: 945)
+        let screen = Rect(x: 0, y: 0, width: 1512, height: 982)
         let notch = Rect(x: 663.5, y: 945, width: 185, height: 37)
-        let frame = try #require(NotchPanel.frame(.collapsed, screen: screen, visible: visible, notch: notch,
+        let frame = try #require(NotchPanel.frame(.collapsed, screen: screen, notch: notch,
                                                   activity: true, hud: true))
         #expect(frame.midX == notch.midX)
         #expect(frame.width == notch.width + 2 * NotchPanel.hudWing + 2 * NotchPanel.ear)
@@ -211,7 +201,7 @@ struct VolumeHUDTests {
         let hud = NotchPanel.shape(.collapsed, notch: nil, activity: false, hud: true)
         #expect(hud.width == 2 * NotchPanel.hudWing + NotchPanel.hudGap)
         #expect(hud.height == NotchPanel.pillSize.height + NotchPanel.hudCorridor)
-        #expect(NotchPanel.shape(.collapsed, notch: nil, activity: false, hud: false).height == NotchPanel.pillSize.height)
+        #expect(NotchPanel.shape(.collapsed, notch: nil, activity: false, hud: false).height == NotchPanel.handleSize.height)
     }
 }
 

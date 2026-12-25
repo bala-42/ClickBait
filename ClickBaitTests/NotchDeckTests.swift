@@ -1,5 +1,7 @@
 import AppKit
 import ClickBaitCore
+import EventKit
+import SwiftUI
 import Testing
 @testable import ClickBait
 
@@ -7,7 +9,7 @@ import Testing
 /// temporary folder, as `NotchSmokeTests`).
 @MainActor
 struct NotchDeckTests {
-    private func makeNotch() throws -> (NotchController, AppSettings) {
+    func makeNotch() throws -> (NotchController, AppSettings) {
         let settings = AppSettings(defaults: try #require(UserDefaults(suiteName: "NotchDeckTests-\(UUID())")))
         return (NotchController(settings: settings, speech: SpeechModelManager(settings: settings),
                                 speaker: Speaker(settings: settings)), settings)
@@ -17,12 +19,20 @@ struct NotchDeckTests {
         .init(job: BackgroundJob(question: question, kind: kind, homeBundleID: nil, homePID: nil, conversation: Conversation()), task: nil)
     }
 
-    @Test func homeIsInTheMiddleAndJobsAreLeftOfTempBox() throws {
+    @Test func jobsGoToEitherEndAndKeepTheirSide() throws {
         let (notch, _) = try makeNotch()
-        #expect(notch.model.deck == [.tempBox, .mirror, .shelf, .home, .ask, .music, .monitor])
+        #expect(notch.model.deck == [.toolbox, .music, .shelf, .home, .ask, .mirror, .monitor])
         let newest = entry("b", .answer), oldest = entry("a", .files)
         notch.jobsChanged([newest, oldest])
-        #expect(notch.model.deck == [.job(oldest.id), .job(newest.id), .tempBox, .mirror, .shelf, .home, .ask, .music, .monitor])
+        let seven = NotchController.Model.Tab.cards
+        #expect(notch.model.deck == [.job(oldest.id)] + seven + [.job(newest.id)])
+        // A third is nearest the seven; clearing the first moves nobody across.
+        let third = entry("c", .snip), fourth = entry("d", .answer)
+        notch.jobsChanged([third, newest, oldest])
+        #expect(notch.model.deck == [.job(oldest.id), .job(third.id)] + seven + [.job(newest.id)])
+        notch.jobsChanged([newest])
+        notch.jobsChanged([fourth, newest])
+        #expect(notch.model.deck == [.job(fourth.id)] + seven + [.job(newest.id)])
     }
 
     @Test func browsingMovesEndsTheHintAndKeepsTheCameraOff() throws {
@@ -31,11 +41,746 @@ struct NotchDeckTests {
         #expect(!settings.notchDeckSeen)
         notch.model.browse(.mirror)
         #expect(notch.model.tab == .mirror)
-        #expect(notch.model.slide.step == -1)
         #expect(StudioModel.shared.cameraWaits)
         #expect(settings.notchDeckSeen)
         notch.model.browse(.settings)  // not a card
         #expect(notch.model.tab == .mirror)
+    }
+
+    @Test func everyCardIsTheSameSizeInTheMiddle() throws {
+        let (notch, _) = try makeNotch()
+        for card in notch.model.deck {
+            notch.model.tab = card
+            #expect(notch.model.onStage)
+            #expect(notch.model.pageSize?.width == DeckLayout.size.width && notch.model.pageSize?.height == DeckLayout.size.height)
+        }
+        notch.model.tab = .settings  // not a card
+        #expect(!notch.model.onStage)
+    }
+
+    @Test func theNextCardStartsAtItsFrontPage() throws {
+        let (notch, _) = try makeNotch()
+        defer { StudioModel.shared.cameraWaits = false }
+        notch.model.browse(.shelf)
+        #expect(notch.model.tab == .shelf && notch.model.tool == nil)
+        notch.model.tool = .main
+        notch.model.browse(.music)
+        #expect(notch.model.tab == .music && notch.model.tool == nil)
+    }
+
+    @Test func anotherAppsCoverShowsInPlayback() throws {
+        let (notch, _) = try makeNotch()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        let cover = NSImage(size: NSSize(width: 160, height: 90), flipped: false) { NSColor.systemOrange.setFill(); $0.fill(); return true }
+        let picture = try #require(cover.tiffRepresentation).base64EncodedString()
+        let json = #"{"app":"com.apple.finder","title":"A talk from anywhere","artist":"","duration":600,"elapsed":60,"at":0,"rate":0,"artwork":"\#(picture)"}"#
+        notch.music.show(try #require(SystemPlaying.parse(Data(json.utf8))))
+        #expect(notch.music.hasTrack && notch.music.artwork != nil && notch.music.sourceName == "Finder")
+        try #require(notch.snapshot(.expanded, tab: .music)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "deck-playback-other.png"))
+    }
+
+    @Test func codeLooksLikeVSCodeAndTheRingFitsItsTarget() throws {
+        let swift = "import Foundation\n\n// Is it the same backwards?\nfunc isPalindrome(_ word: String) -> Bool {\n    let letters = word.lowercased()\n    guard letters.count > 1 else { return true }\n    return letters == String(letters.reversed())  // \"level\"\n}"
+        let python = "def average(prices):\n    \"\"\"An empty cart is 0.\"\"\"\n    return sum(prices) / len(prices) if prices else 0"
+        let (notch, _) = try makeNotch()
+        let chat = ChatModel()
+        chat.addUser("palindrome check in swift?")
+        chat.setAssistant("Here's a short one.\n\n```swift\n\(swift)\n```")
+        notch.model.chat = chat
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try #require(notch.snapshot(.expanded, tab: .ask, tool: .main)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "lookup-code.png"))
+        let sheet = VStack(spacing: 14) {
+            CodeBlock(language: "swift", code: swift)
+            CodeBlock(language: "python", code: python)
+            CodeBlock(language: "json", code: "{\n  \"name\": \"Deckhand\",\n  \"cards\": 7\n}")
+            Text("Clear History…").frame(width: 240, height: 22).background(.white).padding(TargetRing.gap + TargetRing.glow).overlay(TargetRingView())
+            HStack {
+                GlassPellet()
+                HoldRing(start: .now.addingTimeInterval(-NotchPanel.openDwell * 0.6), tone: .idle)
+                HoldRing(start: .distantPast, tone: .idle)
+            }
+        }.padding(16).frame(width: 460).background(Color.gray)
+        let renderer = ImageRenderer(content: sheet)
+        renderer.scale = 2
+        try NSBitmapImageRep(cgImage: #require(renderer.cgImage)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "code-blocks.png"))
+
+        let ring = TargetRing(), primary = try #require(NSScreen.screens.first).frame.height
+        ring.show(Rect(x: 100, y: 200, width: 240, height: 22))
+        #expect(ring.frame == CGRect(x: 89, y: primary - 222 - 11, width: 262, height: 44))
+        ring.show(nil)
+        #expect(ring.frame == nil)
+    }
+
+    @Test func theChatWindowIsDark() throws {
+        let chat = ChatModel()
+        chat.addUser("write a palindrome check in python")
+        chat.setAssistant("Here's a short one.\n\n```python\nprint(word == word[::-1])\n```")
+        let host = NSHostingView(rootView: ChatView(model: chat))
+        host.frame = CGRect(origin: .zero, size: host.fittingSize)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        let rep = try #require(host.sharpRep())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "chat-window.png"))
+        let dark = NSColor(Paper.sheet).usingAppearance(.darkAqua), light = NSColor(Paper.sheet).usingAppearance(.aqua)
+        #expect(dark < 0.2 && light > 0.9)
+    }
+
+    @Test func toolboxOpensOnItsGalleryAndFansOutNotes() throws {
+        let (notch, _) = try makeNotch()
+        let model = notch.model, said = (ToolHooks.capture, ToolHooks.tool)
+        defer { (ToolHooks.capture, ToolHooks.tool) = said }
+        var used: [String] = []
+        ToolHooks.capture = { used.append($0.rawValue) }
+        ToolHooks.tool = { used.append("\($0)") }
+        model.browse(.toolbox)
+        #expect(model.showsGallery && model.fan == nil && model.holdsOpen)
+        for card in ToolCard.allCases where card != .mic {  // it would mute this Mac's
+            let from = NotchController.Model.Tool.fan(card.group)
+            model.tool = from
+            model.use(card)
+            #expect(model.tool == (card.opens ? .kit(card) : from), "\(card)")
+            model.toolBack()
+            #expect(model.tool == (card.opens ? from : nil), "back from \(card)")
+        }
+        for card in [ToolCard.timer, .pomodoro, .stopwatch] {
+            model.use(card)
+            #expect(NotchTimerClock.shared.mode == card.clock)
+        }
+        NotchTimerClock.shared.choose(.timer)
+        #expect(used == ["screenshot", "recording", "text", "colour", "note", "cleaning"])
+        model.use(.group(.capture))
+        #expect(model.fan == .capture && !model.showsGallery)
+        model.browse(.home)
+        #expect(model.fan == nil && model.tool == nil && !model.showsGallery)
+    }
+
+    @Test func lookupIsACardUntilYouUseIt() throws {
+        let (notch, _) = try makeNotch()
+        let model = notch.model
+        model.chat.addUser("what's a monad?")
+        model.browse(.ask)
+        #expect(model.tool == nil)  // the blue card, a conversation or not
+        model.tool = .main
+        model.browse(.home)
+        model.browse(.ask)
+        #expect(model.tool == nil)
+        // Only a message sent brings up the chat.
+        var sent: [String] = []
+        model.chat.onSend = { sent.append($0) }
+        model.chat.draft = "  "
+        model.ask()
+        #expect(model.tool == nil && sent.isEmpty)
+        let kept = ["what's a monad?", "plan a week in Lisbon with two kids and a grandmother", "fix my csv script", "gift ideas for a gardener", "summarise the lease", "names for a cat"].map { ChatModel.Kept(id: UUID(), title: $0, last: "Here is a short answer to start with.") }
+        (model.chat.chats, model.chat.chat) = (kept, kept[0].id)
+        model.chat.draft = "find my passport"
+        #expect(model.tool == nil)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try #require(notch.snapshot(.expanded, tab: .ask, chat: model.chat)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "lookup-typed.png"))
+        model.ask()
+        #expect(model.tool == .main && sent == ["find my passport"] && model.chat.draft.isEmpty)
+        model.tool = nil
+        for (name, tool) in [("card", NotchController.Model.Tool?.none), ("chat", .main)] {
+            try #require(notch.snapshot(.expanded, tab: .ask, chat: model.chat, tool: tool)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "lookup-\(name).png"))
+        }
+    }
+
+    @Test func homesCalendarPicksADayAndTurnsMonths() throws {
+        let day = HomeDay.shared, calendar = Calendar.current
+        defer { day.pick(.now) }
+        let last = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 15)))
+        day.pick(last)
+        #expect(day.picked == calendar.startOfDay(for: last))
+        day.step(1)
+        #expect(calendar.dateComponents([.year, .month, .day], from: day.picked) == DateComponents(year: 2027, month: 1, day: 1))
+        #expect(calendar.component(.month, from: day.month) == 1)  // the month follows
+        day.turn(1)
+        #expect(calendar.component(.month, from: day.month) == 2 && calendar.component(.month, from: day.picked) == 1)
+        let (notch, _) = try makeNotch()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        day.pick(try #require(calendar.date(byAdding: .day, value: calendar.component(.day, from: .now) > 15 ? -6 : 6, to: .now)))
+        try #require(notch.snapshot(.expanded, tab: .home)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "home-day.png"))
+    }
+
+    @Test func homesReminderIsForThePickedDayUnlessItNamesOne() throws {
+        let calendar = Calendar.current, day = try #require(calendar.date(from: DateComponents(year: 2027, month: 3, day: 9)))
+        let plain = ReminderStore.parts("call the bank", on: day)
+        #expect(plain.title == "call the bank" && plain.due == DateComponents(year: 2027, month: 3, day: 9))
+        let named = ReminderStore.parts("call the bank tomorrow", on: day)
+        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: .now))
+        #expect(named.title == "call the bank" && named.due?.day == calendar.component(.day, from: tomorrow))
+        #expect(ReminderStore.parts("call the bank", on: nil).due == nil)
+        let (notch, _) = try makeNotch()
+        notch.model.hovered = .shelf
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try #require(notch.snapshot(.expanded, tab: .home)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "home-hover.png"))
+        HomeDay.shared.debugFill(events: [.init(title: "Standup", time: day), .init(title: "Lunch with Sam", time: day)],
+                                 reminders: ["call the bank", "pay rent", "book the train", "water the plants", "send the form"].map { .init(title: $0, time: nil) })
+        for playing in [false, true] {
+            if playing { notch.music.debugFake(title: "Green Light", artist: "Lorde", duration: 234, position: 177, artwork: NSImage(size: NSSize(width: 60, height: 60))) }
+            try #require(notch.snapshot(.expanded, tab: .home)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "home-list-\(playing).png"))
+        }
+        HomeDay.shared.debugEmpty()
+        let editor = NSHostingView(rootView: AgendaEditor(entry: .init(kind: .event, key: "", title: "Lunch with Sam", date: day.addingTimeInterval(46800), timed: true), onSave: { _ in }, onCancel: {})
+            .padding(14).frame(width: 310).background(Color(red: 0.83, green: 0.93, blue: 0.83)).foregroundStyle(Paper.ink))
+        editor.frame = CGRect(origin: .zero, size: editor.fittingSize)
+        editor.layoutSubtreeIfNeeded()
+        let picture = try #require(editor.bitmapImageRepForCachingDisplay(in: editor.bounds))
+        editor.cacheDisplay(in: editor.bounds, to: picture)
+        try picture.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "home-editor.png"))
+    }
+
+    /// On a calendar never saved: only this country's holidays are flagged, others are left out.
+    @Test func onlyThisCountrysHolidayCalendarCounts() {
+        let calendar = EKCalendar(for: .event, eventStore: EKEventStore())
+        calendar.title = "Holidays in Singapore"
+        #expect(HolidayCalendars.kind(of: calendar, here: "SG") == .none)  // the user's own, whatever its name
+        #expect(HolidayCalendars.kind(title: "Holidays in Singapore", address: nil, marked: false, here: "SG") == .here)
+        #expect(HolidayCalendars.kind(title: "US Holidays", address: "https://calendars.icloud.com/holidays/us_en.ics", marked: true, here: "SG") == .elsewhere)
+        #expect(HolidayCalendars.kind(title: "Birthdays", address: nil, marked: false, here: "SG") == .none)
+        #expect(HolidayCalendars.kind(title: "Holidays", address: nil, marked: true, here: "SG") == .elsewhere)
+    }
+
+    @Test func homeFollowsTheDayAndFlagsAHoliday() async throws {
+        let calendar = Calendar.current
+        func date(_ year: Int, _ month: Int, _ day: Int) throws -> Date { try #require(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 9))) }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch"), (notch, _) = try makeNotch()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        HomeDay.shared.pick(.now)
+        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: .now))
+        HomeDay.shared.catchUp(now: tomorrow)
+        #expect(calendar.isDate(HomeDay.shared.picked, inSameDayAs: tomorrow))
+        HomeDay.shared.pick(try date(2030, 5, 4))
+        HomeDay.shared.catchUp(now: tomorrow)
+        #expect(calendar.isDate(HomeDay.shared.picked, inSameDayAs: try date(2030, 5, 4)))
+        HomeDay.shared.pick(try date(2027, 1, 1))
+        await HomeDay.shared.refresh()
+        HomeDay.shared.debugFill(events: [.init(title: "Lunch with Sam", time: .now)], reminders: [.init(title: "call the bank", time: nil)], holiday: "New Year’s Day")
+        try #require(notch.snapshot(.expanded, tab: .home)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "home-holidays.png"))
+        HomeDay.shared.debugEmpty()
+    }
+
+    @Test func aChromeThatHasQuitHasNoTabs() {
+        #expect(ChromeTabs.readAll(pid: 99_999).isEmpty && ChromeTabs.read(pid: 99_999, at: nil).isEmpty)
+    }
+
+    /// On unsaved items: the user's own calendar is never touched.
+    @Test func changingAnEventOrReminderKeepsTheRest() throws {
+        let store = EKEventStore(), calendar = Calendar.current
+        let nine = try #require(calendar.date(from: DateComponents(year: 2027, month: 3, day: 9, hour: 9))), ten = nine.addingTimeInterval(3600)
+        let event = EKEvent(eventStore: store)
+        (event.title, event.startDate, event.endDate) = ("Standup", nine, nine.addingTimeInterval(900))
+        var entry = AgendaEntry(kind: .event, key: "", title: "Daily", date: nine, timed: true)
+        AgendaStore.apply(entry, to: event)
+        #expect(event.title == "Daily" && event.startDate == nine && event.endDate == nine.addingTimeInterval(900))
+        entry.date = ten
+        AgendaStore.apply(entry, to: event)
+        #expect(event.startDate == ten && event.endDate == ten.addingTimeInterval(900) && !event.isAllDay)  // as long as before
+        (entry.timed, entry.date) = (false, calendar.startOfDay(for: ten))
+        AgendaStore.apply(entry, to: event)
+        #expect(event.isAllDay && calendar.isDate(event.startDate, inSameDayAs: ten) && calendar.isDate(event.endDate, inSameDayAs: ten))
+        (entry.timed, entry.date) = (true, nine)
+        AgendaStore.apply(entry, to: event)
+        #expect(!event.isAllDay && event.startDate == nine && event.endDate == ten)  // an hour
+
+        // An all-day trip renamed is still as long; moved, too.
+        let trip = EKEvent(eventStore: store), day = calendar.startOfDay(for: nine), later = try #require(calendar.date(byAdding: .day, value: 7, to: day))
+        (trip.title, trip.startDate, trip.endDate, trip.isAllDay) = ("Lisbon", day, try #require(calendar.date(byAdding: .day, value: 2, to: day)), true)
+        let length = trip.endDate.timeIntervalSince(trip.startDate)
+        var moved = AgendaEntry(kind: .event, key: "", title: "Porto", date: trip.startDate, timed: false)
+        AgendaStore.apply(moved, to: trip)
+        #expect(trip.title == "Porto" && trip.endDate.timeIntervalSince(trip.startDate) == length)
+        moved.date = later
+        AgendaStore.apply(moved, to: trip)
+        #expect(trip.isAllDay && calendar.isDate(trip.startDate, inSameDayAs: later) && abs(trip.endDate.timeIntervalSince(trip.startDate) - length) < 7200)
+
+        let reminder = EKReminder(eventStore: store)
+        reminder.dueDateComponents = DateComponents(year: 2027, month: 3, day: 9)
+        var due = AgendaEntry(kind: .reminder, key: "", title: "Pay rent", date: day, timed: false)
+        AgendaStore.apply(due, to: reminder, moved: false)
+        #expect(reminder.title == "Pay rent" && reminder.dueDateComponents?.hour == nil && (reminder.alarms ?? []).isEmpty)
+        (due.date, due.timed) = (ten, true)
+        AgendaStore.apply(due, to: reminder, moved: true)
+        #expect(reminder.dueDateComponents?.hour == 10 && reminder.alarms?.map(\.absoluteDate) == [ten])
+        due.timed = false
+        AgendaStore.apply(due, to: reminder, moved: true)
+        #expect(reminder.dueDateComponents?.hour == nil && (reminder.alarms ?? []).isEmpty)
+    }
+
+    @Test func aBoxOnTheScreenIsThatPartOfTheWindow() {
+        let window = CGRect(x: 100, y: 50, width: 1000, height: 500)
+        #expect(MonitorModel.part(of: window, under: CGRect(x: 600, y: 50, width: 500, height: 250)) == CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5))
+        // What's past the window's edge is left out.
+        #expect(MonitorModel.part(of: window, under: CGRect(x: 0, y: 300, width: 350, height: 900)) == CGRect(x: 0, y: 0.5, width: 0.25, height: 0.5))
+        #expect(MonitorModel.part(of: window, under: CGRect(x: 1097, y: 60, width: 200, height: 200)) == nil)
+    }
+
+    @Test func everyToolIsUnderOneTile() {
+        let shown = ToolGroup.allCases.flatMap(\.tools)
+        #expect(shown.count == ToolCard.allCases.count && Set(shown) == Set(ToolCard.allCases))
+        for group in ToolGroup.allCases { #expect(group.headline.hasPrefix("\(group.tools.count) ")) }
+    }
+
+    @Test func theArrowsGoRoundTheTools() throws {
+        let (notch, _) = try makeNotch()
+        let model = notch.model
+        model.browse(.toolbox)
+        #expect(!model.toolKey(x: 1, y: 0) && model.picked == nil)  // still between the cards
+        #expect(model.toolKey(x: 0, y: 1) && model.picked == .group(.capture))
+        #expect(model.toolKey(x: -1, y: 0) && model.picked == .group(.capture))
+        #expect(model.toolKey(x: 1, y: 0) && model.picked == .group(.desk))
+        #expect(model.toolKey(x: 0, y: 1) && model.picked == .group(.upkeep))
+        #expect(model.toolKey(x: 0, y: 1) && model.picked == .group(.upkeep))
+        model.use(.group(.controls))
+        #expect(model.toolKey(x: 1, y: 0) && model.picked == .tool(.brightness))
+        #expect(model.toolKey(x: 1, y: 0) && model.picked == .tool(.volume))
+        for _ in 0..<4 { _ = model.toolKey(x: 1, y: 0) }
+        #expect(model.picked == .tool(.devices))
+        model.use(.group(.desk))
+        #expect(model.toolKey(x: 1, y: 0) && model.toolKey(x: 0, y: 1) && model.picked == .tool(.timer))
+        #expect(model.toolKey(x: 1, y: 0) && model.toolKey(x: 0, y: -1) && model.picked == .tool(.note))
+    }
+
+    /// A card under the pointer grows and tilts: all of it stays in the window, on either side, with jobs or not.
+    @Test func aLiftedCardIsNeverCutOff() {
+        let side: CGFloat = DeckLayout.size.width / 2 - 15.9, bottom: CGFloat = DeckLayout.size.height - 15.9
+        for four in [false, true] {
+            for away in -4...4 where away != 0 && (four || abs(away) < 4) {
+                let place = DeckFan.place(away, out: true, four: four)
+                let move = DeckFan.inward(x: place.x, y: place.y, scale: place.scale, tilt: place.tilt)
+                let grown = place.scale * DeckFan.lift.scale
+                let turn = CGFloat(place.tilt + (away < 0 ? -1 : 1) * -DeckFan.lift.tilt) * .pi / 180
+                for corner in [CGPoint(x: -80, y: -59), CGPoint(x: 80, y: -59), CGPoint(x: -80, y: 59), CGPoint(x: 80, y: 59)] {
+                    let across: CGFloat = corner.x * cos(turn) - corner.y * sin(turn)
+                    let down: CGFloat = corner.x * sin(turn) + corner.y * cos(turn)
+                    let x: CGFloat = place.x + move.width + across * grown
+                    let y: CGFloat = place.y + 59 + move.height + down * grown
+                    #expect(abs(x) <= side, "\(away) \(four)")
+                    #expect(y >= 0 && y <= bottom, "\(away) \(four)")
+                }
+            }
+        }
+    }
+
+    @Test func notesStayInsideTheFan() {
+        for group in ToolGroup.allCases {
+            let places = group.tools.map(NoteLayout.place)
+            #expect(places.map(\.turn).sorted() == (0..<group.tools.count).map(Double.init), "each has its own turn")
+            #expect(places.last?.turn == 0 && places.first?.turn == 1)
+            for place in places {
+                let half = NoteLayout.size.width / 2 * place.scale, top = place.y + NoteLayout.size.height / 2 * (1 - place.scale)
+                #expect(abs(place.x) + NoteLayout.room * place.scale + half + 10 < DeckLayout.size.width / 2)
+                #expect(place.x + (NoteLayout.room - NoteLayout.reach) * place.scale - half > -DeckLayout.size.width / 2, "its yellow page")
+                #expect(top > 32 + NotesHead.size.height && top + NoteLayout.plan.height * place.scale + 20 < DeckLayout.size.height)
+            }
+        }
+    }
+
+    @Test func undoListsNothingUntilTurnedOnAndForgetsAfterADay() throws {
+        let defaults = try #require(UserDefaults(suiteName: "UndoTests-\(UUID())"))
+        let history = UndoHistory(defaults: defaults), home = NSHomeDirectory(), now = Date()
+        #expect(!history.on && history.entries.isEmpty)
+        history.record([FileMove(from: "\(home)/Desktop/a.txt", to: "\(home)/.Trash/a.txt"), FileMove(from: "\(home)/Desktop/b.txt", to: "\(home)/.Trash/b.txt")], at: now)
+        #expect(history.entries.map(\.words) == ["Trashed 2 files from Desktop"])  // together
+        history.record([FileMove(from: "\(home)/Desktop/c.txt", to: "\(home)/Desktop/d.txt")], at: now)
+        #expect(history.entries.first?.words == "Renamed d.txt from c.txt")
+        history.prune(now: now.addingTimeInterval(25 * 3600))
+        #expect(history.entries.isEmpty)
+    }
+
+    @Test func undoPutsAFileBack() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "UndoTests-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let old = folder.appending(path: "old.txt").path, new = folder.appending(path: "new.txt").path
+        try "hello".write(toFile: new, atomically: true, encoding: .utf8)
+        let history = UndoHistory(defaults: try #require(UserDefaults(suiteName: "UndoTests-\(UUID())")))
+        history.record([FileMove(from: old, to: new)])
+        #expect(await history.undo(try #require(history.entries.first)) == "new.txt is back ✓")
+        #expect(try String(contentsOfFile: old, encoding: .utf8) == "hello")
+        #expect(history.entries.isEmpty)
+    }
+
+    @Test func theClipboardIsSearchedByWords() {
+        let link = ClipboardHistory.Entry(text: "https://github.com/bala", at: Date()), picture = ClipboardHistory.Entry(picture: "a.png", at: Date())
+        #expect(link.matches("") && link.matches("BALA github") && !link.matches("bala gitlab"))
+        #expect(picture.matches("pict") && !picture.matches("github"))
+    }
+
+    @Test func keyboardsAndMiceHaveNoDisconnect() {
+        #expect(BluetoothDevice.look(name: "Magic Keyboard", major: 0).input)
+        print("ACCESSORIES", BluetoothDevices.accessories())
+        #expect(BluetoothDevices.accessories().values.allSatisfy { (0...100).contains($0) })
+        #expect(!BluetoothDevice.look(name: "Balaji's AirPods Pro", major: 0).input)
+        #expect(BluetoothDevice.look(name: "Balaji's AirPods Pro", major: 0).symbol == "airpodspro")
+    }
+
+    /// Pictures of the motions, to look at: `TEST_RUNNER_CLICKBAIT_FILM=1` (half a minute).
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CLICKBAIT_FILM"] != nil)) func film() async throws {
+        let (notch, settings) = try makeNotch()
+        settings.notchDeckSeen = true
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let model = notch.model
+        let films: [(String, NotchController.Model.Tab, NotchController.Model.Tool?, () -> Void)] = [
+            ("tool-close", .toolbox, .kit(.timer), { model.toolBack() }),
+            ("notes-out", .toolbox, nil, { model.use(.group(.capture)) }), ("note-hover", .toolbox, .fan(.capture), { model.picked = .tool(.text) }),
+            ("note-open", .toolbox, .fan(.desk), { model.use(.timer) }), ("uninstall-open", .toolbox, .fan(.upkeep), { model.use(.uninstall) }),
+            ("lookup-open", .home, nil, { model.tab = .ask }), ("lookup-chat", .ask, nil, { model.tool = .main }), ("lookup-back", .ask, .main, { model.tool = nil }),
+        ]
+        for (name, tab, tool, change) in films {
+            for (index, moment) in [0.05, 0.12, 0.2, 0.3, 0.45, 0.8].enumerated() {
+                let picture = try #require(await notch.film(tab: tab, tool: tool, at: moment, change))
+                try picture.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "film-\(name)-\(index).png"))
+            }
+        }
+    }
+
+    /// The opening and the closing, a frame each, to compare: `TEST_RUNNER_CLICKBAIT_FILM=1`.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CLICKBAIT_FILM"] != nil)) func filmFold() async throws {
+        let (notch, _) = try makeNotch()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch"), model = notch.model
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (index, moment) in [0.08, 0.2, 0.32, 0.44, 0.56].enumerated() {
+            let opening = try #require(await notch.film(tab: .music, from: .collapsed, at: moment) { model.state = .expanded })
+            try opening.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "fold-open-\(index).png"))
+            let closing = try #require(await notch.film(tab: .music, at: moment) { (model.folding, model.state) = (true, .collapsed) })
+            try closing.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "fold-close-\(index).png"))
+        }
+        model.folding = false
+    }
+
+    @Test func aGrowingToolStartsExactlyOverItsPlace() {
+        // The open card shrunk onto its note, and the note grown onto the open card.
+        for size in [DeckLayout.tile, NoteLayout.size] {
+            let full = ToolGrowth.full(size)
+            #expect(abs(full.width * size.width - DeckLayout.card.width) < 0.01 && abs(full.height * size.height - DeckLayout.card.height) < 0.01)
+            #expect(ToolGrowth.middle(32, size) + size.height / 2 == 32 + DeckLayout.card.height / 2)
+        }
+    }
+
+    @Test func toolsDraw() throws {
+        let (notch, _) = try makeNotch()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let fronts: [(String, NotchController.Model.Tool?, ToolSpot?)] = [("gallery", nil, .group(.desk))]
+            + ToolGroup.allCases.flatMap { group in [(group.rawValue, .fan(group), nil), ("\(group.rawValue)-picked", .fan(group), .tool(group.tools[1]))] }
+        for (name, tool, picked) in fronts {
+            notch.model.picked = picked
+            try #require(notch.snapshot(.expanded, tab: .toolbox, tool: tool)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "box-\(name).png"))
+        }
+        notch.model.picked = nil
+        let note = NSHostingView(rootView: FloatingNoteView(note: .init(text: "Milk\nCall the bank", save: { _ in })) {}.frame(width: 280, height: 240))
+        note.frame = NSRect(x: 0, y: 0, width: 280, height: 240)
+        note.layoutSubtreeIfNeeded()
+        try note.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "tools-note.png"))
+        for card in ToolCard.allCases where card.opens {
+            if let clock = card.clock { NotchTimerClock.shared.choose(clock) }
+            try #require(notch.snapshot(.expanded, tab: .toolbox, tool: .kit(card))).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "tools-\(card).png"))
+        }
+        let apps = AppRemover.installed()
+        #expect(!apps.contains { $0.url.path.hasPrefix("/System/") || Bundle(url: $0.url)?.bundleIdentifier?.hasPrefix("com.apple.") == true })
+        let plan = AppRemover.Plan(app: URL(fileURLWithPath: "/Applications/Example.app"), name: "Example", bundleID: "org.example.app",
+                                   leftovers: ["Caches/org.example.app", "Preferences/org.example.app.plist"].map { URL(fileURLWithPath: "/Users/me/Library/" + $0) }, bytes: 120_000_000)
+        for (name, page) in [("list", UninstallPage(apps: apps)), ("ask", UninstallPage(apps: apps, plan: plan))] {
+            let view = NSHostingView(rootView: page.padding(20).frame(width: DeckLayout.card.width, height: DeckLayout.card.height - 59).background(Color(hex: 0xF4B8BB)))
+            view.appearance = NSAppearance(named: .aqua)
+            view.frame = CGRect(x: 0, y: 0, width: DeckLayout.card.width, height: DeckLayout.card.height - 59)
+            view.layoutSubtreeIfNeeded()
+            try view.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "uninstall-\(name).png"))
+        }
+    }
+
+    @Test func theRowStopsAtEitherEnd() throws {
+        let deck = try makeNotch().0.model.deck
+        #expect(NotchDeck.card(from: .toolbox, by: -1, in: deck) == nil)
+        #expect(NotchDeck.card(from: .monitor, by: 1, in: deck) == nil)
+        #expect(NotchDeck.card(from: .home, by: 1, in: deck) == .ask)
+    }
+
+    @Test func paperDraws() throws {
+        let (notch, settings) = try makeNotch()
+        settings.notchDeckSeen = true
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func save(_ rep: NSBitmapImageRep?, _ name: String) throws {
+            try #require(rep).representation(using: .png, properties: [:])?.write(to: folder.appending(path: name + ".png"))
+        }
+        try save(notch.snapshot(.expanded, tab: .home), "stage-home")
+        try save(notch.snapshot(.expanded, tab: .monitor), "stage-monitor")
+        for (name, tab, tool) in [("home", NotchController.Model.Tab.home, NotchController.Model.Tool.main), ("shelf", .shelf, .main),
+                                  ("player", .music, .main), ("studio", .mirror, .main), ("health", .monitor, .main), ("watch", .monitor, .watch)] {
+            StudioModel.shared.cameraWaits = true
+            try save(notch.snapshot(.expanded, tab: tab, tool: tool), "tool-" + name)
+        }
+        StudioModel.shared.cameraWaits = false
+        notch.model.holding = 0
+        try save(notch.snapshot(.collapsed), "handle")
+        notch.model.holding = nil
+        let working = entry("Turning ten pictures into JPEGs", .files)
+        var done = entry("What does this error mean?", .answer)
+        done.job.complete(answer: "The settings file is missing, so the app has no address to connect to.", conversation: Conversation())
+        notch.jobsChanged([working, done])
+        try save(notch.snapshot(.expanded, tab: .home), "stage-jobs")
+        try save(notch.snapshot(.expanded, tab: .job(working.id)), "stage-working")
+        try save(notch.snapshot(.expanded, tab: .job(done.id)), "stage-done")
+    }
+
+    /// Read from this Mac: a sensor that's there gives a believable temperature.
+    @Test func healthShowsTemperatures() async throws {
+        let sampler = HealthSampler()
+        await sampler.sample()
+        let read = sampler.temperatures
+        print("Temperatures: \(read)")
+        for value in [read.cpu, read.gpu, read.battery, read.disk].compactMap({ $0 }) { #expect(value > 10 && value < 115) }
+        let size = CGSize(width: DeckLayout.card.width - 40, height: 285)
+        let view = NSHostingView(rootView: HealthPage(sampler: sampler).frame(width: size.width, height: size.height).padding(20)
+            .background(Color(hex: 0xDCC0EF)).environment(\.colorScheme, .light))
+        view.frame = CGRect(x: 0, y: 0, width: size.width + 40, height: size.height + 40)
+        view.layoutSubtreeIfNeeded()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try #require(view.sharpRep()).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "health-heat.png"))
+    }
+
+    /// The copy that holds the lid goes when Deckhand lets go of it, however that happens.
+    @Test func theLidIsLetGo() async throws {
+        let process = Process(), pipe = Pipe()
+        process.executableURL = Bundle.main.executableURL
+        process.arguments = ["--hold-lid"]
+        process.standardInput = pipe
+        try process.run()
+        try await Task.sleep(for: .seconds(1))
+        #expect(process.isRunning)
+        try pipe.fileHandleForWriting.close()
+        for _ in 0..<30 where process.isRunning { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(!process.isRunning && process.terminationStatus == 0)
+        if process.isRunning { process.terminate() }
+    }
+
+    @Test func theDropRingDraws() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, kinds, target) in [("rest", [DropRing.Kind.image], DropRing.Target?.none), ("shrink", [.image], .choice(.shrink, 1)),
+                                      ("convert", [.image], .choice(.convert, 1)), ("move", [.archive], .option(.moveTo)), ("ask", [.pdf], .option(.ask)), ("keep", [.text], .option(.shelf))] {
+            let model = DropRingController.Model()
+            (model.kinds, model.count, model.target, model.open) = (kinds, kinds.count, target, true)
+            model.largest = 24_000_000
+            let view = NSHostingView(rootView: DropRingView(model: model).background(Color(hex: 0x8FA3B8)))
+            view.frame = CGRect(x: 0, y: 0, width: 468, height: 468)
+            view.layoutSubtreeIfNeeded()
+            try #require(view.sharpRep(scale: 2)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "ring-\(name).png"))
+        }
+    }
+
+    @Test func theRingKnowsWhatOtherAppsDrag() {
+        func item(_ carried: [String: String]) -> NSPasteboardItem {
+            let item = NSPasteboardItem()
+            for (type, value) in carried { item.setString(value, forType: .init(type)) }
+            return item
+        }
+        #expect(DropRingController.kind(of: item(["public.utf8-plain-text": "hello"])) == .text)
+        #expect(DropRingController.kind(of: item(["public.url": "https://example.com", "public.tiff": "x"])) == .image)
+        #expect(DropRingController.kind(of: item(["com.apple.pasteboard.promised-file-content-type": "public.mpeg-4", "public.url": "x"])) == .video)
+        // The file being dragged is drawn over the ring, and the ring is over everything else.
+        #expect(WindowLayers.dropRing.rawValue < Int(CGWindowLevelForKey(.draggingWindow)) && WindowLayers.dropRing.rawValue > WindowLayers.dock.rawValue)
+    }
+
+    @Test func whatsDraggedShowsThroughTheRing() {
+        let veil = DropRingController.makeVeil(.init())
+        #expect(veil.level.rawValue > Int(CGWindowLevelForKey(.draggingWindow)) && veil.ignoresMouseEvents && abs(veil.alphaValue - 0.6) < 0.01)
+    }
+
+    /// A big photo asked under 2 MB: under it, and not much smaller than it had to be.
+    @Test func shrinksToTheSizeAskedFor() async throws {
+        let place = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-shrink-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: place) }
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        let width = 2400, height = 1600
+        var pixels = [UInt8](repeating: 255, count: width * height * 4), seed: UInt32 = 7
+        for index in pixels.indices where index % 4 != 3 { seed = seed &* 1_664_525 &+ 1_013_904_223; pixels[index] = UInt8(seed >> 25) }
+        let drawn = pixels.withUnsafeMutableBytes { bytes in
+            CGContext(data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.makeImage()
+        }
+        let photo = place.appending(path: "photo.jpg")
+        try NSBitmapImageRep(cgImage: #require(drawn)).representation(using: .jpeg, properties: [.compressionFactor: 1])?.write(to: photo)
+        let before = try #require(photo.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        try #require(before > 2_000_000)
+        let made = try #require(try await FileActions.perform(.shrink(toBytes: 2_000_000), on: [photo]).1.first)
+        let size = try #require(made.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        #expect(size <= 2_000_000 && size > 900_000, "\(before) → \(size)")
+    }
+
+    /// Dropped on Ask: a chat with the file in it, which stays open wherever the pointer is.
+    @Test func askShowsTheFileInAChat() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let picture = folder.appending(path: "Dinner receipt.png")
+        let drawn = NSImage(size: CGSize(width: 600, height: 420), flipped: false) { rect in
+            NSColor(white: 0.96, alpha: 1).setFill(); rect.fill()
+            ("Kopi House\n2 laksa  $17.00\n1 kopi  $2.40\nTotal  $19.40" as NSString).draw(in: rect.insetBy(dx: 40, dy: 30), withAttributes: [.font: NSFont.systemFont(ofSize: 48), .foregroundColor: NSColor.black])
+            return true
+        }
+        try NSBitmapImageRep(data: #require(drawn.tiffRepresentation))?.representation(using: .png, properties: [:])?.write(to: picture)
+        let kept = FileManager.default.temporaryDirectory.appending(path: "NotchChats-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: kept) }
+        try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+        let (notch, _) = try makeNotch(), chat = NotchChat(folder: kept)
+        chat.brain = { ProcessInfo.processInfo.environment["CLICKBAIT_NOTCH_CHAT"] ?? "" }
+        notch.model.chat = chat.model
+        chat.ask(about: [picture])
+        (notch.model.tab, notch.model.tool) = (.ask, .main)
+        #expect(chat.model.messages.first?.files == [picture] && notch.model.holdsOpen)
+        guard ProcessInfo.processInfo.environment["CLICKBAIT_NOTCH_CHAT"] != nil else { chat.startNew(); return }
+        func settle() async throws { let limit = Date().addingTimeInterval(80); while chat.model.isBusy, Date() < limit { try await Task.sleep(for: .milliseconds(200)) } }
+        try await settle()
+        print("ASK first: \(chat.model.messages.last?.text ?? "-")")
+        try #require(notch.snapshot(.expanded, tab: .ask, chat: chat.model, tool: .main)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "lookup-file.png"))
+        chat.send("How much was the total? Just the amount.")
+        try await settle()
+        print("ASK then: \(chat.model.messages.last?.text ?? "-")")
+        #expect(chat.model.messages.last?.text.contains("19.40") == true)
+    }
+
+    @Test func filesMoveAndComeBack() throws {
+        let place = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-ring-\(UUID().uuidString)")
+        let target = place.appending(path: "to"), file = place.appending(path: "a.txt")
+        defer { try? FileManager.default.removeItem(at: place) }
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        try "mine".write(to: file, atomically: true, encoding: .utf8)
+        try "theirs".write(to: target.appending(path: "a.txt"), atomically: true, encoding: .utf8)
+        let (moved, problem) = FileActions.move([file, place.appending(path: "gone.txt")], to: target)
+        #expect(moved.count == 1 && problem != nil && moved.first?.to.lastPathComponent != "a.txt")
+        #expect(try String(contentsOf: target.appending(path: "a.txt"), encoding: .utf8) == "theirs")
+        #expect(FileActions.putBack(moved) == 1 && FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test func theShelfKeepsTheLastTen() {
+        let shelf = ShelfStore(), files = (1...11).map { URL(fileURLWithPath: "/tmp/\($0).txt") }
+        shelf.add(Array(files.prefix(10)))
+        #expect(shelf.files.count == 10)
+        shelf.add([files[10]])
+        #expect(shelf.files == Array(files.dropFirst()))
+    }
+
+    @Test func aSideSaysHowManyMoreItHas() throws {
+        #expect(DeckFan.more(-1, front: 3, count: 7) == 0 && DeckFan.more(1, front: 3, count: 7) == 0)  // Home, no jobs
+        #expect(DeckFan.more(1, front: 0, count: 7) == 2)  // Toolbox
+        #expect(DeckFan.more(-1, front: 5, count: 11) == 1 && DeckFan.more(1, front: 5, count: 11) == 1)
+        let (notch, _) = try makeNotch()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try #require(notch.snapshot(.expanded, tab: .toolbox)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "more-toolbox.png"))
+        notch.jobsChanged([entry("Why is this red?", .answer), entry("Explain this chart", .snip), entry("How do I export a PDF?", .walkthrough), entry("Zip these", .files)])
+        try #require(notch.snapshot(.expanded, tab: .home)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "more-home.png"))
+        var done = entry("What does this error in the build log mean?", .answer), walk = entry("How do I export a PDF from Preview?", .walkthrough)
+        done.job.complete(answer: "A file is missing.", conversation: Conversation())
+        walk.job.complete(answer: "Steps", conversation: Conversation())
+        notch.jobsChanged([])
+        notch.jobsChanged([done, walk])
+        try #require(notch.snapshot(.expanded, tab: .home)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "tiles-ready.png"))
+    }
+
+    @Test func aJobsCardIsItsWholeChat() throws {
+        var job = entry("What does this error mean?", .answer)
+        #expect(job.thread.map(\.text) == ["What does this error mean?"])
+        job.chatMessages = [.init(role: .user, text: "What does this error mean?"), .init(role: .assistant, text: "The sett")]
+        #expect(job.thread.map(\.role) == [.user])  // half-written: the working bubble shows it
+        job.job.complete(answer: "The settings file is missing.", conversation: Conversation())
+        job.chatMessages[1].text = "The settings file is missing."
+        #expect(job.thread.map(\.text) == ["What does this error mean?", "The settings file is missing."])
+        job.job.reopen(asking: "How do I make one?")
+        #expect(job.thread.map(\.text) == ["What does this error mean?", "The settings file is missing.", "How do I make one?"])
+        job.chatMessages.append(.init(role: .user, text: "How do I make one?"))
+        #expect(job.thread.count == 3)
+        job.job.complete(answer: "Copy the example.", conversation: Conversation())
+        job.chatMessages.append(.init(role: .assistant, text: "Copy `settings.example.json`, rename it to `settings.json` and start the app again."))
+        job.suggestions = ["What goes in it?", "Why did it go missing?"]
+        var failed = entry("Why is this red?", .snip)
+        failed.job.fail("the model stopped")
+        #expect(failed.thread.last?.role == .error)
+        var walk = entry("How do I export a PDF?", .walkthrough)
+        walk.walkthrough = PendingWalkthrough(plan: TutorialPlan(intro: "Here's how.", steps: [TutorialStep(target: "File", instruction: "Open the File menu"), TutorialStep(target: "Export", instruction: "Choose Export as PDF…")]), app: "Preview", question: "q", display: "How do I export a PDF?")
+        walk.job.complete(answer: "Steps", conversation: Conversation())
+
+        let (notch, _) = try makeNotch()
+        notch.jobsChanged([job, failed, walk])
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, entry) in [("chat", job), ("failed", failed), ("walk", walk)] {
+            try #require(notch.snapshot(.expanded, tab: .job(entry.id))).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "job-\(name).png"))
+        }
+    }
+
+    @Test func callsYouByTheNameYouTyped() throws {
+        let defaults = try #require(UserDefaults(suiteName: "NameTests-\(UUID())"))
+        let settings = AppSettings(defaults: defaults)
+        #expect(AppSettings.callsYou(defaults) == AppSettings.macName)
+        settings.userName = "  Captain Bala "
+        #expect(AppSettings.callsYou(defaults) == "Captain Bala")
+        #expect(AppSettings(defaults: defaults).userName == "  Captain Bala ")
+        settings.userName = " "
+        #expect(AppSettings.callsYou(defaults) == AppSettings.macName)
+    }
+
+    @Test func eachTaskHasItsOwnMat() throws {
+        let (notch, _) = try makeNotch()
+        let jobs = [entry("Why is this red?", .answer), entry("Explain this chart", .snip), entry("How do I export a PDF?", .walkthrough), entry("Zip these", .files)]
+        notch.jobsChanged(jobs)
+        #expect(jobs.map { notch.model.mat(.job($0.id)) } == [CompanionTone.processing, .capture, .tutorial, .action].map(\.color))
+        #expect(notch.model.mat(.home) == nil)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try #require(notch.snapshot(.expanded, tab: .home)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "mat-home.png"))
+        for (name, job) in zip(["answer", "snip", "walkthrough", "files"], jobs) {
+            try #require(notch.snapshot(.expanded, tab: .job(job.id))).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "mat-\(name).png"))
+        }
+    }
+
+    @Test func aHowToInLookupShowsItsStepsAndTheTracker() async throws {
+        let plan = TutorialPlan(intro: "Here's how to export it as a PDF.", steps: ["Open the File menu", "Choose Export as PDF…", "Click Save"].map { TutorialStep(target: $0, instruction: $0) })
+        let steps = PendingWalkthrough(plan: plan, app: "Preview", question: "how do I export a pdf?", display: "how do I export a pdf?", inLookup: true)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "NotchDeck-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let chat = NotchChat(folder: folder)
+        chat.plan = { _ in steps }
+        chat.send("how do I export a pdf?")
+        for _ in 0..<100 where chat.model.isBusy { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(chat.model.messages.last?.walkthrough == steps)
+        #expect(chat.model.messages.last?.text.contains("2. Choose Export as PDF…") == true)
+
+        let (notch, _) = try makeNotch()
+        notch.model.chat = chat.model
+        let pictures = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: pictures, withIntermediateDirectories: true)
+        try #require(notch.snapshot(.expanded, tab: .ask, tool: .main)).representation(using: .png, properties: [:])?.write(to: pictures.appending(path: "lookup-steps.png"))
+        let titles = plan.steps.map(\.instruction)
+        let states: [StepTracker.Steps] = [.init(titles: titles, index: 1), .init(titles: titles, index: 1, missed: true), .init(titles: titles, index: 3)]
+        let trackers = states.map { state in
+            let tracker = StepTracker()
+            tracker.show(state)
+            return tracker
+        }
+        defer { trackers.forEach { $0.close() } }
+        let sheet = HStack { ForEach(trackers.indices, id: \.self) { StepTrackerView(tracker: trackers[$0], opened: $0 == 0) } }.padding(10).background(Color.gray)
+        let renderer = ImageRenderer(content: sheet)
+        renderer.scale = 2
+        try NSBitmapImageRep(cgImage: #require(renderer.cgImage)).representation(using: .png, properties: [:])?.write(to: pictures.appending(path: "step-tracker.png"))
+    }
+
+    @Test func aWrongClickIsSaidGentlyAndOnlyForAMoment() {
+        let now = Date()
+        #expect(!TutorialController.showsMiss(nil, now: now))
+        #expect(!TutorialController.showsMiss(now.addingTimeInterval(-0.3), now: now))  // it may still turn out right
+        #expect(TutorialController.showsMiss(now.addingTimeInterval(-2), now: now))
+        #expect(!TutorialController.showsMiss(now.addingTimeInterval(-5), now: now))
     }
 
     @Test func aFinishedJobsCardGoesBackToHome() throws {
@@ -61,13 +806,45 @@ struct NotchDeckTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let cards: [(String, NotchController.Model.Tab)] = [
             ("job-running", .job(running.id)), ("job-done", .job(done.id)), ("studio", .mirror),
-            ("inventory", .shelf), ("home-hint", .home), ("lookup", .ask), ("playback", .music), ("monitor", .monitor), ("tempbox", .tempBox),
+            ("inventory", .shelf), ("home-hint", .home), ("lookup", .ask), ("playback", .music), ("monitor", .monitor), ("toolbox", .toolbox),
         ]
         for (name, tab) in cards {
             if name == "lookup" { settings.notchDeckSeen = true }
             let rep = try #require(notch.snapshot(.expanded, tab: tab), "\(name)")
             try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "deck-\(name).png"))
         }
+        notch.shelf.add((1...9).map { URL(fileURLWithPath: "/tmp/holiday photo \($0).png") })
+        try #require(notch.snapshot(.expanded, tab: .shelf)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "deck-inventory-files.png"))
+        // Settings, a song playing, and a display with a camera.
+        try #require(notch.snapshot(.expanded, tab: .settings)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "page-settings.png"))
+        settings.notchDeckSeen = true
+        try #require(notch.snapshot(.expanded, tab: .home, keys: true)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "deck-keys.png"))
+        notch.model.notch = Rect(x: 0, y: 0, width: 185, height: 32)
+        notch.music.debugFake(title: "Green Light", artist: "Lorde", duration: 234, position: 177, artwork: NSImage(size: NSSize(width: 200, height: 200), flipped: false) { NSColor.systemTeal.setFill(); $0.fill(); return true })
+        for (name, tab) in [("home", NotchController.Model.Tab.home), ("playback", .music), ("toolbox", .toolbox)] {
+            try #require(notch.snapshot(.expanded, tab: tab)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "playing-\(name).png"))
+        }
         print("DECK_RENDERS \(folder.path)")
+    }
+
+    @Test func theBackdropIsBlackAtTheTopAndGoneAtItsEdge() throws {
+        let renderer = ImageRenderer(content: BackdropView(depth: 460).frame(width: 1512, height: 460).clipped().background(Color.white))
+        let picture = try #require(renderer.cgImage), rep = NSBitmapImageRep(cgImage: picture)
+        func light(_ x: Double, _ y: Double) throws -> Double {
+            try #require(rep.colorAt(x: Int(x * Double(rep.pixelsWide - 1)), y: Int(y * Double(rep.pixelsHigh - 1)))?.usingColorSpace(.deviceRGB)).brightnessComponent
+        }
+        #expect(try light(0.5, 0.01) < 0.3)  // the screen shows through a little
+        #expect(try light(0.5, 0.995) > 0.9)
+        #expect(try light(0.5, 0.3) < light(0.5, 0.6))
+        try rep.representation(using: .png, properties: [:])?.write(to: FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch/backdrop.png"))
+    }
+}
+
+private extension NSColor {
+    /// How bright it is in that look, 0…1.
+    func usingAppearance(_ name: NSAppearance.Name) -> CGFloat {
+        var bright: CGFloat = 0
+        NSAppearance(named: name)?.performAsCurrentDrawingAppearance { bright = usingColorSpace(.deviceRGB)?.brightnessComponent ?? 0 }
+        return bright
     }
 }

@@ -237,7 +237,7 @@ final class BackgroundJobs {
 
 /// A walkthrough planned while held in the dock (Lavender): started only when the user says
 /// "show me!" on its card.
-struct PendingWalkthrough {
+struct PendingWalkthrough: Equatable {
     /// The steps, when they could be planned where it was asked; nil when it needs `app` first.
     let plan: TutorialPlan?
     /// The app it happens in, when that isn't the one it was asked in: opened on "show me!".
@@ -246,9 +246,38 @@ struct PendingWalkthrough {
     let display: String
     /// Whether the walkthrough plans more once its steps are done (false: just a visit).
     var continues = true
+    /// Asked in Lookup: its steps are there and under the notch, not in the chat window.
+    var inLookup = false
+
+    /// What it'll do, step by step; nil when there's nothing to walk through.
+    var words: String? {
+        if let plan, !plan.steps.isEmpty {
+            return [plan.intro, app.map { "In \($0):" } ?? "", plan.checklist(done: 0)].filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+        return app.map { "Ready to walk you through it in \($0). \"Show me\" opens \($0) and starts." }
+    }
 }
 
 extension BackgroundJob.Kind {
+    /// Its card's name.
+    var title: String {
+        switch self {
+        case .answer: "Question"
+        case .snip: "Snip"
+        case .walkthrough: "Walkthrough"
+        case .files: "Files"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .answer: "questionmark.bubble"
+        case .snip: "scissors"
+        case .walkthrough: "cursorarrow.rays"
+        case .files: "doc.on.doc"
+        }
+    }
+
     /// The tile's and peel's colour: what kind of hold it came from.
     var tone: CompanionTone {
         switch self {

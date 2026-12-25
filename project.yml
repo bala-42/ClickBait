@@ -21,6 +21,10 @@ packages:
   WhisperKit:
     url: https://github.com/argmaxinc/WhisperKit.git
     from: 1.1.0
+  # Parakeet speech-to-text (Apache 2.0; Parakeet's weights are CC BY 4.0).
+  FluidAudio:
+    url: https://github.com/FluidInference/FluidAudio.git
+    exactVersion: 0.18.8
   # Kokoro voices (MIT; Kokoro's weights are Apache 2.0): MLX, with Misaki for pronunciation
   # (no eSpeak, which is GPL).
   KokoroSwift:
@@ -42,6 +46,7 @@ targets:
     dependencies:
       - package: ClickBaitCore
       - package: WhisperKit
+      - package: FluidAudio
       - package: KokoroSwift
         embed: true  # a dynamic framework: copied into the app, or it crashes at launch
       - package: MLXSwift
@@ -66,10 +71,11 @@ targets:
               - public.utf8-plain-text
         NSMicrophoneUsageDescription: "Deckhand listens while you hold Control+Option so it can hear your question, or fn+Control so it can type what you say."
         NSAudioCaptureUsageDescription: "Deckhand sets each app's volume in its mixer: it takes that app's sound and plays it at the level you choose. Nothing is recorded or leaves your Mac."
+        NSBluetoothAlwaysUsageDescription: "Deckhand shows your Bluetooth devices and their batteries in its Toolbox, and connects the ones you choose."
         NSCameraUsageDescription: "Deckhand shows your camera in its notch Mirror while you have it open. Photos you take are kept only if you save or drag them out."
         NSAppleEventsUsageDescription: "Deckhand controls Finder, Notes and System Events to carry out your commands, like making a note or switching Dark Mode, and Music or Spotify from its notch panel."
-        NSRemindersFullAccessUsageDescription: "Deckhand adds reminders when you ask it to. With Morning suggestions on, it reads today's reminders on this Mac to suggest what to ask."
-        NSCalendarsFullAccessUsageDescription: "With Morning suggestions on, Deckhand reads today's events on this Mac to suggest what to ask."
+        NSRemindersFullAccessUsageDescription: "Deckhand adds reminders when you ask it to. It shows yours in Home's calendar, where you can change them, and, with Morning suggestions on, reads today's to suggest what to ask. They stay on this Mac."
+        NSCalendarsFullAccessUsageDescription: "Deckhand shows your events in Home's calendar, where you can add and change them. With Morning suggestions on, it also reads today's to suggest what to ask. They stay on this Mac."
         NSRemindersUsageDescription: "Deckhand adds reminders when you ask it to."
         NSLocalNetworkUsageDescription: "Deckhand finds the other Macs running Deckhand on your network, so airea 51 can send them files straight from Mac to Mac."
         NSBonjourServices: ["_clickbait-send._tcp"]
@@ -81,6 +87,7 @@ targets:
         com.apple.security.device.camera: true
         com.apple.security.automation.apple-events: true
         com.apple.security.personal-information.calendars: true
+        com.apple.security.personal-information.photos-library: true
     configFiles:
       Debug: Config/Signing.xcconfig
       Release: Config/Signing.xcconfig

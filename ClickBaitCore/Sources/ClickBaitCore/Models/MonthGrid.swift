@@ -11,6 +11,14 @@ public enum MonthGrid {
         return stride(from: 0, to: cells.count, by: 7).map { Array(cells[$0..<$0 + 7]) }
     }
 
+    /// The days of `month` something from `start` to `end` is on; ending at midnight isn't on the day after.
+    public static func days(from start: Date, to end: Date, in month: Date, calendar: Calendar) -> Set<Int> {
+        guard let span = calendar.dateInterval(of: .month, for: month) else { return [] }
+        let first = max(start, span.start), last = max(first, min(end, span.end).addingTimeInterval(-1))
+        guard first < span.end, end > span.start || start >= span.start else { return [] }
+        return Set(calendar.component(.day, from: first)...calendar.component(.day, from: last))
+    }
+
     /// The weekdays' letters, from the calendar's first day of the week.
     public static func letters(calendar: Calendar) -> [String] {
         let all = calendar.veryShortStandaloneWeekdaySymbols, first = calendar.firstWeekday - 1

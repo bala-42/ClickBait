@@ -6,11 +6,13 @@ import SwiftUI
 
 /// What the gallery's pages reach in the rest of the app (set by the app delegate).
 @MainActor
-enum GalleryHooks {
-    /// Tools' Cleaning mode and Uninstaller (set by the app delegate).
+enum ToolHooks {
+    /// Tools' Cleaning mode and floating note (set by the app delegate).
     static var tool: (ToolAction) -> Void = { _ in }
     /// Capture's tools (set by the app delegate).
     static var capture: (CaptureTool) -> Void = { _ in }
+    /// Monitor's Part of a window: a box drawn on the screen (set by the app delegate).
+    static var snipWatch: () -> Void = {}
     /// A pill by the cursor (set by the app delegate).
     static var say: (String) -> Void = { _ in }
 }
@@ -149,11 +151,13 @@ final class ClipboardHistory {
 struct ClipboardPage: View {
     @Bindable var history = ClipboardHistory.shared
     @State private var copied: UUID?
+    @State private var search = ""
 
     /// All of it, pinned first, in a list that scrolls (user's report, 2026-11-04: only six showed,
     /// and Clear fell off the bottom).
     private var shown: [ClipboardHistory.Entry] {
-        history.entries.filter(\.pinned) + history.entries.filter { !$0.pinned }
+        let found = history.entries.filter { $0.matches(search) }
+        return found.filter(\.pinned) + found.filter { !$0.pinned }
     }
 
     var body: some View {
@@ -164,16 +168,21 @@ struct ClipboardPage: View {
                 VStack(alignment: .leading, spacing: 8) {
                     // At the top, so it's always there however long the list.
                     HStack(spacing: 12) {
-                        Text("\(history.entries.count) copied · click one to copy it as plain text").foregroundStyle(NotchPalette.tertiary)
-                        Spacer()
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                            TextField("Search \(history.entries.count) copied", text: $search).textFieldStyle(.plain)
+                        }
+                        .font(.system(size: 13))
+                        .padding(.horizontal, 10).frame(height: 26)
+                        .background(Color.white.opacity(0.45), in: Capsule())
                         Button("Clear") { history.clear() }.buttonStyle(.plain).foregroundStyle(NotchPalette.secondary)
                             .help("Everything but the pinned ones")
                     }
-                    .font(.system(size: 11))
+                    .font(.system(size: 13))
                     ScrollView(.vertical, showsIndicators: true) {
                         VStack(spacing: 4) { ForEach(shown) { entry in row(entry) } }
+                        if shown.isEmpty { Text("Nothing copied matches.").font(.system(size: 13)).padding(.top, 24) }
                     }
-                    .frame(maxHeight: 220)
                 }
             }
         }
@@ -205,20 +214,36 @@ struct ClipboardPage: View {
             }
             .buttonStyle(.plain)
             Button { history.togglePin(entry) } label: {
-                Image(systemName: entry.pinned ? "pin.fill" : "pin").foregroundStyle(entry.pinned ? MoodyLook.cream : NotchPalette.tertiary)
+                Image(systemName: entry.pinned ? "pin.fill" : "pin").foregroundStyle(entry.pinned ? Paper.pen : NotchPalette.tertiary)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(entry.pinned ? "Unpin" : "Pin")
             Button { withAnimation { history.remove(entry) } } label: {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(NotchPalette.tertiary)
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(NotchPalette.tertiary)
             }
             .buttonStyle(.plain)
             .help("Remove this one")
             .accessibilityLabel("Remove from the clipboard history")
         }
-        .font(.system(size: 12))
-        .padding(.horizontal, 12).padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.05)))
+        .toolRow()
+    }
+}
+
+extension ClipboardHistory.Entry {
+    /// Holds every word searched for, in any order; "picture" finds the pictures.
+    func matches(_ search: String) -> Bool {
+        let words = text ?? (picture == nil ? "" : "picture")
+        return search.split(separator: " ").allSatisfy { words.localizedCaseInsensitiveContains($0) }
+    }
+}
+
+extension View {
+    /// A line in a tool's list.
+    func toolRow() -> some View {
+        font(.system(size: 13))
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .frame(minHeight: 28)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Paper.ink.opacity(0.05)))
     }
 }
 
@@ -229,7 +254,7 @@ private struct EmptyPage: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: symbol).font(.system(size: 20)).foregroundStyle(NotchPalette.secondary)
-            Text(text).font(.system(size: 12)).foregroundStyle(NotchPalette.secondary).multilineTextAlignment(.center)
+            Text(text).font(.system(size: 13)).foregroundStyle(NotchPalette.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(.horizontal, 32)
@@ -240,8 +265,7 @@ private struct EmptyPage: View {
 
 /// Keep awake (user's ask, 2026-11-02, after Vorssaint's): a tap keeps the Mac and its screen
 /// awake for an hour, another until turned off, a third lets it sleep again — macOS's own power
-/// assertion, dropped when ClickBait quits. Not with the lid closed (that needs an administrator
-/// setting).
+/// assertion, dropped when ClickBait quits. With the lid closed too if asked (user's ask, 2026-12-26).
 @MainActor @Observable
 final class KeepAwake {
     static let shared = KeepAwake()
@@ -249,6 +273,10 @@ final class KeepAwake {
     private(set) var on = false
     /// The tile's words while on: "59 min", "on".
     private(set) var left: String?
+    /// Awake with the lid closed as well; ends with the rest.
+    private(set) var lid = false
+    static let hasLid = MacStats.battery() != nil
+    @ObservationIgnored private let lidSleep = LidSleep()
     @ObservationIgnored private var assertion: IOPMAssertionID = 0
     @ObservationIgnored private var ticker: Task<Void, Never>?
 
@@ -260,6 +288,27 @@ final class KeepAwake {
         if endsAt != nil { start(until: nil); return "awake until you turn it off ✓" }
         stop()
         return "your Mac can sleep again"
+    }
+
+    /// The lid's own switch: on, it turns keeping awake on too (an hour) if it was off. What it says.
+    func toggleLid() async -> String {
+        if lid { dropLid(); return "your Mac sleeps when you close the lid" }
+        if let stop = await Self.lidStop() { return stop }
+        guard lidSleep.hold() else { return "couldn't keep your Mac awake with the lid closed" }
+        lid = true
+        if !on { start(until: Date().addingTimeInterval(3600)) }
+        return "stays awake with the lid closed ✓ not in a bag, it gets hot"
+    }
+
+    private func dropLid() {
+        lidSleep.release()
+        lid = false
+    }
+
+    private static func lidStop() async -> String? {
+        let battery = MacStats.battery(), cpu = await MacTemperatures.shared.read().cpu
+        return HealthFormat.lidStop(battery: battery?.level, onPower: battery?.onPower ?? true,
+                                    heat: HealthFormat.heatLevel(state: ProcessInfo.processInfo.thermalState.rawValue, cpu: cpu))
     }
 
     private func start(until end: Date?) {
@@ -278,6 +327,9 @@ final class KeepAwake {
                 } else {
                     left = "awake"
                 }
+                if lid {
+                    if let stop = await Self.lidStop() { dropLid(); ToolHooks.say(stop) } else if !lidSleep.isHeld { dropLid() }
+                }
                 try? await Task.sleep(for: .seconds(15))
             }
         }
@@ -285,6 +337,7 @@ final class KeepAwake {
 
     func stop() {
         ticker?.cancel()
+        dropLid()
         if on { IOPMAssertionRelease(assertion) }
         (on, endsAt, left) = (false, nil, nil)
     }
@@ -305,38 +358,35 @@ enum ColourText {
 
 /// Health (user's ask, 2026-11-02, after Vorssaint's System page; it took Keep awake's tile):
 /// CPU, GPU and memory; the battery with its health and cycles; the network both ways; free
-/// disk; what the Mac draws against the charger's rating; and how warm it runs. Keep awake is
+/// disk; their temperatures; what the Mac draws against the charger's rating; and how warm it runs. Keep awake is
 /// the cup at the top. Read every 2 s while it shows, on this Mac.
 struct HealthPage: View {
-    @State private var sampler = HealthSampler()
+    @State var sampler = HealthSampler()
     var awake = KeepAwake.shared
 
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                Text("runs \(HealthFormat.heat(sampler.heat))").font(.system(size: 11))
+                Text("runs \(HealthFormat.heat(sampler.heat))").font(.system(size: 13))
                     .foregroundStyle(sampler.heat >= 2 ? CompanionTone.problem : NotchPalette.secondary)
                 Spacer()
-                Button { GalleryHooks.say(awake.next()) } label: {
-                    Label(awake.left.map { "awake · \($0)" } ?? "keep awake", systemImage: awake.on ? "cup.and.saucer.fill" : "cup.and.saucer")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 8).frame(height: 20)
-                        .background(Color.white.opacity(awake.on ? 0.14 : 0.06), in: Capsule())
-                        .foregroundStyle(awake.on ? MoodyLook.cream : NotchPalette.secondary)
+                pill(awake.left.map { "awake · \($0)" } ?? "keep awake", awake.on ? "cup.and.saucer.fill" : "cup.and.saucer", on: awake.on,
+                     help: "An hour, then until off, then off") { ToolHooks.say(awake.next()) }
+                if KeepAwake.hasLid {
+                    pill(awake.lid ? "lid closed too" : "with lid closed", awake.lid ? "laptopcomputer.slash" : "laptopcomputer", on: awake.lid,
+                         help: "Stays awake with the lid closed, until 20% battery or very hot") { Task { ToolHooks.say(await awake.toggleLid()) } }
                 }
-                .buttonStyle(.plain)
-                .help("An hour, then until off, then off")
             }
             HStack(spacing: 8) {
-                tile("CPU", "cpu", percent(sampler.cpu), sampler.cpu)
-                tile("GPU", "display", percent(sampler.gpu), sampler.gpu)
+                tile("CPU", "cpu", percent(sampler.cpu), sampler.cpu, heat: sampler.temperatures.cpu)
+                tile("GPU", "display", percent(sampler.gpu), sampler.gpu, heat: sampler.temperatures.gpu)
                 tile("Memory", "memorychip", sampler.memory.map { percent(Double($0.used) / Double($0.total)) } ?? "—",
                      sampler.memory.map { Double($0.used) / Double($0.total) },
                      sampler.memory.map { "\(gigabytes($0.used)) of \(gigabytes($0.total))" })
             }
             HStack(spacing: 8) {
                 if let battery = sampler.battery {
-                    tile("Battery", battery.charging ? "battery.100.bolt" : "battery.75", percent(battery.level), battery.level, batteryLine(battery))
+                    tile("Battery", battery.charging ? "battery.100.bolt" : "battery.75", percent(battery.level), battery.level, batteryLine(battery), heat: sampler.temperatures.battery)
                 }
                 tile("Network", "network", sampler.network.map { "↓ " + HealthFormat.rate($0.down) } ?? "—", nil,
                      sampler.network.map { "↑ " + HealthFormat.rate($0.up) })
@@ -344,7 +394,7 @@ struct HealthPage: View {
             HStack(spacing: 8) {
                 tile("Available", "internaldrive", ByteCountFormatter.string(fromByteCount: sampler.disk.free, countStyle: .file),
                      sampler.disk.total > 0 ? 1 - Double(sampler.disk.free) / Double(sampler.disk.total) : nil,
-                     sampler.disk.total > 0 ? "of \(ByteCountFormatter.string(fromByteCount: sampler.disk.total, countStyle: .file))" : nil)
+                     sampler.disk.total > 0 ? "of \(ByteCountFormatter.string(fromByteCount: sampler.disk.total, countStyle: .file))" : nil, heat: sampler.temperatures.disk)
                 if let battery = sampler.battery {
                     tile("Power", "powerplug", battery.draw.map { "\(Int($0.rounded())) W" } ?? "—", nil,
                          battery.charger.map { "charger \($0) W" } ?? (battery.onPower ? "on power" : "on battery"))
@@ -354,10 +404,23 @@ struct HealthPage: View {
         .foregroundStyle(NotchPalette.text)
         .task {
             while !Task.isCancelled {
-                sampler.sample()
+                await sampler.sample()
                 try? await Task.sleep(for: .seconds(2))
             }
         }
+    }
+
+    private func pill(_ words: String, _ symbol: String, on: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(words, systemImage: symbol)
+                .font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 8).frame(height: 20)
+                .background(Paper.ink.opacity(on ? 0.14 : 0.06), in: Capsule())
+                .foregroundStyle(on ? Paper.pen : NotchPalette.secondary)
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func batteryLine(_ battery: MacStats.Battery) -> String {
@@ -372,86 +435,36 @@ struct HealthPage: View {
     private func percent(_ value: Double?) -> String { value.map { "\(Int(($0 * 100).rounded()))%" } ?? "—" }
     private func gigabytes(_ bytes: UInt64) -> String { String(format: "%.0f GB", Double(bytes) / 1_073_741_824) }
 
-    /// A card: the label, the big number, a bar when it's a share, and a line under it.
-    private func tile(_ title: String, _ symbol: String, _ value: String, _ share: Double?, _ note: String? = nil) -> some View {
+    /// A card: the label, with how warm it is at the right (user's ask, 2026-12-26), the big number, a bar when it's a share, and a line under it.
+    private func tile(_ title: String, _ symbol: String, _ value: String, _ share: Double?, _ note: String? = nil, heat: Double? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label(title, systemImage: symbol).font(.system(size: 11)).foregroundStyle(NotchPalette.secondary)
+            HStack(spacing: 4) {
+                Label(title, systemImage: symbol)
+                Spacer(minLength: 0)
+                if let heat {
+                    Text(MacTemperatures.words(heat)).monospacedDigit()
+                        .accessibilityLabel("Temperature \(Int(heat.rounded())) degrees Celsius")
+                }
+            }
+            .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
             Text(value).font(.system(size: 20, weight: .medium).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
             if let share {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.12))
+                        Capsule().fill(Paper.ink.opacity(0.12))
                         Capsule().fill(NotchPalette.text).frame(width: geometry.size.width * min(1, max(0, share)))
                     }
                 }
                 .frame(height: 4)
             }
-            if let note { Text(note).font(.system(size: 10)).foregroundStyle(NotchPalette.tertiary).lineLimit(1) }
+            if let note { Text(note).font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary).lineLimit(1).minimumScaleFactor(0.8) }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Paper.ink.opacity(0.06)))
     }
 }
 
 // MARK: Capture
 
-enum CaptureTool: String, CaseIterable, Identifiable {
-    case screenshot, recording, text, colour
-    var id: String { rawValue }
-    /// Capture's own three; Colour is its own tile (user's call, 2026-11-02).
-    static let captureTools: [CaptureTool] = [.screenshot, .recording, .text]
-    var title: String {
-        switch self {
-        case .screenshot: "Screenshot"
-        case .recording: "Screen recording"
-        case .text: "Copy text"
-        case .colour: "Colour"
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .screenshot: "camera.viewfinder"
-        case .recording: "record.circle"
-        case .text: "text.viewfinder"
-        case .colour: "eyedropper"
-        }
-    }
-    var note: String {
-        switch self {
-        case .screenshot: "drag an area, or space for a window"
-        case .recording: "this screen, with its sound"
-        case .text: "a box's text or QR code to the clipboard"
-        case .colour: "click any colour for its HEX"
-        }
-    }
-}
-
-/// Capture (user's asks, 2026-11-02, after Vorssaint's capture selector; it took Copy text's
-/// tile): screenshot, screen recording and copy text, in a row. Each folds the notch first.
-struct CapturePage: View {
-    var recorder = ScreenRecorder.shared
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ForEach(CaptureTool.captureTools) { tool in
-                let stop = tool == .recording && recorder.recording
-                Button { GalleryHooks.capture(tool) } label: {
-                    VStack(spacing: 8) {
-                        Image(systemName: stop ? "stop.circle.fill" : tool.symbol).font(.system(size: 20))
-                            .foregroundStyle(stop ? Color.red : NotchPalette.text).frame(height: 24)
-                        Text(stop ? "Stop recording" : tool.title).font(.system(size: 12, weight: .semibold))
-                        Text(tool.note).font(.system(size: 10)).foregroundStyle(NotchPalette.tertiary)
-                            .multilineTextAlignment(.center).lineLimit(2)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, minHeight: 104)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PlayerPressStyle())
-            }
-        }
-        .foregroundStyle(NotchPalette.text)
-    }
-}
+enum CaptureTool: String { case screenshot, recording, text, colour }

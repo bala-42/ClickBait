@@ -28,6 +28,18 @@ enum Uninstaller {
             """
         alert.addButton(withTitle: "Uninstall").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
+        // Settings is in the notch: the question drops from it, not behind it.
+        if let notch = NSWindow.openNotch {
+            notch.makeKey()
+            let top = notch.frame
+            alert.beginSheetModal(for: notch) { response in
+                MainActor.assumeIsolated {
+                    notch.setFrame(top, display: true)
+                    if response == .alertFirstButtonReturn { run() }
+                }
+            }
+            return
+        }
         NSApp.activate()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         run()

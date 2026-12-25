@@ -20,6 +20,39 @@ struct MacGuideTests {
         #expect(quit.steps.map(\.target) == ["Apple", "Force Quit…"])
     }
 
+    /// User's report, 2026-12-26: it showed all history and said "Done!".
+    @Test func theGuideAnswersTheWholeRequestOrNotAtAll() throws {
+        for asked in ["clear last hour of history in safari", "show me how to delete the last hour of my history in Safari", "how do I erase the past hour of browsing history in safari"] {
+            let plan = try #require(MacGuide.plan(for: asked, app: "Safari"), "\(asked)")
+            #expect(plan.steps.map(\.target) == ["History", "Clear History…", "Last Hour", "Clear History"])
+            #expect(plan.steps.map { $0.inPopUp ?? false } == [false, false, true, false])
+        }
+        #expect(try #require(MacGuide.plan(for: "clear today's history in safari", app: "Safari")).steps[2].target == "Today")
+        #expect(try #require(MacGuide.plan(for: "clear today and yesterday history in safari", app: "Safari")).steps[2].target == "Today and Yesterday")
+        // More than the guide knows: the planner's, not the nearest entry's.
+        for asked in ["delete one site from my history in safari", "clear last week of history in safari", "clear the last hour of history in chrome",
+                      "export my bookmarks from safari", "move my downloads folder to another drive"] {
+            #expect(MacGuide.plan(for: asked, app: "Safari") == nil, "\(asked)")
+        }
+        #expect(MacGuide.leftOver("clear last hour of history in safari", beyond: ["History", "Show All History", "Safari"]) == ["clear", "last", "hour"])
+        #expect(MacGuide.leftOver("how do I see my history in safari", beyond: ["Show All History", "Safari"]).isEmpty)
+    }
+
+    @Test func aBoxsEdgeIsFoundFromItsMiddle() {
+        let box = PartOutline(width: 200, height: 20)
+        #expect(abs(box.radius(toward: 1, 0) - 100) < 0.01 && abs(box.radius(toward: 0, 1) - 10) < 0.01)
+    }
+
+    @Test func codeIsColouredByKind() {
+        func kinds(_ code: String, _ language: String?) -> [String] { CodeColors.parts(of: code, language: language).map { "\(code[$0.range]):\($0.kind)" } }
+        #expect(kinds("def add(a): return 1 # sum", "python") == ["def:keyword", "add:function", "return:control", "1:number", "# sum:comment"])
+        #expect(kinds("let url = \"http://a.b\" // it", "swift") == ["let:keyword", "\"http://a.b\":string", "// it:comment"])
+        #expect(kinds("SELECT name FROM users", "sql") == ["SELECT:keyword", "FROM:keyword"])
+        #expect(kinds("{\"a\": 2}", "json") == ["\"a\":property", "2:number"])
+        #expect(kinds("color: #fff;", "css") == ["color:property"])
+        #expect(kinds("\"half", nil).isEmpty)  // still streaming in: no crash
+    }
+
     @Test func longestPhraseWins() throws {
         // "clear chrome history" beats Safari's shorter "safari history"-free match.
         let chrome = try #require(MacGuide.plan(for: "how do I clear chrome history"))

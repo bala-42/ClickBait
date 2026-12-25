@@ -49,4 +49,13 @@ struct AgentNoticeTests {
         let ask = #"{"tool":"claude","event":{"hook_event_name":"Notification","message":"Claude needs your permission","notification_type":"permission_prompt"}}"#
         #expect(AgentNotice.fromHookLine(ask)?.kind == .needsYou(detail: "Claude needs your permission"))
     }
+
+    /// The app renamed or moved (ClickBait.app → Deckhand.app, 2026-12-25): the old copy's hook isn't this one's.
+    @Test func aHookIntoAnotherCopyOfTheAppIsNotInstalled() {
+        let old = "/bin/sh '/Apps/ClickBait.app/clickbait-agent-event.sh' claude", new = "/bin/sh '/Apps/Deckhand.app/clickbait-agent-event.sh' claude"
+        let settings = AgentHooks.adding(command: old, to: [:])
+        #expect(AgentHooks.isInstalled(in: settings) && AgentHooks.isInstalled(in: settings, command: old))
+        #expect(!AgentHooks.isInstalled(in: settings, command: new))
+        #expect(AgentHooks.isInstalled(in: AgentHooks.adding(command: new, to: settings), command: new))
+    }
 }

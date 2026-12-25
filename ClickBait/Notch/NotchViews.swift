@@ -52,7 +52,7 @@ private final class MultiFileDragView: NSView, NSDraggingSource {
     }
 }
 
-// The notch panel: a black island that peeks with the bean, and opens on Home (the track or
+// The notch panel: a black island that opens on Home (the track or
 // the keys, and the pills), Ask, Shelf and Settings.
 
 /// The notch's outline: flush with the top, its upper corners flaring out into the menu bar
@@ -115,9 +115,8 @@ struct NotchView: View {
     let onCollapse: () -> Void
 
     @Namespace private var art
-    /// The four squares' beans and their tabs' header badges: the one clicked flies to the
+    /// The four squares' marks and their tabs' header badges: the one clicked flies to the
     /// top left (user's idea, 2026-10-24), and back into its square on the way home.
-    @Namespace private var tabBeans
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -131,64 +130,57 @@ struct NotchView: View {
     var body: some View {
         let open = state == .expanded
         let prompter = (isHere ? NotchController.prompter : nil) ?? model.pageSize
+        let stage = open && isHere && model.onStage, tools = stage && model.fan != nil
+        let held = model.holding != nil && (displayID == nil || model.holding == displayID)
         let look = NotchPanel.shape(state, notch: notch, activity: model.activity, hud: hud != nil,
                                     shelf: model.tab == .shelf, settings: model.tab == .settings, mirror: model.tab == .mirror,
-                                    chat: model.showsChat, deck: model.showsDeck, prompter: prompter)
+                                    chat: model.showsChat, prompter: prompter)
         let ear = CGFloat(NotchPanel.ear)
         let shape = NotchShape(ear: ear, bottom: CGFloat(look.radius))
         // The open size for this tab, whatever the state: the open content is laid out at it
         // once and keeps it while it fades out, so closing fades instead of cutting off.
         let openLook = NotchPanel.shape(.expanded, notch: notch, activity: model.activity, hud: false,
                                         shelf: model.tab == .shelf, settings: model.tab == .settings, mirror: model.tab == .mirror,
-                                        chat: model.showsChat, prompter: prompter)
-        let openFrame = CGSize(width: CGFloat(openLook.width), height: CGFloat(openLook.height))
-        let place = BeanPlace(state: state, tab: model.tab, mirror: model.tab == .mirror || model.showsChat, hud: hud != nil,
-                              greeting: model.greeting, morning: model.morning != nil, cover: music.hasTrack && music.artwork != nil, space: FocusCard.showsSpace(music),
-                              width: CGFloat(look.width), height: CGFloat(look.height))
-        // Folded with nothing to show: no black block, only a small see-through handle, as
-        // HeyClicky's (user's choice, 2026-10-23). The black grows in from it as it opens.
-        let resting = state == .collapsed && !model.activity && hud == nil
+                                        chat: model.showsChat, prompter: NotchController.prompter ?? model.pageSize)
+        let openFrame = model.onStage ? CGSize(width: DeckLayout.housing, height: DeckLayout.size.height) : CGSize(width: CGFloat(openLook.width), height: CGFloat(openLook.height))
+        // Folded with nothing to show: nothing at all, until the pointer is on it: then just the plain handle.
+        let resting = state == .collapsed && !model.activity && hud == nil && !held
+            && !(model.folding && (model.activeDisplay == nil || displayID == nil || model.activeDisplay == displayID))
+        // Without a notch the folded handle is a slim glass pellet; with one, the notch itself.
+        let pellet = notch == nil && state == .collapsed && !model.activity && hud == nil && !model.folding
         ZStack(alignment: .top) {
             // Solid almost at once, so the shape grows out of the handle instead of fading in
             // on the same spring (half-see-through for the first frames).
-            shape.fill(Color.black.opacity(resting ? 0 : 1))
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: resting)
-            if resting {
-                // Only when the pointer comes near: faded out quickly otherwise (user's ask).
-                Capsule()
-                    .fill(Color.white.opacity(0.22))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 0.5))
-                    .frame(width: 60, height: 5)
-                    .padding(.top, 8)
-                    .opacity(model.nearNotch ? 1 : 0)
-                    .animation(.easeOut(duration: 0.2), value: model.nearNotch)
-                    .transition(.opacity)
-                    .accessibilityHidden(true)
-            }
+            // Open, it's the dotted panel the open card sits in, the other cards outside it on the
+            // darkened screen (`NotchBackdrop`).
+            shape.fill(Color.black)
+                .overlay { NightDots().clipShape(shape).opacity(open && model.darkens ? 1 : 0) }
+                .overlay { shape.stroke(Color.white.opacity(open && model.darkens ? 0.1 : 0), lineWidth: 1) }
+                .frame(width: (tools ? NotesHead.size.width : stage ? DeckLayout.housing : CGFloat(look.width)) + 2 * ear,
+                       height: tools ? DeckLayout.top(notch) + NotesHead.size.height : CGFloat(look.height))
+                .animation(reduceMotion ? nil : .easeOut(duration: pellet ? 0.2 : 0.08)) { $0.opacity(resting || pellet ? 0 : 1) }
             // The open panel (Home, Ask, Shelf, Music) stays built and is revealed, so opening
             // only grows the shape: building it in the spring's frames dropped 2–5 frames each
             // open, up to 686 ms the first time (frame probe, 2026-10-25).
             if keepsOpenPanel {
-                OpenNotch(model: model, music: music, shelf: shelf, settings: settings, tabBeans: tabBeans,
+                OpenNotch(model: model, music: music, shelf: shelf, settings: settings, top: DeckLayout.top(notch),
                           onTabChange: onTabChange, onCollapse: onCollapse)
                     .frame(width: openFrame.width, height: openFrame.height, alignment: .top)
                     .padding(.horizontal, ear)
-                    .frame(width: CGFloat(look.width) + 2 * ear, height: CGFloat(look.height), alignment: .top)
-                    // In just after the shape starts growing; out at once when it folds.
-                    .opacity(open ? 1 : 0)
-                    .animation(reduceMotion ? nil : open ? .easeOut(duration: 0.22).delay(0.08) : .easeIn(duration: 0.1), value: open)
+                    .frame(width: (stage ? DeckLayout.housing : CGFloat(look.width)) + 2 * ear, height: CGFloat(look.height), alignment: .top)
+                    // Only the fade is timed on its own: the size keeps to the shape's spring.
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.24)) { $0.opacity(open ? 1 : 0) }
+                    // Grows and shrinks with the shape, not only uncovered by it.
+                    .scaleEffect(open || reduceMotion ? 1 : 0.86, anchor: .top)
+                    .clipShape(shape)  // to the black, which is narrower than the window on the way in
                     .allowsHitTesting(open)
                     .accessibilityHidden(!open)
             }
             Group {
                 if open {
-                    if model.tab == .mirror, prompter != nil {
+                    if model.tab == .mirror, NotchController.prompter != nil {
                         // The notch *is* the prompter: the same window, sprung to its size.
                         PrompterView(studio: .shared)
-                            .frame(width: openFrame.width, height: openFrame.height, alignment: .top)
-                            .transition(.opacity)
-                    } else if model.tab == .mirror {
-                        PhotoBooth(tabBeans: tabBeans) { onTabChange(.home) }
                             .frame(width: openFrame.width, height: openFrame.height, alignment: .top)
                             .transition(.opacity)
                     } else if model.tab == .settings {
@@ -198,6 +190,7 @@ struct NotchView: View {
                                      // Closing Settings, back or ✕, lands on Home (user's ask, 2026-11-02).
                                      returnLabel: "Back to Home",
                                      onBack: { onTabChange(.home) }, onCollapse: { onTabChange(.home) })
+                            .padding(EdgeInsets(top: DeckLayout.top(notch), leading: 12, bottom: 12, trailing: 12))
                             .frame(width: openFrame.width, height: openFrame.height, alignment: .top)
                             .transition(.opacity)
                     }
@@ -205,9 +198,6 @@ struct NotchView: View {
                     SkyWings(level: hud.level)
                 } else if let hud = hud {
                     HUDWings(level: hud.level, muted: hud.muted)
-                } else if state == .peek {
-                    PeekContent(music: music)
-                        .transition(.opacity)
                 } else if model.activity {
                     ActivityWings(music: music, art: art)
                         .transition(.opacity)
@@ -217,49 +207,34 @@ struct NotchView: View {
             .frame(width: CGFloat(look.width) + 2 * ear, height: CGFloat(look.height), alignment: .top)
         }
         // The open content is laid out once at its size (`openFrame`), not at every in-between
-        // size of the spring (that relaid out the cards, stars and beans each frame: choppy).
+        // size of the spring (that relaid out the cards, stars and marks each frame: choppy).
         // The black shape springs around it as a mask, as the dock moves only transforms.
         .frame(width: CGFloat(look.width) + 2 * ear, height: CGFloat(look.height), alignment: .top)
         .clipShape(shape)
-        // One bean, always there, so it springs from the peek into the open card and back.
-        .overlay(alignment: .topLeading) {
-            NotchBean(mood: model.greeting ? .hello : model.mood(), size: place.size, awake: open,
-                      toyFace: place.floats ? SpaceToyPlay.shared.face : nil, shown: place.visible)
-                .modifier(SpaceFloat(on: place.floats && !SpaceToyPlay.shared.toy.isMoving))
-                .modifier(SpaceToyHandle(on: place.floats, radius: place.size / 2))
-                // Standing in for a video's missing thumbnail on Home: clicking it goes there too.
-                .modifier(OpenOnTap(on: open && model.tab == .home && music.hasTrack && music.isPlaying && music.artwork == nil,
-                                    label: "Open \(music.sourceName ?? "the player")") {
-                    music.openPlayer()
-                    onCollapse()
-                })
-                .position(x: ear + place.x + (open && model.showsDeck ? CGFloat(NotchPanel.deckPeek) : 0), y: place.y)
-                .opacity(place.visible ? 1 : 0)
-                .allowsHitTesting(place.visible)
-        }
-        .overlay(alignment: .bottom) {
-            if open, model.showsDeck, !CleaningMode.shared.on {
-                DeckDots(model: model, onPick: model.browse).transition(.opacity)
-            }
-        }
-        .overlay(alignment: .top) {
-            if open, model.showsDeck, !CleaningMode.shared.on {
-                DeckPeeks(model: model, onPick: model.browse)
-                    .frame(width: CGFloat(look.width), height: CGFloat(look.height))
-                    .transition(.opacity)
-            }
-        }
         .contentShape(shape)
         // Anything dropped anywhere on the notch goes on the shelf; dragged over the closed
         // notch, it opens on the shelf (`ShelfDrop`).
-        .onDrop(of: ShelfDrop.types, isTargeted: Binding(get: { false }, set: { if $0, !open { onDragIn() } })) { providers in
-            ShelfDrop.take(providers, into: shelf)
+        .catchesDrops { if $0, !open { onDragIn() } } drop: { ShelfDrop.drop($0, into: shelf) }
+        // The other cards, fanned out at the sides of the open one.
+        .overlay(alignment: .top) {
+            if isHere && model.onStage {
+                ZStack(alignment: .top) {
+                    DeckFan(model: model, music: music, open: stage)
+                    if model.tab == .toolbox { ToolFan(model: model, top: DeckLayout.cardTop(DeckLayout.top(notch))).transition(.opacity) }
+                }
+                .transition(.opacity)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // One curve for the whole motion: growing or tab-changing springs, folding eases out.
+        // One curve for the whole motion: growing or tab-changing springs, folding is that backwards.
         // (Width and height used to always take the opening spring, even while folding.)
         .animation(reduceMotion || StudioModel.shared.resizing ? nil : spring(open: state != .collapsed),
-                   value: Motion(state: state, tab: model.tab, width: look.width, height: look.height, activity: model.activity))
+                   value: Motion(state: state, tab: model.tab, tool: model.tool, width: look.width, height: look.height, activity: model.activity))
+        // Outside every animation, so it simply appears where it is: the window grows as the pointer
+        // comes near, and the handle slid along with it (user's report, 2026-12-26).
+        .overlay(alignment: .top) {
+            if pellet && held { GlassPellet().transition(.identity).transaction { $0.animation = nil } }
+        }
         .environment(\.notchLive, open && model.settled)
         .accessibilityElement(children: open ? .contain : .ignore)
         .accessibilityLabel(open ? "Deckhand notch" : model.activity ? "Now playing: \(music.title)" : "Deckhand notch, closed")
@@ -267,96 +242,42 @@ struct NotchView: View {
         .accessibilityAddTraits(open ? [] : .isButton)
     }
 
-    /// Home, Ask, Shelf and Music: kept built; Mirror (the camera) and Settings build on demand.
-    private var keepsOpenPanel: Bool { isHere && model.tab != .mirror && model.tab != .settings }
+    /// The cards and pages: kept built (folding goes back to Home, so the camera and live view stop); Settings builds on demand.
+    private var keepsOpenPanel: Bool { isHere && NotchController.prompter == nil && model.tab != .settings }
 
     /// Everything the notch's shape follows, animated as one.
     private struct Motion: Equatable {
         let state: NotchPanel.State
         let tab: NotchController.Model.Tab
+        let tool: NotchController.Model.Tool?
         let width: Double
         let height: Double
         let activity: Bool
     }
 
-    /// The motion: a lively spring opening (and for tab changes), a quick ease-out closing.
+    /// The motion: one spring for opening, tab changes and closing.
     private func spring(open: Bool) -> Animation {
-        open ? Look.Motion.open : Look.Motion.close
+        open && model.state == .expanded && model.tab == .toolbox ? Look.Motion.grow : Look.Motion.open
     }
 }
 
-/// Where the bean sits, in the island's own points (top-left origin): small on the peek's
-/// left, large on the home card's left (small on the cover's corner while a track has one),
-/// smaller beside the ask field; gone elsewhere.
-private struct BeanPlace {
-    let x: CGFloat
-    let y: CGFloat
-    let size: CGFloat
-    let visible: Bool
-    /// Drifting in the space card.
-    var floats = false
-
-    init(state: NotchPanel.State, tab: NotchController.Model.Tab, mirror: Bool, hud: Bool, greeting: Bool, morning: Bool = false,
-         cover: Bool, space: Bool, width: CGFloat, height: CGFloat) {
-        // The cards start under the 8 pt top and the 34 pt header and are 98 pt tall: their
-        // middle is 91 pt down (it was 99, so the bean sat 8 pt low, user's catch 2026-10-24).
-        let cardCentre: CGFloat = 8 + 34 + 98 / 2
-        switch state {
-        case .expanded where greeting: (x, y, size, visible) = (width / 2, 93, 78, true)
-        // The morning greeting: the bean up in the header's corner, the words beside it.
-        case .expanded where morning: (x, y, size, visible) = (16 + 9, 8 + 18, 18, true)
-        // The tabs show their square's bean in the header instead (user's idea, 2026-10-24).
-        case .expanded where tab == .mirror: (x, y, size, visible) = (25, 21, 18, false)
-        // Nothing playing: big, in the middle of the space card (before the cover's corner,
-        // which a paused track's artwork would otherwise claim).
-        case .expanded where !mirror && tab == .home && space: (x, y, size, visible, floats) = (10 + 322 / 2, cardCentre, 76, true, true)
-        case .expanded where !mirror && tab == .home && cover:
-            let corner = FocusCard.coverCentre.x + 10 + FocusCard.coverSize / 2 - 4
-            (x, y, size, visible) = (corner, 42 + FocusCard.coverCentre.y + FocusCard.coverSize / 2 - 6, 24, true)
-        case .expanded where !mirror && tab == .home: (x, y, size, visible) = (62, cardCentre, 66, true)
-        case .expanded where !mirror && tab == .ask: (x, y, size, visible) = (25, 25, 18, false)
-        // The bubbles' pages: the pearl bean itself flies up to the top-left, as a tab's mini bean
-        // does (user's ask, 2026-11-02): the header's slot (16 in, 36 tall under 8), or in
-        // Settings the slot before its Back pill (14 in, 22 down, a 28 row).
-        case .expanded where !mirror && [.gallery, .timer, .volume].contains(tab): (x, y, size, visible) = (16 + 9, 8 + 18, 18, true)
-        case .expanded where !mirror && tab == .settings: (x, y, size, visible) = (14 + 9, 22 + 14, 18, true)
-        case .peek where !hud: (x, y, size, visible) = (40, height / 2, 20, true)
-        default: (x, y, size, visible) = (46, 16, 6, false)
-        }
-    }
-}
-
-/// The bean adrift in space: a slow bob, sway and tilt (still with Reduce Motion).
-private struct SpaceFloat: ViewModifier {
-    let on: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !on || reduceMotion)) { timeline in
-            let t = on && !reduceMotion ? timeline.date.timeIntervalSinceReferenceDate : 0
-            content
-                .offset(x: CGFloat(sin(t * 0.7)) * 5, y: CGFloat(sin(t * 1.3)) * 5)
-                .rotationEffect(.degrees(sin(t * 0.9) * 6))
-        }
-    }
-}
-
-// MARK: - Peek
-
-/// The peek's right side: the visualizer while music plays (the bean is on the left).
-private struct PeekContent: View {
-    let music: MusicBridge
-
+/// The folded handle without a notch: a slim frosted pellet of Liquid Glass (user's ask, 2026-12-25),
+/// there only while the pointer is on its spot, with no shine or bright rim (user's reports,
+/// 2026-12-26: "not obvious", then "too glassy").
+struct GlassPellet: View {
     var body: some View {
-        HStack {
-            Spacer(minLength: 0)
-            if music.hasTrack {
-                Visualizer(playing: music.isPlaying && music.soundOut, color: NotchPalette.lifted(music.tint, 0.45, fallback: NotchPalette.music))
-                    .frame(width: 18, height: 14)
-                    .padding(.trailing, 24)
+        let shape = Capsule(), frost = Color.white.opacity(0.6)
+        Group {
+            if #available(macOS 26, *) {
+                shape.fill(frost).glassEffect(.regular, in: shape)
+            } else {
+                shape.fill(.ultraThinMaterial).overlay(shape.fill(frost))
             }
         }
-        .frame(maxHeight: .infinity)
+        .background(shape.stroke(.black.opacity(0.22), lineWidth: 1))  // seen on a white wallpaper too
+        .padding(EdgeInsets(top: 3, leading: 3, bottom: 3, trailing: 3))
+        .frame(width: NotchPanel.handleSize.width, height: NotchPanel.handleSize.height)
+        .allowsHitTesting(false)
     }
 }
 
@@ -371,8 +292,8 @@ private struct ActivityWings: View {
         HStack(spacing: 0) {
             Group {
                 if music.artwork == nil {
-                    // No cover (a video without Internet Mode's thumbnail): the bean, not a ♪ tile.
-                    BeanFace(mood: .idle, eyes: .both(.pill()), size: 20, badge: false)
+                    // No cover (a video without Internet Mode's thumbnail): the mark, not a ♪ tile.
+                    Mark(mood: .idle, size: 20)
                 } else {
                     Artwork(music: music, corner: 5)
                 }
@@ -381,7 +302,7 @@ private struct ActivityWings: View {
                 .frame(width: 22, height: 22)
                 .padding(.leading, 8)
             Spacer(minLength: 0)
-            Visualizer(playing: music.isPlaying && music.soundOut, color: NotchPalette.lifted(music.tint, 0.45, fallback: NotchPalette.music))
+            Visualizer(playing: music.isPlaying && music.soundOut, color: Paper.chalk)
                 .frame(width: 18, height: 14)
                 .padding(.trailing, 12)
         }
@@ -412,58 +333,21 @@ private struct Visualizer: View {
 // MARK: - Open
 
 /// The open island: a 34 pt header (tabs left: home, ask, shelf; settings, sounds and close
-/// right), then 98 pt of cards. Home: the focus card (the bean on its left; the music, or
+/// right), then 98 pt of cards. Home: the focus card (the mark on its left; the music, or
 /// ClickBait's keys) and four pills; Ask: a field for the chat; Shelf: files, AirDrop, note.
 private struct OpenNotch: View {
     let model: NotchController.Model
     let music: MusicBridge
     let shelf: ShelfStore
     @Bindable var settings: AppSettings
-    let tabBeans: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Where the sheet starts: under the camera.
+    let top: CGFloat
     let onTabChange: (NotchController.Model.Tab) -> Void
     let onCollapse: () -> Void
-    /// A new one each time the notch opens (this view is rebuilt then).
-    @State private var cheer = NotchCheer.next(after: nil)
-
     var body: some View {
-        VStack(spacing: 0) {
-            header.frame(height: 36)
-            Group {
-                switch model.tab {
-                // Cleaning: its card, whatever page this was, so Done is always there.
-                case _ where CleaningMode.shared.on: CleaningCard(cleaning: .shared).transition(.opacity)
-                case .home where model.morning != nil: MorningCard(text: model.morning ?? "").fitsNotch(model).transition(.opacity)
-                case .home where model.greeting: GreetingCard().frame(height: 98).transition(.opacity)
-                case .home: home.transition(.opacity.combined(with: .scale(scale: 0.97)))
-                case .ask where model.chatting:
-                    if let chat = model.chat { ChatView(model: chat, inNotch: true).padding(.bottom, 4).transition(.opacity) }
-                case .ask:
-                    AskCard(model: model)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                case .shelf: ShelfView(shelf: shelf, note: model.note, onEditing: { model.editing = $0 }).transition(.opacity.combined(with: .scale(scale: 0.97)))
-                case .music: MusicPanel(music: music, onOpen: { music.openPlayer(); onCollapse() }).transition(.opacity.combined(with: .scale(scale: 0.97)))
-                case .gallery: GalleryView(model: model, settings: settings).fitsNotch(model).transition(.opacity.combined(with: .scale(scale: 0.97)))
-                case .timer: NotchTimerView().fitsNotch(model).transition(.opacity.combined(with: .scale(scale: 0.97)))
-                case .volume: NotchVolumePage().fitsNotch(model).transition(.opacity.combined(with: .scale(scale: 0.97)))
-                case .job(let id):
-                    if let entry = model.jobs.first(where: { $0.id == id }) {
-                        JobNotchCard(entry: entry, onGoThere: { onCollapse(); model.goToJob(id) }, onRemove: { model.removeJob(id) })
-                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                    }
-                case .monitor: MonitorCard(blocked: settings.blocklist.apps.map(\.bundleID)).transition(.opacity.combined(with: .scale(scale: 0.97)))
-                case .tempBox: TempBoxCard().transition(.opacity.combined(with: .scale(scale: 0.97)))
-                case .settings, .mirror: EmptyView()
-                }
-            }
-            .modifier(DeckSlide(slide: model.slide))
-            .clipShape(Rectangle().inset(by: -6))  // passing cards stay clear of the peeks
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(.horizontal, 12)
-        }
-        .padding(.top, 8)
-        .padding(.bottom, 12)
-        .foregroundStyle(NotchPalette.text)
-        // The ⓘ card hangs under its button over the cards, as HeyClicky's does.
+        Group { if model.onStage { stage } else { page } }
+        // The ⓘ card hangs under its button, as HeyClicky's does.
         .overlay(alignment: .topTrailing) {
             if model.showsKeys {
                 KeysCard {
@@ -471,252 +355,279 @@ private struct OpenNotch: View {
                     model.settingsPage = .shortcuts
                     onTabChange(.settings)
                 }
-                .padding(.top, 32)
-                .padding(.trailing, 44)  // under the ⓘ
+                .environment(\.colorScheme, .light)
+                .padding(.top, model.onStage ? DeckLayout.cardTop(top) + 50 : top + Paper.strip)
+                .padding(.trailing, model.onStage ? 110 : 24)  // under the ⓘ
                 .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .top)))
             }
         }
+        .tint(Paper.pen)
+        .foregroundStyle(NotchPalette.text)
         .animation(.spring(response: 0.25, dampingFraction: 0.85), value: model.showsKeys)
         .onChange(of: model.tab) { _, _ in model.showsKeys = false }
-        // Kept built between opens now: a new cheer each time it opens.
-        .onChange(of: model.state) { _, state in if state == .expanded { cheer = NotchCheer.next(after: cheer) } }
     }
 
-    /// A card's name in it; at Home a cheer, or how the cards move until they've been moved once.
-    private var headerWords: String {
-        if model.tab == .home { return settings.notchDeckSeen ? cheer : "Swipe for more cards" }
-        return model.tab.cardName ?? cheer
-    }
-
-    private var header: some View {
-        HStack(spacing: 0) {
-            // In a tab: its square's bean, flown up from Home.
-            if let pill = IslandPills.pill(for: model.tab, music: music) {
-                TabBean(pill: pill, size: 18)
-                    .matchedGeometryEffect(id: model.tab, in: tabBeans)
-                    .padding(.leading, 16)
-                    .padding(.trailing, -8)
-                    .accessibilityHidden(true)
-            } else if [.gallery, .timer, .volume].contains(model.tab) || model.morning != nil {
-                // Where the pearl bean lands (`BeanPlace`).
-                Color.clear.frame(width: 18, height: 18).padding(.leading, 16).padding(.trailing, -8)
-            }
-            // A narrow notch puts the camera over the middle of the header: only the bean and ✕,
-            // clear of it either side (user's reports, 2026-11-02).
-            if model.compactHeader {
-                Spacer()
-                NotchHeaderIcon(symbol: "xmark", label: model.tab == .home ? "Close" : "Back to Home") {
-                    if model.tab == .home { onCollapse() } else { onTabChange(.home) }
-                }
-                .padding(.trailing, 16)
+    /// The card open in the middle. Lookup's melts off its chat, which is on the panel itself.
+    private var stage: some View {
+        let back = model.tool != nil && !inUse, chatting = model.tab == .ask && model.tool == .main
+        return ZStack(alignment: .top) {
+            if let group = model.fan {
+                NotesHead(title: group.headline) { model.toolBack() }
+                    .padding(.top, top - DeckLayout.cardTop(top))  // it starts at the panel's top
+                    .transition(.opacity)
             } else {
-            // A cheer in place of the tabs (Ask and Shelf are pills): clicked, it goes home, or
-            // at home says something new. Same type as the companion's pills.
-            Button {
-                if model.showsKeys { model.showsKeys = false } else if model.tab == .home { cheer = NotchCheer.next(after: cheer) } else { onTabChange(.home) }
-            } label: {
-                Text(headerWords)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(NotchPalette.text)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .contentTransition(.opacity)
-            }
-            .buttonStyle(.plain)
-            .padding(.leading, 16)
-            .animation(.easeOut(duration: 0.2), value: headerWords)
-            .help(model.tab == .home ? "Something new" : "Back to Home")
-            .accessibilityLabel(model.tab == .home ? headerWords : "Back to Home: \(headerWords)")
-            Spacer()
-            HStack(spacing: 16) {
-                InternetSwitch(internet: settings.internet)
-                NotchHeaderIcon(symbol: model.showsKeys ? "info.circle.fill" : "info.circle", label: "Shortcuts", on: model.showsKeys) {
-                    model.showsKeys.toggle()
+                OpenCard(card: model.tab, title: title, closeLabel: back ? "Back" : "Close", closeSymbol: back ? "arrow.left" : "xmark", symbol: model.job(model.tab)?.job.kind.symbol, mat: model.mat(model.tab), onClose: {
+                    model.editing = false
+                    if model.tab == .toolbox, back { model.toolBack() } else if back { model.tool = nil } else { onCollapse() }
+                }) { corner } content: { card }
+                    .opacity(chatting ? 0 : 1)
+                    .blur(radius: chatting && !reduceMotion ? 10 : 0)
+                    .scaleEffect(chatting && !reduceMotion ? 1.05 : 1)
+                    .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.45), value: chatting)
+                    .allowsHitTesting(!chatting)
+                    .accessibilityHidden(chatting)
+                    .transition(growth)
+                if chatting {
+                    LookupChat(model: model, chat: model.chat, onWalk: { steps in
+                        model.editing = false
+                        onCollapse()
+                        model.walk(steps)
+                    }, onClose: {
+                        model.editing = false
+                        model.tool = nil
+                    }) { corner }
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
                 }
-                // In a tab (Ask, Shelf, Music, a chat): back to the main panel; at Home: fold.
-                NotchHeaderIcon(symbol: "xmark", label: model.tab == .home ? "Close" : "Back to Home") {
-                    if model.tab == .home { onCollapse() } else { onTabChange(.home) }
-                }
-            }
-            .padding(.trailing, 16)
             }
         }
-        .frame(maxHeight: .infinity)
+        .id(model.tab)
+        .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.8)))
+        .padding(.top, DeckLayout.cardTop(top))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// Where answers come from, the keys and Settings: beside every card's ✕.
+    @ViewBuilder private var corner: some View {
+        InternetSwitch(internet: settings.internet)
+        NotchHeaderIcon(symbol: model.showsKeys ? "info.circle.fill" : "info.circle", label: "Shortcuts", on: model.showsKeys) {
+            model.showsKeys.toggle()
+        }
+        NotchHeaderIcon(symbol: "gearshape", label: "Deckhand settings") {
+            model.settingsPage = .general
+            onTabChange(.settings)
+        }
+    }
+
+    /// A tool's card comes out of its note, and goes back.
+    private var growth: AnyTransition {
+        guard let card = model.openTool, !reduceMotion else { return .opacity }
+        return ToolGrowth.transition(card, top: DeckLayout.cardTop(top))
+    }
+
+    /// The open card's name; a tool's own in Toolbox.
+    private var title: String {
+        if model.tab == .home { return homeTitle }
+        if case .job(let id) = model.tab, let entry = model.jobs.first(where: { $0.id == id }) { return "\(entry.job.kind.title) / \(entry.state)".uppercased() }
+        if let card = model.openTool { return (card.clock != nil ? NotchTimerClock.shared.mode.rawValue : card.title).uppercased() }
+        return (model.tab.cardName ?? "").uppercased()
+    }
+
+    /// Home greets, and says how many jobs run.
+    private var homeTitle: String {
+        HomeGreeting.words + (model.working > 0 ? "  ·  \(model.working) job\(model.working == 1 ? "" : "s") working" : "")
+    }
+
+    /// The card shows its tool with no front page to go back to.
+    private var inUse: Bool {
+        switch model.tab {
+        case .home, .shelf, .music: true
+        default: false
+        }
+    }
+
+    /// An open card: its front page, or the tool its buttons open.
+    @ViewBuilder private var card: some View {
+        let tool = model.tool
+        switch model.tab {
+        case .home: home.padding(.horizontal, 12).cardTool()
+        case .shelf: ShelfView(shelf: shelf, note: model.note, onEditing: { model.editing = $0 }).cardTool()
+        case .music where music.hasTrack: MusicPanel(music: music, onOpen: { music.openPlayer(); onCollapse() }).cardTool()
+        case .music:
+            CardFront(label: "Now playing", title: "Nothing playing", words: "Pick a player, or press play in any app.") {
+                CardChoice("Apple Music", "music.note", "Open it") { music.open(.music) }
+                CardChoice("Spotify", "waveform", "Open it") { music.open(.spotify) }
+                CardChoice("YouTube", "play.rectangle", music.youtubeTab != nil ? "Go to its tab" : "Open it in your browser") {
+                    if music.youtubeTab != nil { music.openPlayer() } else { MusicBridge.openYouTube() }
+                }
+            }
+        case .ask: LookupFront(model: model)
+        case .mirror where tool != nil: PhotoBooth().cardTool()
+        case .mirror:
+            CardFront(label: "Mirror / prompter", title: "Get ready to present", words: "Check your camera or open the prompter.") {
+                CardChoice("Mirror", "video", "See yourself, take photos. The camera is on only here.") { studio(.mirror) }
+                CardChoice("Prompter", "text.alignleft", "Your words by the camera, scrolling as you speak") { studio(.prompter) }
+            }
+        case .monitor where tool == .watch:
+            MonitorCard(blocked: settings.blocklist.apps.map(\.bundleID))
+        case .monitor where tool != nil: HealthPage().cardTool()
+        case .monitor: MonitorFront(model: model)
+        case .toolbox:
+            if let card = model.openTool { ToolPage(card: card).cardTool() } else { ToolGallery(model: model) }
+        case .job(let id):
+            if let entry = model.jobs.first(where: { $0.id == id }) {
+                JobFront(entry: entry, onGo: { onCollapse(); model.goToJob(id) }, onRemove: { model.removeJob(id) }, onAsk: { text in
+                    if text == PeelRule.suggestedPartsPrompt { onCollapse() }  // shown on the window it's about
+                    model.askJob(id, text)
+                }, onSeen: { model.seenJob(id) }, onEditing: { model.editing = $0 })
+                .id(id)
+            }
+        default: EmptyView()
+        }
+    }
+
+    private func studio(_ mode: StudioModel.Mode) {
+        StudioModel.shared.mode = mode
+        StudioModel.shared.cameraWaits = false
+        model.tool = .main
+    }
+
+    /// The pages that aren't cards: the morning, cleaning.
+    private var page: some View {
+        VStack(spacing: 0) {
+            header.frame(height: Paper.strip).background(Paper.ink.opacity(0.07))
+            Group {
+                switch model.tab {
+                // Cleaning: its card, whatever page this was, so Done is always there.
+                case _ where CleaningMode.shared.on: CleaningCard(cleaning: .shared).transition(.opacity)
+                case .home where model.morning != nil: MorningCard(text: model.morning ?? "").fitsNotch(model).transition(.opacity)
+                default: EmptyView()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(12)
+        }
+        .background(model.tab.note)
+        .environment(\.colorScheme, .light)
+        .clipShape(RoundedRectangle(cornerRadius: Paper.corner, style: .continuous))
+        .padding(EdgeInsets(top: top, leading: 12, bottom: 12, trailing: 12))
+    }
+
+    private var compact: Bool { model.compactHeader }
+
+    /// The note's strip: the ✕ closes, what this is in the middle, where answers come from
+    /// and the keys on the right.
+    private var header: some View {
+        // A card: fold. A page opened from the round buttons: back to the cards.
+        return ZStack {
+            Text(model.tab == .home ? HomeGreeting.words : model.tab.cardName ?? "").font(.system(size: 13, weight: .bold)).lineLimit(1)
+            HStack(spacing: 14) {
+                CloseDot(label: model.tab.isCard ? "Close" : "Back to Home") {
+                    if model.tab.isCard { onCollapse() } else { onTabChange(.home) }
+                }
+                Spacer()
+                if !compact {
+                    InternetSwitch(internet: settings.internet)
+                    NotchHeaderIcon(symbol: model.showsKeys ? "info.circle.fill" : "info.circle", label: "Shortcuts", on: model.showsKeys) {
+                        model.showsKeys.toggle()
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
     }
 
     private var home: some View {
-        HStack(spacing: 12) {
-            VStack(spacing: 12) {
-                FocusCard(music: music, mood: model.mood(), health: model.health, onOpen: { music.openPlayer(); onCollapse() })
-                    .frame(height: 98)
-                    .notchCard(wash: FocusCard.wash(for: model.mood()))
-                HomeAgenda(model: model).notchCard()
+        HStack(alignment: .top, spacing: 20) {
+            VStack(alignment: .leading, spacing: 12) {
+                if music.hasTrack {
+                    FocusCard(music: music, onOpen: { music.openPlayer(); onCollapse() }).frame(height: 98).notchCard()
+                } else {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(Date.now, format: .dateTime.weekday(.wide)).font(.system(size: 34, weight: .bold))
+                            Text(Date.now, format: .dateTime.day().month(.wide)).font(.system(size: 15)).foregroundStyle(NotchPalette.secondary)
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+                if let health = model.health, health != .ready {
+                    HStack(spacing: 8) {
+                        Circle().fill(health.color).frame(width: 7, height: 7)
+                        Text(health.shortWords).font(.system(size: 13)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
+                    }
+                }
+                HomeAgenda(model: model)
             }
-            .frame(width: 322)
-            HomeCalendar().frame(maxWidth: .infinity, maxHeight: .infinity).notchCard()
+            .frame(width: 310)
+            HomeCalendar().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(height: 214)
+        .onAppear { music.refresh() }
     }
 }
 
-/// A swiped-to card comes in from the side it was on and settles (still with Reduce Motion).
-private struct DeckSlide: ViewModifier {
-    let slide: (step: Int, count: Int)
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+/// The ✕ that closes a page, as on the cards.
+private struct CloseDot: View {
+    let label: String
+    let action: () -> Void
+    @State private var hovering = false
 
-    func body(content: Content) -> some View {
-        content.keyframeAnimator(initialValue: CGFloat.zero, trigger: slide.count) { view, x in
-            view.offset(x: x)
-        } keyframes: { _ in
-            MoveKeyframe(reduceMotion ? 0 : CGFloat(slide.step) * 180)
-            SpringKeyframe(0, duration: 0.45, spring: Spring(response: 0.35, dampingRatio: 0.8))
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark").font(.system(size: 13, weight: .heavy)).foregroundStyle(Paper.ink.opacity(hovering ? 0.7 : 1))
+                .frame(width: 24, height: 24)
+                .contentShape(Circle())
         }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 
-/// The home's left card. On its left: the track's cover with the bean small on its corner, or
-/// the bean large when there's no cover (`BeanPlace`). The words start at 108 pt:
-/// a dot, a title and a source, then two lines — the track's position and controls, or how
-/// to reach ClickBait. ↗ opens the player.
+/// What's playing, at Home: the cover, the title and artist, the progress and buttons.
 private struct FocusCard: View {
     let music: MusicBridge
-    let mood: Bean.Mood
-    /// Shown instead of "ready" while nothing is going on and something isn't ready (`HealthLadder`).
-    let health: HealthLadder.Item?
     /// The cover clicked: to the player or the video's tab, and the notch folds (user's ask, 2026-10-26).
     let onOpen: () -> Void
 
-    /// The cover, in the card's points.
-    nonisolated static let coverSize: CGFloat = 66
-    nonisolated static let coverCentre = CGPoint(x: 52, y: 49)
+    var body: some View {
+        HStack(spacing: 14) {
+            CoverButton(music: music, size: 74, onOpen: onOpen)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    MarqueeText(text: music.title, font: .system(size: 13, weight: .semibold))
+                    if music.sourceName != nil {
+                        // ✕: stop the music (the cover opens the player).
+                        NotchHeaderIcon(symbol: "xmark", label: "Stop the music") { music.stop() }.scaleEffect(0.75)
+                    }
+                }
+                Text(music.artist).font(.system(size: 13)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
+                PlayerControls(music: music, accent: Paper.pen).padding(.top, 6)
+            }
+        }
+        .padding(12)
+    }
+}
 
-    /// Music playing: the player. Otherwise (paused too) deep space, with the bean in the
-    /// middle (`BeanPlace`), a warning only if something needs fixing, and a way back to a
-    /// paused track.
-    static func showsSpace(_ music: MusicBridge) -> Bool { !(music.hasTrack && music.isPlaying) }
+/// The cover, a click from its player.
+private struct CoverButton: View {
+    let music: MusicBridge
+    let size: CGFloat
+    /// A video's cover keeps more of its width.
+    var wide = false
+    let onOpen: () -> Void
 
     var body: some View {
-        let space = Self.showsSpace(music)
-        ZStack {
-            if space { spaceCard.transition(.opacity) } else { playerCard.transition(.opacity) }
-        }
-        .animation(.easeInOut(duration: 0.4), value: space)
-        .onAppear { music.refresh() }
-    }
-
-    private var modelNote: HealthLadder.Item? {
-        NotchBean.isResting(mood) ? health.flatMap { $0 == .ready ? nil : $0 } : nil
-    }
-
-    private var spaceCard: some View {
-        ZStack(alignment: .topLeading) {
-            SpaceScene()
-            // Only when something needs fixing (the model, a permission): no "ready" line.
-            if let modelNote {
-                HStack(spacing: 8) {
-                    Circle().fill(modelNote.color).frame(width: 7, height: 7)
-                    Text(modelNote.shortWords).font(.system(size: 11)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
-                }
-                .padding(.top, 12)
-                .padding(.leading, 12)
-            }
-            if music.hasTrack {
-                Button { music.send("playpause") } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "play.fill").font(.system(size: 8, weight: .bold))
-                        Text(music.title).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                    }
-                    .foregroundStyle(NotchPalette.text)
-                    .padding(.horizontal, 8)
-                    .frame(height: 20)
-                    .background(Color.white.opacity(0.1), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Play \(music.title)")
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .padding(.leading, 12)
-                .padding(.bottom, 8)
-                .frame(maxWidth: 120, alignment: .leading)  // clear of the bean in the middle
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Look.Corner.card, style: .continuous))
-    }
-
-    private var playerCard: some View {
-        let modelNote = modelNote
-        let accent = music.hasTrack ? NotchPalette.lifted(music.tint, 0.45, fallback: NotchPalette.music)
-            : modelNote?.color ?? NotchBean.color(for: mood)
-        return ZStack(alignment: .topLeading) {
-            if music.hasTrack, music.artwork != nil {
-                Artwork(music: music, corner: Look.Corner.tile)
-                    .frame(width: Self.coverSize, height: Self.coverSize)
-                    .overlay(RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
-                    .modifier(TakeMeThere())
-                    .onTapGesture { onOpen() }
-                    .accessibilityElement()
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel("Open \(music.sourceName ?? "the player")")
-                    .accessibilityAction { onOpen() }
-                    .help("Open \(music.sourceName ?? "the player")")
-                    .position(Self.coverCentre)
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            }
-            // As boring.notch's player: the title bold, the artist under it in the cover's
-            // colour, then the progress and the buttons.
-            VStack(alignment: .leading, spacing: 0) {
-                MarqueeText(text: music.hasTrack ? music.title : "Deckhand", font: .system(size: 12, weight: .semibold))
-                    .padding(.trailing, 32)
-                Text(music.hasTrack ? music.artist : modelNote?.shortWords ?? Self.status(mood))
-                    .font(.system(size: 11))
-                    .foregroundStyle(music.hasTrack ? accent : NotchPalette.secondary)
-                    .lineLimit(1)
-                    .padding(.trailing, 32)
-                PlayerControls(music: music, accent: accent)
-                    .frame(height: 44, alignment: .top)
-                    .padding(.top, 4)
-                    .padding(.trailing, 12)
-            }
-            .padding(.top, 8)
-            .padding(.leading, 108)
-            .padding(.top, 4)
-            if music.sourceName != nil {
-                // ✕: stop the music and go back to the bean in space (the cover opens the player).
-                Button { music.stop() } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(Color(hex: 0x8A8F98))
-                        .frame(width: 16, height: 16)
-                        .background(Color.white.opacity(0.07), in: Circle())
-                }
-                .buttonStyle(.plain)
-                .help("Stop the music")
-                .accessibilityLabel("Stop the music")
-                .padding(.top, 8)
-                .padding(.trailing, 12)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    /// The card's wash: the state's colour rising from below while something is going on.
-    static func wash(for mood: Bean.Mood) -> Color? {
-        switch mood {
-        case .listening, .thinking, .working, .happy, .error: NotchBean.color(for: mood).opacity(0.45)
-        case .idle, .sleepy, .panicked, .warm, .tired, .hello: nil
-        }
-    }
-
-    private static func status(_ mood: Bean.Mood) -> String {
-        switch mood {
-        case .listening: "listening"
-        case .thinking: "thinking"
-        case .working: "on it"
-        case .happy: "done"
-        case .error: "something went wrong"
-        case .idle, .sleepy, .panicked, .warm, .tired, .hello: "ready"
-        }
+        let shape = music.artwork.map { $0.size.height > 0 ? $0.size.width / $0.size.height : 1 } ?? 1
+        Artwork(music: music, corner: Look.Corner.tile, side: size)
+            .frame(width: wide ? size * min(max(shape, 1), 1.3) : size, height: size)
+            .overlay(RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous).stroke(Paper.ink.opacity(0.12), lineWidth: 1))
+            .modifier(TakeMeThere())
+            .onTapGesture { onOpen() }
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Open \(music.sourceName ?? "the player")")
+            .accessibilityAction { onOpen() }
     }
 }
 
@@ -724,44 +635,51 @@ private struct FocusCard: View {
 private struct PlayerControls: View {
     let music: MusicBridge
     let accent: Color
+    /// Playback's, filling its card.
+    var large = false
     @Environment(\.notchLive) private var live
 
     var body: some View {
-        // YouTube: no shuffle or repeat; its time only when the browser lets ClickBait read it.
-        let youtube = music.youtubeTab != nil && music.player == nil
-        return VStack(alignment: .leading, spacing: 4) {
+        // YouTube and other apps: no shuffle or repeat; the time only when it can be read.
+        let youtube = music.player == nil
+        return VStack(alignment: large ? .center : .leading, spacing: large ? 12 : 4) {
             if !youtube || music.duration > 0 {
                 TimelineView(.animation(minimumInterval: 0.5, paused: !live || !music.isPlaying)) { context in
                     PlayerProgress(position: music.currentPosition(at: context.date), duration: music.duration,
-                                   accent: accent, onSeek: { music.seek(to: $0) })
+                                   accent: accent, text: large ? 12 : 11, onSeek: { music.seek(to: $0) })
                 }
+                .allowsHitTesting(music.otherApp == nil)  // macOS gives its time but can't be told to move it
             }
-            HStack(spacing: 12) {
+            HStack(spacing: large ? 22 : 12) {
                 if !youtube {
-                    PlayerIconButton(symbol: "shuffle", size: 10, tint: music.shuffling ? accent : NotchPalette.tertiary,
+                    PlayerIconButton(symbol: "shuffle", size: large ? 16 : 10, tint: music.shuffling ? accent : NotchPalette.tertiary,
                                      label: music.shuffling ? "Shuffle on" : "Shuffle off") { music.setShuffling(!music.shuffling) }
                 }
-                PlayerIconButton(symbol: "backward.fill", size: 11, tint: NotchPalette.control, label: "Previous track") {
+                PlayerIconButton(symbol: "backward.fill", size: large ? 24 : 11, tint: NotchPalette.text, label: "Previous track") {
                     music.send("previous track")
                 }
                 Button { music.send("playpause") } label: {
                     ZStack {
-                        Circle().fill(NotchPalette.text)
+                        Circle().fill(Paper.pen)
                         Image(systemName: music.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.system(size: 8.5, weight: .bold)).foregroundStyle(NotchPalette.ink)
+                            .font(.system(size: large ? 23 : 8.5, weight: .bold)).foregroundStyle(NotchPalette.well)
                             .offset(x: music.isPlaying ? 0 : 1)
                     }
-                    .frame(width: 20, height: 20)
+                    .frame(width: large ? 58 : 20, height: large ? 58 : 20)
                 }
                 .buttonStyle(PlayerPressStyle())
                 .accessibilityLabel(music.isPlaying ? "Pause" : "Play")
-                PlayerIconButton(symbol: "forward.fill", size: 11, tint: NotchPalette.control, label: "Next track") {
+                PlayerIconButton(symbol: "forward.fill", size: large ? 24 : 11, tint: NotchPalette.text, label: "Next track") {
                     music.send("next track")
                 }
                 if !youtube {
-                    PlayerIconButton(symbol: "repeat", size: 10, tint: music.repeating ? accent : NotchPalette.tertiary,
+                    PlayerIconButton(symbol: "repeat", size: large ? 16 : 10, tint: music.repeating ? accent : NotchPalette.tertiary,
                                      label: music.repeating ? "Repeat on" : "Repeat off") { music.setRepeating(!music.repeating) }
                 }
+            }
+            if large, let volume = music.volume {
+                PlayerVolume(volume: volume) { music.setVolume($0) }
+                if let problem = music.volumeProblem { Text(problem).font(.system(size: 12)).foregroundStyle(NotchPalette.secondary).lineLimit(2) }
             }
         }
     }
@@ -823,23 +741,23 @@ private struct KeysCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "keyboard").font(.system(size: 10))
-                Text("Shortcuts").font(.system(size: 11, weight: .semibold))
+                Image(systemName: "keyboard").font(.system(size: 12))
+                Text("Shortcuts").font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button(action: onEdit) {
-                    Label("Edit", systemImage: "gearshape").font(.system(size: 10, weight: .semibold))
+                    Label("Edit", systemImage: "gearshape").font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 8).frame(height: 19)
-                        .background(Color.white.opacity(0.12), in: Capsule())
-                        .overlay(Capsule().stroke(Color.white.opacity(0.15), lineWidth: 0.5))
+                        .background(Paper.ink.opacity(0.12), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Paper.ink.opacity(0.15), lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
             }
             .padding(.bottom, 4)
-            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1).padding(.bottom, 4)
+            Rectangle().fill(Paper.ink.opacity(0.08)).frame(height: 1).padding(.bottom, 4)
             VStack(spacing: 4) {
                 ForEach(ShortcutList.items.filter { ["Push to talk", "Explain", "Text mode", "Dictate"].contains($0.title) }) { item in
                     HStack(spacing: 8) {
-                        Text(item.short).font(.system(size: 10, weight: .semibold)).foregroundStyle(NotchPalette.text)
+                        Text(item.short).font(.system(size: 12, weight: .semibold)).foregroundStyle(NotchPalette.text)
                         Spacer(minLength: 6)
                         ShortcutKeys(item: item, compact: true)
                     }
@@ -849,14 +767,14 @@ private struct KeysCard: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(width: 260)
-        .background(Color(hex: 0x1C1D21), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(0.1), lineWidth: 1))
-        .shadow(color: .black.opacity(0.55), radius: 10, y: 4)
+        .background(NotchPalette.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Paper.ink.opacity(0.1), lineWidth: 1))
+        .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
     }
 }
 
 /// The Music pill's panel (user's choice, 2026-10-23: the notch turns into the music
-/// controls): the cover big, the track and its controls, and the three sources down the right
+/// controls): the cover big, the track and its controls, and the three sources along the bottom
 /// — the one playing marked; clicking another opens it (YouTube: its tab, else the site).
 private struct MusicPanel: View {
     let music: MusicBridge
@@ -864,61 +782,51 @@ private struct MusicPanel: View {
     let onOpen: () -> Void
 
     var body: some View {
-        let accent = NotchPalette.lifted(music.tint, 0.45, fallback: NotchPalette.bubblegum)
-        HStack(spacing: 12) {
-            HStack(spacing: 16) {
-                Artwork(music: music, corner: Look.Corner.tile)
-                    .frame(width: 76, height: 76)
-                    .overlay(RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous).stroke(Color.white.opacity(0.08), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
-                    .modifier(TakeMeThere())
-                    .onTapGesture { onOpen() }
-                    .accessibilityElement()
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel("Open \(music.sourceName ?? "the player")")
-                    .accessibilityAction { onOpen() }
+        VStack(spacing: 14) {
+            HStack(spacing: 22) {
+                CoverButton(music: music, size: 216, wide: true, onOpen: onOpen)
                 VStack(alignment: .leading, spacing: 4) {
-                    MarqueeText(text: music.hasTrack ? music.title : "Nothing playing", font: .system(size: 14, weight: .semibold))
-                    Text(music.hasTrack ? music.artist : "Pick a player on the right")
-                        .font(.system(size: 11)).foregroundStyle(music.hasTrack ? accent : NotchPalette.secondary).lineLimit(1)
-                    if music.hasTrack {
-                        PlayerControls(music: music, accent: accent).padding(.top, 4)
-                    }
+                    MarqueeText(text: music.title, font: .system(size: 25, weight: .bold))
+                    Text(music.artist).font(.system(size: 16)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
+                    Spacer(minLength: 0)
+                    PlayerControls(music: music, accent: Paper.pen, large: true)
                 }
-                Spacer(minLength: 0)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 12)
-            .frame(width: 430)
             .frame(maxHeight: .infinity)
-            .notchCard(wash: music.hasTrack ? accent.opacity(0.22) : nil)
-            VStack(spacing: 4) {
+            HStack(spacing: 10) {
                 source("Apple Music", on: music.player == .music) { music.open(.music) }
                 source("Spotify", on: music.player == .spotify) { music.open(.spotify) }
                 source("YouTube", on: music.youtubeTab != nil && music.player == nil) {
                     if music.youtubeTab != nil { music.openPlayer() } else { MusicBridge.openYouTube() }
                 }
+                if music.otherApp != nil, let name = music.sourceName { source(name, on: true) { music.openPlayer() } }
             }
-            .padding(8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .notchCard()
         }
-        .frame(height: 98)
+        // Which apps the mixer can turn down.
+        .task(id: music.otherApp) {
+            while !Task.isCancelled, music.player == nil {
+                AppVolumeMixer.shared.refresh()
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
     }
 
     private func source(_ name: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Circle().fill(on ? NotchPalette.bubblegum : NotchPalette.tertiary.opacity(0.5)).frame(width: 6, height: 6)
-                Text(name).font(.system(size: 11, weight: .semibold))
+                Circle().fill(on ? Paper.pen : NotchPalette.tertiary.opacity(0.5)).frame(width: 6, height: 6)
+                Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
                 if on, music.isPlaying, music.soundOut {
-                    Visualizer(playing: true, color: NotchPalette.bubblegum).frame(width: 12, height: 9)
+                    Visualizer(playing: true, color: Paper.pen).frame(width: 12, height: 9)
                 }
             }
             .foregroundStyle(on ? NotchPalette.text : NotchPalette.secondary)
             .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(on ? NotchPalette.bubblegum.opacity(0.14) : NotchPalette.ink, in: Capsule())
+            .frame(maxWidth: .infinity).frame(height: 34)
+            .background(Paper.ink.opacity(on ? 0.16 : 0), in: Capsule())
+            .overlay(Capsule().strokeBorder(Paper.ink.opacity(on ? 1 : 0.45), lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -926,195 +834,12 @@ private struct MusicPanel: View {
     }
 }
 
-/// Each card's look: its bean, colour and name.
-enum IslandPills {
-    struct Pill: Identifiable {
-        let name: String
-        let mood: Bean.Mood
-        let eyes: Bean.EyePair
-        /// Chrome and rainbow instead of the mood's colour (Mirror).
-        var holo = false
-        /// A colour of its own instead of the mood's.
-        var tint: Color?
-        /// Dark eyes on a light colour (the yellow); white on the others.
-        var inkEyes: Bool { tint == NotchPalette.windowsYellow }
-        /// The tab it opens (its bean flies to that tab's header).
-        var tab: NotchController.Model.Tab = .home
-        var id: String { name }
-    }
-
-    /// Each square's look, in one place for its header and the edge beside its neighbours.
-    @MainActor static func pill(for tab: NotchController.Model.Tab, music: MusicBridge?) -> Pill? {
-        switch tab {
-        case .ask: Pill(name: "Lookup", mood: .thinking, eyes: .both(.pill()), tint: NotchPalette.windowsRed, tab: .ask)
-        case .shelf: Pill(name: "Inventory", mood: .happy, eyes: .both(.chevron), tint: NotchPalette.windowsGreen, tab: .shelf)
-        case .mirror: Pill(name: "Studio", mood: .idle, eyes: .both(.dot), holo: true, tint: NotchPalette.windowsBlue, tab: .mirror)
-        case .music: Pill(name: music?.sourceName ?? "Playback", mood: .idle, eyes: .both(.pill(tilt: 8)), tint: NotchPalette.windowsYellow, tab: .music)
-        case .tempBox: Pill(name: "TempBox", mood: .idle, eyes: .both(.dot), tint: Color(hex: 0xA66BDB), tab: .tempBox)
-        case .monitor: Pill(name: "Monitor", mood: .idle, eyes: .both(.pill()), tint: Color(hex: 0x2FB5A8), tab: .monitor)
-        case .home, .settings, .gallery, .timer, .volume, .job: nil
-        }
-    }
-
-}
-
-/// A square's bean (solid in its colour, the Mirror's holo), watching the pointer: in its
-/// square at Home, in its tab's header elsewhere.
-struct TabBean: View {
-    let pill: IslandPills.Pill
-    let size: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.notchLive) private var live
-
-    var body: some View {
-        Gazing { look in
-            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !pill.holo || reduceMotion || !live)) { timeline in
-                BeanFace(mood: pill.mood, eyes: pill.eyes, size: size, look: look, badge: false, solid: true, holo: pill.holo,
-                         sheen: reduceMotion ? 0 : timeline.date.timeIntervalSinceReferenceDate,
-                         tint: pill.tint, eyeColor: pill.inkEyes ? NotchPalette.ink : nil)
-            }
-        }
-        .frame(width: size, height: size)
-    }
-}
-
-/// The launch hello's card: sparkles twinkling around the bean (placed by `BeanPlace`).
-private struct GreetingCard: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let sparkles: [(x: Double, y: Double, r: Double, phase: Double)] = {
-        var random = SystemRandomNumberGenerator()
-        return (0..<90).map { _ in
-            (Double.random(in: 0...1, using: &random), Double.random(in: 0...1, using: &random),
-             Double.random(in: 0.4...1.2, using: &random), Double.random(in: 0...(2 * .pi), using: &random))
-        }
-    }()
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
-            let time = timeline.date.timeIntervalSinceReferenceDate
-            Canvas { context, size in
-                for spark in Self.sparkles {
-                    // Thicker away from the middle, where the bean is.
-                    let dx = spark.x - 0.5, dy = spark.y - 0.5
-                    guard dx * dx * 4 + dy * dy > 0.06 else { continue }
-                    let alpha = reduceMotion ? 0.5 : 0.25 + 0.6 * (sin(time * 2.2 + spark.phase) + 1) / 2
-                    let rect = CGRect(x: spark.x * size.width, y: spark.y * size.height, width: spark.r * 2, height: spark.r * 2)
-                    context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(alpha)))
-                }
-            }
-        }
-        .notchCard()
-        .accessibilityHidden(true)
-    }
-}
-
-/// The ask tab: a field for ClickBait's chat, with the bean beside it. Return sends it to the
-/// chat (and the notch folds).
-/// Typing a question: Return sends it to ClickBait's chat (the same one as double-tap ⌥⌘),
-/// says so for a moment (`sentHold`), then folds.
-private struct AskCard: View {
-    let model: NotchController.Model
-    @State private var typing = false
-    @State private var text = ""
-    @State private var voice: FollowUpPanel.Voice = .ready
-    @FocusState private var focused: Bool
-
-    /// The dock card's follow-up pair (user's ask, 2026-10-23): text opens the field, voice
-    /// records until stop and asks what it heard. The notch stays open meanwhile.
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            if typing {
-                HStack(spacing: 8) {
-                    TextField("Type a question, or “find …” to look something up", text: $text)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13))
-                        .focused($focused)
-                        .onSubmit(send)
-                    Button(action: send) {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 18))
-                            .foregroundStyle(text.isEmpty ? NotchPalette.tertiary : CompanionTone.processing.color)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(text.isEmpty)
-                    .accessibilityLabel("Look up")
-                }
-                .padding(.horizontal, 12)
-                .frame(height: 30)
-                .background(NotchPalette.ink, in: Capsule())
-                .overlay(Capsule().stroke(Color.white.opacity(0.06), lineWidth: 1))
-            } else {
-                HStack(spacing: 8) {
-                    Button { typing = true; focused = true } label: { Label("text", systemImage: "character.cursor.ibeam") }
-                        .buttonStyle(AquaButtonStyle(selected: false))
-                        .accessibilityLabel("Ask by typing")
-                    VoiceButton(voice: voice, level: model.micLevel, action: tapVoice)
-                    // The note beside the choices too (user's ask, 2026-11-02).
-                    Text("or type “find …” to look something up")
-                        .font(.system(size: 11)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
-                }
-            }
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .notchCard(wash: CompanionTone.processing.color.opacity(voice == .recording ? 0.4 : 0.22))
-        .animation(.easeOut(duration: 0.2), value: typing)
-        .onChange(of: focused) { _, now in model.editing = now || voice.isBusy }
-        .onChange(of: voice) { _, now in model.editing = focused || now.isBusy }
-        .onChange(of: model.voiceDrops) { _, _ in if voice == .recording { voice = .ready } }
-        .onDisappear {
-            if voice == .recording { model.voiceCancel() }
-            model.editing = false
-        }
-    }
-
-    private var title: String {
-        switch voice {
-        case .recording: "Listening… tap stop when you're done"
-        case .starting: "Starting the microphone…"
-        case .transcribing: "Working out what you said…"
-        case .failed(let reason): reason
-        case .ready: "Lookup"
-        }
-    }
-
-    private func send() {
-        let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty else { return }
-        text = ""
-        model.ask(question)
-    }
-
-    private func tapVoice() {
-        switch voice {
-        case .starting, .transcribing:
-            return
-        case .recording:
-            voice = .transcribing
-            Task { @MainActor in
-                switch await model.voiceFinish() {
-                case .success(let heard) where heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
-                    voice = .failed("Didn't hear anything. Tap voice to try again.")
-                case .success(let heard):
-                    voice = .ready
-                    model.ask(heard)
-                case .failure(let error):
-                    voice = .failed(error.message)
-                }
-            }
-        case .ready, .failed:
-            voice = .starting
-            if let reason = model.voiceStart() { voice = .failed(reason) } else { voice = .recording }
-        }
-    }
-}
-
 /// The artwork, or a dim tile with a note when there's none.
 private struct Artwork: View {
     let music: MusicBridge
     let corner: CGFloat
+    /// How high it's drawn: a picture with too few pixels for that isn't stretched over it.
+    var side: CGFloat = 0
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
@@ -1122,9 +847,18 @@ private struct Artwork: View {
             if let image = music.artwork {
                 // A square crop of any shape (a video's 16:9 thumbnail): the clear square takes
                 // the frame it's given, the picture fills it and is cut to it.
-                Color.clear.overlay { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill) }
+                let small = side > 100 && CGFloat(image.pixelsHigh) < side
+                Color.clear.overlay { Image(nsImage: image).resizable().aspectRatio(contentMode: .fill).blur(radius: small ? 24 : 0, opaque: true) }
+                    .overlay {
+                        if small {
+                            Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                                .frame(width: CGFloat(image.pixelsWide) * 0.85)
+                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .shadow(color: .black.opacity(0.35), radius: 8, y: 3)
+                        }
+                    }
             } else {
-                shape.fill(Color.white.opacity(0.1)).overlay(Image(systemName: "music.note").foregroundStyle(NotchPalette.secondary))
+                shape.fill(Paper.ink.opacity(0.1)).overlay(Image(systemName: "music.note").foregroundStyle(NotchPalette.secondary))
             }
         }
         .clipShape(shape)
@@ -1158,13 +892,13 @@ private struct AirDropPad: View {
         pad(items)
             // The other Macs running ClickBait nearby, by name (user's choice, 2026-11-02):
             // click one to send it the shelf's files, or drop files on it. AirDrop stays the
-            // bean's click, for iPhones and other people's Macs.
-            .overlay(alignment: .bottom) {
+            // mark's click, for iPhones and other people's Macs.
+            .overlay(alignment: .trailing) {
                 if !nearby.peers.isEmpty {
                     VStack(spacing: 4) {
                         ForEach(nearby.peers.prefix(2)) { peer in NearbyPill(peer: peer, shelf: shelf, items: items) }
                     }
-                    .padding(.bottom, 8)
+                    .padding(.trailing, 12)
                 }
             }
     }
@@ -1174,22 +908,23 @@ private struct AirDropPad: View {
         return Button {
             sender.send(items)
         } label: {
-            VStack(spacing: 4) {
-                AirDropBean(look: beanLook(sender.status))
-                // The alien's pad (user's name for it, 2026-11-02); it still sends by AirDrop.
-                Text("airea 51").font(.system(size: 12, weight: .semibold)).foregroundStyle(NotchPalette.text)
-                Text(nearbySubtitle ?? subtitle(sender.status, sending: items.count))
-                    .font(.system(size: 10)).foregroundStyle(NotchPalette.secondary)
-                    .multilineTextAlignment(.center).lineLimit(nearby.peers.isEmpty ? 2 : 1)
-                    .padding(.horizontal, 8)
-                if !nearby.peers.isEmpty { Spacer().frame(height: CGFloat(min(nearby.peers.count, 2)) * 24) }
+            HStack(spacing: 12) {
+                Image(systemName: padSymbol(sender.status))
+                    .font(.system(size: 22, weight: .medium)).foregroundStyle(Paper.pen).frame(width: 32)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("AirDrop").font(.system(size: 13, weight: .semibold)).foregroundStyle(NotchPalette.text)
+                    Text(nearbySubtitle ?? subtitle(sender.status, sending: items.count))
+                        .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary).lineLimit(2)
+                }
+                Spacer(minLength: nearby.peers.isEmpty ? 0 : 130)
             }
-            .frame(width: 120)
-            .frame(maxHeight: .infinity)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())
-        .notchCard(wash: targeted ? NotchPalette.highlight.opacity(0.45) : nil)
+        .shelfBox(lines: 12, lit: targeted)
         .overlay {
             RoundedRectangle(cornerRadius: Look.Corner.card, style: .continuous)
                 .strokeBorder(NotchPalette.highlight, lineWidth: 1.5)
@@ -1199,16 +934,17 @@ private struct AirDropPad: View {
         .animation(.spring(response: 0.25, dampingFraction: 0.8), value: targeted)
         // Cumulative (user's ask, 2026-11-01): a drop joins the selection, and AirDrop offers
         // everything selected, the number the pad shows.
-        .dropDestination(for: URL.self) { urls, _ in
-            let files = AirDropSender.sendable(NotchPanel.airDropItems(dropped: urls, shelf: [], selected: []))
-            guard !files.isEmpty else { return false }
-            shelf.select(files)
-            sender.send(NotchPanel.airDropItems(shelf: shelf.files, selected: shelf.selectedFiles))
-            return true
-        } isTargeted: { targeted = $0 }
+        .catchesDrops { targeted = $0 } drop: { board in
+            ShelfDrop.drop(board, into: shelf) { added in
+                let files = AirDropSender.sendable(NotchPanel.airDropItems(dropped: added, shelf: [], selected: []))
+                guard !files.isEmpty else { return }
+                shelf.select(files)
+                sender.send(NotchPanel.airDropItems(shelf: shelf.files, selected: shelf.selectedFiles))
+            }
+        }
         .background(ViewAnchor { sender.padView = $0 })
         .help("Drop files to AirDrop them, or click to AirDrop the shelf's files")
-        .accessibilityLabel("airea 51, AirDrop")
+        .accessibilityLabel("AirDrop")
         .accessibilityValue(subtitle(sender.status, sending: items.count))
         .accessibilityHint("Opens the AirDrop window to choose a person or device nearby")
     }
@@ -1228,9 +964,9 @@ private struct AirDropPad: View {
         if case .choosing = status { true } else { false }
     }
 
-    private func beanLook(_ status: AirDropSender.Status) -> AirDropBean.Look {
-        if case .failed = status { return .problem }
-        return targeted || isChoosing(status) ? .eager : .ready
+    private func padSymbol(_ status: AirDropSender.Status) -> String {
+        if case .failed = status { return "exclamationmark.triangle" }
+        return targeted || isChoosing(status) ? "square.and.arrow.down.fill" : "square.and.arrow.up"
     }
 
     /// `sending`: how many files a click hands over (`AirDropSender.sendable`), the one count shown.
@@ -1249,6 +985,15 @@ private struct AirDropPad: View {
 
 /// Cards: the files dropped here (drag out to use, click to select, right-click to
 /// show in Finder), the AirDrop pad and the quick note.
+private extension View {
+    /// Inventory's boxes: the cream page from behind Toolbox's notes (user's ask, 2026-12-25), tinted while something's over it.
+    func shelfBox(lines: CGFloat?, lit: Bool = false) -> some View {
+        background { LinedPage(top: lines).overlay(NotchPalette.highlight.opacity(lit ? 0.12 : 0)) }
+            .clipShape(RoundedRectangle(cornerRadius: Look.Corner.card, style: .continuous))
+            .shadow(color: .black.opacity(0.22), radius: 5, y: 3)
+    }
+}
+
 private struct ShelfView: View {
     let shelf: ShelfStore
     @Bindable var note: NotchController.Note
@@ -1269,11 +1014,14 @@ private struct ShelfView: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            files
-            AirDropPad(shelf: shelf)
+            // Both wide, one above the other (user's ask, 2026-12-25).
+            VStack(spacing: 12) {
+                files
+                AirDropPad(shelf: shelf).frame(height: 68)
+            }
+            .frame(width: 370)
             noteCard
         }
-        .frame(height: 124)
     }
 
     /// Files: a count, select all and drag-the-selection, and the drop area.
@@ -1287,19 +1035,18 @@ private struct ShelfView: View {
             filesArea
         }
         .padding(12)
-        .frame(width: 250)
-        .notchCard(wash: targeted ? NotchPalette.highlight.opacity(0.35) : nil)
+        .shelfBox(lines: 32, lit: targeted)
         .onHover { inside in if !inside { hoveredFile = nil } }
     }
 
     private var filesHeader: some View {
         HStack(spacing: 8) {
-            Text("Files").font(.system(size: 12, weight: .semibold))
-            Text("\(shelf.files.count)/12").font(.system(size: 10).monospacedDigit()).foregroundStyle(NotchPalette.tertiary)
+            LinedPage.heading("Shelf")
+            Text("\(shelf.files.count)/\(ShelfStore.most)").font(.system(size: 12).monospacedDigit()).foregroundStyle(NotchPalette.tertiary)
             Spacer(minLength: 4)
             Button("Paste") { ShelfDrop.paste(into: shelf) }
                 .buttonStyle(.plain)
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(NotchPalette.highlight)
                 .help("Paste what you copied onto the shelf (⌘V)")
             if shelf.files.count > 1 {
@@ -1307,7 +1054,7 @@ private struct ShelfView: View {
                     if shelf.selectedFiles.count == shelf.files.count { shelf.clearSelection() } else { shelf.selectAll() }
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(NotchPalette.highlight)
             }
             if !shelf.selectedFiles.isEmpty {
@@ -1315,7 +1062,7 @@ private struct ShelfView: View {
                     Capsule().fill(NotchPalette.highlight.opacity(0.16))
                     MultiFileDragHandle(urls: shelf.files.filter { shelf.selectedFiles.contains($0) })
                     Label("Drag \(shelf.selectedFiles.count)", systemImage: "hand.draw")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(NotchPalette.highlight)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .allowsHitTesting(false)
@@ -1331,23 +1078,22 @@ private struct ShelfView: View {
     private var filesArea: some View {
         ZStack {
             RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous)
-                .strokeBorder(targeted ? NotchPalette.highlight : Color.white.opacity(0.12),
+                .strokeBorder(targeted ? NotchPalette.highlight : Paper.ink.opacity(0.12),
                               style: StrokeStyle(lineWidth: targeted ? 1.5 : 1, dash: shelf.files.isEmpty ? [4, 4] : []))
             if shelf.files.isEmpty {
                 VStack(spacing: 4) {
-                    Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 15)).foregroundStyle(NotchPalette.highlight)
-                    Text(targeted ? "Release to add" : "Drop or paste files here")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(NotchPalette.secondary)
+                    Text(targeted ? "Release to add" : "Drop or paste anything here")
+                        .font(.system(size: 13, weight: .medium)).foregroundStyle(NotchPalette.secondary)
                 }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) { ForEach(shelf.files, id: \.self) { file($0) } }
-                        .padding(.horizontal, 4)
+                    LazyHGrid(rows: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) { ForEach(shelf.files, id: \.self) { file($0) } }
+                        .padding(6)
                 }
             }
         }
         .frame(maxHeight: .infinity)
-        .onDrop(of: ShelfDrop.types, isTargeted: $targeted) { ShelfDrop.take($0, into: shelf) }
+        .catchesDrops { targeted = $0 } drop: { ShelfDrop.drop($0, into: shelf) }
         // A click here makes the notch key, so ⌘V pastes onto the shelf; right-click ▸ Paste too.
         .simultaneousGesture(TapGesture().onEnded { ShelfDrop.focusNotch() })
         .contextMenu {
@@ -1355,10 +1101,11 @@ private struct ShelfView: View {
         }
         .onAppear {
             ShelfDrop.shelfShown = true
+            ShelfDrop.shelf = shelf
             ShelfDrop.listenForPaste(shelf: shelf)
         }
         .onDisappear { ShelfDrop.shelfShown = false }
-        .accessibilityLabel(shelf.files.isEmpty ? "Inventory, empty. Drop files here." : "Inventory, \(shelf.files.count) files")
+        .accessibilityLabel(shelf.files.isEmpty ? "Inventory, empty. Drop files, pictures, text or links here." : "Inventory, \(shelf.files.count) files")
     }
 
     private var noteCard: some View {
@@ -1367,11 +1114,10 @@ private struct ShelfView: View {
                 if let cleared {
                     Button("cleared · undo") { note.textView?.replaceAll(with: cleared); self.cleared = nil }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(NotchPalette.highlight)
                 } else {
-                    Text(noteStatus ?? "Note").font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(noteStatus == nil ? NotchPalette.text : NotchPalette.highlight)
+                    LinedPage.heading(noteStatus ?? "Note")
                 }
                 Spacer(minLength: 2)
                 NotchHeaderIcon(symbol: "list.bullet", label: "Bullet this line") { onCaret(NoteEditing.toggleBullet) }
@@ -1389,14 +1135,15 @@ private struct ShelfView: View {
                     Text("Write a note…")
                         .font(.system(size: 13))
                         .foregroundStyle(NotchPalette.tertiary)
-                        .padding(.leading, 4).padding(.top, 4)
+                        .padding(.leading, NoteTextBox.left).padding(.top, 5)
                         .allowsHitTesting(false)
                 }
             }
+            .padding([.horizontal, .bottom], -12)  // lines from edge to edge
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .notchCard()
+        .shelfBox(lines: nil)
         .overlay(RoundedRectangle(cornerRadius: Look.Corner.card, style: .continuous)
             .strokeBorder(NotchPalette.highlight.opacity(noteFocused ? 0.5 : 0), lineWidth: 1))
         .animation(.easeOut(duration: 0.14), value: noteFocused)
@@ -1478,34 +1225,34 @@ private struct ShelfView: View {
             FileThumbnail(url: url).frame(width: 32, height: 32)
             if renaming == url {
                 TextField("Name", text: $newName)
-                    .textFieldStyle(.plain).font(.system(size: 9, weight: .medium)).foregroundStyle(NotchPalette.text)
+                    .textFieldStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(NotchPalette.text)
                     .multilineTextAlignment(.center).frame(width: 54)
-                    .padding(.vertical, 0).background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
+                    .padding(.vertical, 0).background(Paper.ink.opacity(0.12), in: RoundedRectangle(cornerRadius: 3))
                     .focused($renameFocused)
                     .onSubmit { finishRename(url) }
                     .onExitCommand { renaming = nil }
                     .accessibilityLabel("New name for \(url.lastPathComponent)")
             } else {
-                Text(url.lastPathComponent).font(.system(size: 9, weight: .medium))
+                Text(url.lastPathComponent).font(.system(size: 12, weight: .medium))
                     .foregroundStyle(NotchPalette.secondary).lineLimit(1).frame(width: 54)
                     .onTapGesture(count: 2) { startRename(url) }
             }
         }
         .frame(width: 58, height: 62)
         .onHover { if $0 { hoveredFile = url } }
-        .background(selected ? NotchPalette.highlight.opacity(0.16) : Color.white.opacity(0.045),
+        .background(selected ? NotchPalette.highlight.opacity(0.16) : Paper.ink.opacity(0.045),
                     in: RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous)
-            .strokeBorder(selected ? NotchPalette.highlight.opacity(0.75) : Color.white.opacity(0.07), lineWidth: 1))
+            .strokeBorder(selected ? NotchPalette.highlight.opacity(0.75) : Paper.ink.opacity(0.07), lineWidth: 1))
         .overlay(alignment: .topLeading) {
             if selected {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 13)).foregroundStyle(NotchPalette.highlight)
-                    .background(Color.black, in: Circle()).offset(x: -2, y: -2)
+                    .background(NotchPalette.well, in: Circle()).offset(x: -2, y: -2)
             }
         }
         .overlay(alignment: .topTrailing) {
             Button { shelf.remove(url) } label: {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(NotchPalette.secondary)
+                Image(systemName: "xmark.circle.fill").font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(url.lastPathComponent) from the shelf")
@@ -1530,37 +1277,22 @@ private struct ShelfView: View {
 struct InternetSwitch: View {
     let internet: InternetMode
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    static let width: CGFloat = 76
-    static let height: CGFloat = 22
-    private static let onTop = Color(red: 0.82, green: 0.92, blue: 0.99)
-    private static let onBottom = Color(red: 0.61, green: 0.79, blue: 0.92)
-    private static let rim = Color(red: 0.36, green: 0.57, blue: 0.73)
+    @Environment(\.stripInk) private var stripInk
 
     var body: some View {
-        let on = internet.isOn
+        let on = internet.isOn, ink = stripInk ?? Paper.ink
         Button { internet.toggle() } label: {
-            ZStack(alignment: on ? .trailing : .leading) {
-                Capsule()
-                    .fill(LinearGradient(colors: [Self.onTop, Self.onBottom], startPoint: .top, endPoint: .bottom))
-                    .overlay(Capsule().fill(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.04)],
-                                                           startPoint: .top, endPoint: .center)).padding(0))
-                    .overlay(Capsule().strokeBorder(Self.rim.opacity(0.6), lineWidth: 0.7))
-                Text(on ? "online" : "local")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.black.opacity(0.85))
-                    .frame(maxWidth: .infinity)
-                    .padding(on ? .trailing : .leading, Self.height - 2)
-                Circle()
-                    .fill(LinearGradient(colors: [.white, Color(white: 0.88)], startPoint: .top, endPoint: .bottom))
-                    .overlay(Circle().strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.25), radius: 1, y: 0.5)
-                    .overlay(Image(systemName: on ? "globe" : "lock.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.black))
-                    .frame(width: Self.height - 4, height: Self.height - 4)
-                    .padding(4)
+            HStack(spacing: 4) {
+                Image(systemName: on ? "globe" : "lock.fill").font(.system(size: 12, weight: .bold))
+                Text(on ? "Online" : "On this Mac").font(.system(size: 12, weight: .semibold))
             }
-            .frame(width: Self.width, height: Self.height)
-            .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.75), value: on)
+            .foregroundStyle(on ? NotchPalette.well : ink)
+            .padding(.horizontal, 9)
+            .frame(height: 20)
+            .background(on ? ink : .clear, in: Capsule())
+            .overlay(Capsule().strokeBorder(on ? .clear : ink.opacity(stripInk == nil ? 0.35 : 0.6), lineWidth: 1))
+            .contentShape(Capsule())
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: on)
         }
         .buttonStyle(.plain)
         .help(on ? "Online: lookups and thumbnails can go online. Click for local only." : "Local: nothing leaves this Mac. Click to go online.")
@@ -1570,7 +1302,7 @@ struct InternetSwitch: View {
     }
 }
 
-/// The cover (or the bean standing in for it) under the pointer: it lifts a little, the
+/// The cover (or the mark standing in for it) under the pointer: it lifts a little, the
 /// pointer becomes a hand, and the companion's pill says "take me there!" (user's ask,
 /// 2026-11-01: nothing showed the cover could be clicked).
 struct TakeMeThere: ViewModifier {
@@ -1594,7 +1326,7 @@ struct TakeMeThere: ViewModifier {
     }
 }
 
-/// A tap that does `action`, only while `on` (the bean standing in for a cover).
+/// A tap that does `action`, only while `on` (the mark standing in for a cover).
 private struct OpenOnTap: ViewModifier {
     let on: Bool
     let label: String
@@ -1619,19 +1351,21 @@ private struct OpenOnTap: ViewModifier {
 /// Quick Look has none. Made once per file and kept (`cache`).
 struct FileThumbnail: View {
     let url: URL
+    var side: CGFloat = 64
     @State private var image: NSImage?
-    @MainActor private static let cache = NSCache<NSURL, NSImage>()
+    @MainActor private static let cache = NSCache<NSString, NSImage>()
+    private var key: NSString { "\(Int(side)) \(url.path)" as NSString }
 
     var body: some View {
-        Image(nsImage: image ?? Self.cache.object(forKey: url as NSURL) ?? NSWorkspace.shared.icon(forFile: url.path))
+        Image(nsImage: image ?? Self.cache.object(forKey: key) ?? NSWorkspace.shared.icon(forFile: url.path))
             .resizable().aspectRatio(contentMode: .fit)
             .task(id: url) {
-                if let cached = Self.cache.object(forKey: url as NSURL) { image = cached; return }
-                let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 64, height: 64),
+                if let cached = Self.cache.object(forKey: key) { image = cached; return }
+                let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: side, height: side),
                                                            scale: NSScreen.main?.backingScaleFactor ?? 2,
                                                            representationTypes: [.icon, .thumbnail])
                 guard let made = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return }
-                Self.cache.setObject(made.nsImage, forKey: url as NSURL)
+                Self.cache.setObject(made.nsImage, forKey: key)
                 image = made.nsImage
             }
     }
@@ -1664,15 +1398,15 @@ struct ShelfActionPills: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(file.deletingPathExtension().lastPathComponent)
-                .font(.system(size: 10, weight: .medium)).foregroundStyle(NotchPalette.tertiary)
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(NotchPalette.tertiary)
                 .lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 4)
             ForEach(actions, id: \.label) { action in
                 Button {
-                    if let request = action.request { ShelfDrop.runAction?(request, file) } else { copy() }
+                    if let request = action.request { ShelfDrop.runAction?(request, [file]) } else { ShelfDrop.copy([file]) }
                 } label: {
                     Text(PillCase.lowered(action.label))
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(CompanionTone.action.color)
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(CompanionTone.action.color.opacity(0.18), in: Capsule())
@@ -1682,18 +1416,7 @@ struct ShelfActionPills: View {
             }
         }
     }
-
-    /// A picture onto the clipboard (as the picture and as the file), with a word by the companion.
-    private func copy() {
-        let board = NSPasteboard.general
-        board.clearContents()
-        var objects: [NSPasteboardWriting] = [file as NSURL]
-        if let image = NSImage(contentsOf: file) { objects.insert(image, at: 0) }
-        board.writeObjects(objects)
-        ShelfDrop.say?("copied \(file.lastPathComponent) ✓", .action)
-    }
 }
-
 
 /// One nearby Mac in the pad: click to send the shelf's selection (all of it when nothing is
 /// selected), or drop files on it.
@@ -1706,7 +1429,7 @@ private struct NearbyPill: View {
     var body: some View {
         Button { NearbyMacs.shared.send(items, to: peer) } label: {
             Label(peer.name, systemImage: "laptopcomputer")
-                .font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                .font(.system(size: 12, weight: .semibold)).lineLimit(1)
                 .padding(.horizontal, 8).frame(height: 20)
                 .frame(maxWidth: 104)
                 .background(NotchPalette.highlight.opacity(targeted ? 0.6 : 0.22), in: Capsule())
@@ -1722,6 +1445,11 @@ private struct NearbyPill: View {
         .help("Send to \(peer.name), Mac to Mac")
         .accessibilityLabel("Send to \(peer.name)")
     }
+}
+
+extension View {
+    /// A tool in an open card, under its header.
+    func cardTool() -> some View { padding(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) }
 }
 
 /// A bubble page's content height, as it would be with no room limit, told to the notch so it

@@ -36,7 +36,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(selectedPage.title).font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                        Text(selectedPage.title).font(.system(size: 22, weight: .semibold)).foregroundStyle(Paper.ink)
                         Text(selectedPage.subtitle).font(.system(size: 13)).foregroundStyle(SettingsLook.secondary)
                     }
                     Spacer()
@@ -63,9 +63,9 @@ struct SettingsView: View {
         .background(SettingsLook.page)
         .clipShape(RoundedRectangle(cornerRadius: Look.Corner.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Look.Corner.card, style: .continuous).stroke(SettingsLook.hairline, lineWidth: 1))
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
         .tint(SettingsLook.accent)
-        .toggleStyle(AquaToggleStyle())
+        .toggleStyle(PaperToggleStyle())
         .onAppear { selectedPage = startPage }
         .onChange(of: selectedPage) { _, page in
             if page != .microphone { micTest.stop() }
@@ -77,8 +77,6 @@ struct SettingsView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 12) {
-                // Where the notch's pearl bean lands, flown up from Home (`BeanPlace`).
-                Color.clear.frame(width: 18, height: 18)
                 Button(action: onBack) {
                     HStack(spacing: 4) {
                         Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
@@ -90,7 +88,7 @@ struct SettingsView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(returnLabel)
-                Text("Settings").font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                Text("Settings").font(.system(size: 17, weight: .semibold)).foregroundStyle(Paper.ink)
             }
             .padding(.bottom, 18)
             ScrollView {
@@ -108,7 +106,7 @@ struct SettingsView: View {
                                 Text(page.title).font(.system(size: 13, weight: .medium))
                                 Spacer(minLength: 0)
                             }
-                            .foregroundStyle(selectedPage == page ? .white : SettingsLook.secondary)
+                            .foregroundStyle(selectedPage == page ? NotchPalette.well : SettingsLook.secondary)
                             .padding(.horizontal, 12).frame(height: 34)
                             .background(selectedPage == page ? SettingsLook.selected : .clear,
                                         in: RoundedRectangle(cornerRadius: 9, style: .continuous))
@@ -140,6 +138,15 @@ struct SettingsView: View {
                     }
                 }
             }
+            SettingsGroup("You") {
+                HStack(spacing: 16) {
+                    RowLabel("Your name", "What Deckhand calls you in its greetings. Empty: the name on this Mac. It stays on this Mac.")
+                    Spacer(minLength: 12)
+                    TextField("Your name", text: $settings.userName, prompt: Text(AppSettings.macName ?? "Name"))
+                        .labelsHidden().textFieldStyle(.roundedBorder).frame(width: 180)
+                }
+                .settingsRow()
+            }
             SettingsGroup("Behavior") {
                 ToggleRow("Carry out spoken commands", "Say “open Safari”, “volume 30” or “dark mode” while holding ⌃⌥.", isOn: $settings.commandsEnabled)
                 Divider().overlay(SettingsLook.hairline)
@@ -151,13 +158,13 @@ struct SettingsView: View {
                 Divider().overlay(SettingsLook.hairline)
                 ToggleRow("Sounds", "A soft sound when a background job is done or needs your yes.", isOn: $settings.soundCues)
                 Divider().overlay(SettingsLook.hairline)
-                ToggleRow("Claude Code and Codex notices", "A pill by the cursor when Claude Code needs you or finishes, and when Codex finishes, unless you're already looking at it. Adds two small hooks to Claude Code's settings while on; nothing is sent anywhere.",
+                ToggleRow("Claude Code and Codex notices", "A pill by the cursor when Claude Code needs you or finishes, and when Codex finishes. Adds two small hooks to Claude Code's settings while on; nothing is sent anywhere.",
                           isOn: $settings.agentNotices)
                 Divider().overlay(SettingsLook.hairline)
                 ToggleRow("Mac health alerts", "A pill by the cursor when your Mac works hard for two minutes, runs hot, or is low on disk space or battery. Once each, then quiet for an hour.",
                           isOn: $settings.healthAlerts)
                 Divider().overlay(SettingsLook.hairline)
-                ToggleRow("Switch windows with ⌥⇥", "Hold ⌥ and press ⇥ to see this Space's windows; keep pressing to move, let go to switch. ⇧⇥ goes back, Esc cancels.",
+                ToggleRow("Switch windows with ⌘⇥", "Hold ⌘ and press ⇥ to see every window, instead of the Mac's app switcher; keep pressing to move, let go to switch. ⇧⇥ goes back, Esc cancels. Needs Accessibility and Screen Recording; the Mac's own comes back when Deckhand quits.",
                           isOn: $settings.windowSwitcher)
             }
             SettingsGroup("Vision Memory") {
@@ -260,12 +267,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 10) { InternetSettingsSection(searxng: searxng) }.settingsRow()
             }
         case .permissions:
-            SettingsGroup("macOS") {
-                ForEach(Array(PermissionKind.allCases.enumerated()), id: \.offset) { index, kind in
-                    if index > 0 { Divider().overlay(SettingsLook.hairline) }
-                    permissionRow(kind)
-                }
-            }
+            permissionGroup("Needed to ask and point", PermissionKind.essential)
             .task {
                 // Follows a switch flipped in System Settings or Chrome while this page is open.
                 while !Task.isCancelled {
@@ -274,6 +276,8 @@ struct SettingsView: View {
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
+            permissionGroup("For single features", PermissionKind.features)
+            permissionGroup("Only macOS knows if these are on", PermissionKind.untold)
             SettingsGroup("Browser") {
                 ToggleRow("YouTube controls in Chrome",
                           chromeScripting == nil ? "Open Chrome, then switch this on: Deckhand ticks Chrome's own setting."
@@ -281,7 +285,7 @@ struct SettingsView: View {
                           isOn: Binding(get: { chromeScripting == true }, set: { _ in toggleChrome() }))
                     .disabled(chromeScripting == nil)
             }
-            Text("macOS only lets you change a permission in System Settings: switching one opens the right place.")
+            Text("macOS asks the first time each is needed. After that, only System Settings can change it: these open the right place.")
                 .font(.system(size: 12)).foregroundStyle(SettingsLook.tertiary).padding(.leading, 4).padding(.top, -12)
         case .privacy:
             SettingsGroup("Never look at these apps") {
@@ -320,6 +324,19 @@ struct SettingsView: View {
         }
     }
 
+    private func permissionGroup(_ title: String, _ kinds: [PermissionKind]) -> some View {
+        SettingsGroup(title) {
+            ForEach(Array(kinds.enumerated()), id: \.offset) { index, kind in
+                if index > 0 { Divider().overlay(SettingsLook.hairline) }
+                if PermissionKind.untold.contains(kind) {
+                    ButtonRow(kind.title, kind.reason, symbol: kind.symbolName, button: "Open…") { permissions?.openSettings(for: kind) }
+                } else {
+                    permissionRow(kind)
+                }
+            }
+        }
+    }
+
     /// A permission as a switch showing what macOS has granted. On asks macOS (or opens the
     /// pane with the guide card); off opens the pane, where only the user can turn it off.
     private func permissionRow(_ kind: PermissionKind) -> some View {
@@ -351,15 +368,14 @@ extension SettingsView {
 
 /// HeyClicky's settings colours, as dark greys (ClickBait's accents stay its own).
 enum SettingsLook {
-    static let page = Color(hex: 0x19191B)
-    static let sidebar = Color(hex: 0x1E1E21)
-    static let card = Color.white.opacity(0.055)
-    static let selected = Color.white.opacity(0.1)
-    static let hairline = Color.white.opacity(0.08)
-    static let secondary = Color.white.opacity(0.62)
-    /// Descriptions and group names: 0.5 white reads at about 4.6:1 on the page (0.35 didn't).
-    static let tertiary = Color.white.opacity(0.5)
-    static let accent = AquaDark.link
+    static let page = Paper.sheet
+    static let sidebar = Paper.stripColor
+    static let card = NotchPalette.well
+    static let selected = Paper.pen
+    static let hairline = Paper.ink.opacity(0.12)
+    static let secondary = Paper.soft
+    static let tertiary = NotchPalette.tertiary
+    static let accent = Paper.pen
 }
 
 /// A group: its name small, uppercase and grey, above a rounded card of rows.
@@ -405,7 +421,7 @@ struct RowLabel: View {
                 Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(SettingsLook.secondary).frame(width: 18).padding(.top, 1)
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(Paper.ink)
                 Text(detail).font(.system(size: 12)).foregroundStyle(SettingsLook.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -437,17 +453,19 @@ private struct ToggleRow: View {
 private struct ButtonRow: View {
     let title: String
     let detail: String
+    var symbol: String?
     let button: String
     var enabled = true
     var destructive = false
     let action: () -> Void
-    init(_ title: String, _ detail: String, button: String, enabled: Bool = true, destructive: Bool = false, action: @escaping () -> Void) {
-        (self.title, self.detail, self.button, self.enabled, self.destructive, self.action) = (title, detail, button, enabled, destructive, action)
+    init(_ title: String, _ detail: String, symbol: String? = nil, button: String, enabled: Bool = true, destructive: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.detail, self.symbol, self.button) = (title, detail, symbol, button)
+        (self.enabled, self.destructive, self.action) = (enabled, destructive, action)
     }
 
     var body: some View {
         HStack(spacing: 16) {
-            RowLabel(title, detail)
+            RowLabel(title, detail, symbol: symbol)
             Spacer(minLength: 12)
             Button(button, action: action).buttonStyle(PillButtonStyle(destructive: destructive)).disabled(!enabled)
         }
@@ -494,11 +512,11 @@ private struct RadioRow: View {
                     Circle().stroke(SettingsLook.tertiary, lineWidth: 1.2).opacity(selected ? 0 : 1)
                     if selected {
                         Circle().fill(SettingsLook.accent)
-                        Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(.white)
+                        Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(NotchPalette.well)
                     }
                 }
                 .frame(width: 18, height: 18)
-                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(Paper.ink)
                 Spacer()
             }
             .settingsRow()
@@ -517,14 +535,14 @@ struct PillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(destructive ? CompanionTone.problem : Color.black)
+            .foregroundStyle(destructive ? .white : NotchPalette.well)
             .padding(.horizontal, 16).frame(height: 30)
-            .background(Color.white.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
+            .background((destructive ? CompanionTone.problem : Paper.pen).opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
             .opacity(isEnabled ? 1 : 0.4)
     }
 }
 
-private struct AquaToggleStyle: ToggleStyle {
+private struct PaperToggleStyle: ToggleStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -537,32 +555,8 @@ private struct AquaToggleStyle: ToggleStyle {
                 configuration.label
                 Spacer(minLength: 12)
                 ZStack(alignment: configuration.isOn ? .trailing : .leading) {
-                    Capsule()
-                        .fill(configuration.isOn
-                              ? LinearGradient(colors: [Color(red: 0.82, green: 0.94, blue: 1),
-                                                        Color(red: 0.36, green: 0.68, blue: 0.96)],
-                                               startPoint: .top, endPoint: .bottom)
-                              : LinearGradient(colors: [Color(white: 0.32), Color(white: 0.20)],
-                                               startPoint: .top, endPoint: .bottom))
-                        .overlay(alignment: .top) {
-                            Capsule()
-                                .fill(LinearGradient(colors: [.white.opacity(configuration.isOn ? 0.8 : 0.18), .clear],
-                                                     startPoint: .top, endPoint: .bottom))
-                                .frame(height: 12)
-                                .padding(.horizontal, 2)
-                                .padding(.top, 2)
-                        }
-                        .overlay {
-                            Capsule().strokeBorder(configuration.isOn ? Color(red: 0.48, green: 0.69, blue: 1)
-                                : Color.white.opacity(0.13), lineWidth: 1)
-                        }
-                        .frame(width: 46, height: 26)
-                    Circle()
-                        .fill(Color.black)
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.72), lineWidth: 0.8))
-                        .shadow(color: .black.opacity(0.35), radius: 2, x: 0, y: 1)
-                        .frame(width: 20, height: 20)
-                        .padding(3)
+                    Capsule().fill(configuration.isOn ? Paper.pen : Paper.ink.opacity(0.25)).frame(width: 40, height: 24)
+                    Circle().fill(configuration.isOn ? NotchPalette.well : .white).frame(width: 18, height: 18).padding(3)
                 }
                 .accessibilityHidden(true)
             }
@@ -590,7 +584,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     /// The sidebar's group label shown above this page, if it starts one.
     var groupStart: String? {
         switch self {
-        case .general: "CLICKBAIT"
+        case .general: "DECKHAND"
         case .voice: "LISTENING AND SPEAKING"
         case .aiModel: "SETUP"
         default: nil
@@ -885,18 +879,18 @@ private struct FolderList: View {
                     HStack(spacing: 8) {
                         Image(systemName: "folder.fill").font(.system(size: 12)).foregroundStyle(SettingsLook.accent)
                         Text((folder as NSString).abbreviatingWithTildeInPath)
-                            .font(.system(size: 12.5)).foregroundStyle(.white).lineLimit(1).truncationMode(.middle)
+                            .font(.system(size: 12.5)).foregroundStyle(Paper.ink).lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button { folders.removeAll { $0 == folder } } label: {
                             Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(SettingsLook.secondary)
-                                .frame(width: 18, height: 18).background(Circle().fill(Color.white.opacity(0.08)))
+                                .frame(width: 18, height: 18).background(Circle().fill(Paper.ink.opacity(0.08)))
                         }
                         .buttonStyle(.plain).help("Remove \((folder as NSString).lastPathComponent)")
                     }
                     .padding(.horizontal, 12).padding(.vertical, 7)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black.opacity(0.18)))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Paper.ink.opacity(0.05)))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(SettingsLook.hairline, lineWidth: 1))
         }
         .settingsRow()
@@ -990,7 +984,7 @@ private struct CommandsSettingsSection: View {
 
     var body: some View {
         Toggle("Carry out spoken commands", isOn: $settings.commandsEnabled)
-            .toggleStyle(AquaToggleStyle())
+            .toggleStyle(PaperToggleStyle())
 
         HStack {
             Text("Shortcuts Deckhand may run").font(.headline)
@@ -1006,13 +1000,13 @@ private struct CommandsSettingsSection: View {
         }
         ForEach(shortcuts, id: \.self) { name in
             Toggle(name, isOn: allowed(name))
-                .toggleStyle(AquaToggleStyle())
+                .toggleStyle(PaperToggleStyle())
                 .disabled(!settings.commandsEnabled)
         }
         // Shortcuts that were allowed but no longer exist stay visible so they can be removed.
         ForEach(settings.allowedShortcuts.filter { !shortcuts.contains($0) && !isLoading }, id: \.self) { name in
             Toggle("\(name) (not found)", isOn: allowed(name))
-                .toggleStyle(AquaToggleStyle())
+                .toggleStyle(PaperToggleStyle())
         }
         .onAppear { if shortcuts.isEmpty { load() } }
     }
@@ -1068,17 +1062,17 @@ struct ShortcutKeys: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            Text(item.how).font(.system(size: compact ? 9.5 : 12)).foregroundStyle(.white.opacity(0.5))
+            Text(item.how).font(.system(size: compact ? 9.5 : 12)).foregroundStyle(Paper.soft)
             ForEach(Array(item.keys.enumerated()), id: \.offset) { _, key in
                 HStack(spacing: 3) {
                     Text(key.symbol).font(.system(size: compact ? 9 : 11, weight: .semibold))
                     if !key.name.isEmpty { Text(key.name).font(.system(size: compact ? 9 : 11, weight: .medium)) }
                 }
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(Paper.ink)
                 .padding(.horizontal, compact ? 4 : 6)
                 .frame(height: compact ? 15 : 20)
-                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(Color.white.opacity(0.12), lineWidth: 0.5))
+                .background(Paper.ink.opacity(0.1), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(Paper.ink.opacity(0.12), lineWidth: 0.5))
             }
         }
         .accessibilityElement(children: .ignore)
@@ -1094,7 +1088,7 @@ private struct LevelBars: View {
         HStack(spacing: 3) {
             ForEach(0..<16, id: \.self) { index in
                 Capsule()
-                    .fill(Float(index) / 16 < level ? AquaDark.link : Color.white.opacity(0.14))
+                    .fill(Float(index) / 16 < level ? Paper.pen : Paper.ink.opacity(0.14))
                     .frame(width: 4, height: 14)
             }
         }

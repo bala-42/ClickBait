@@ -65,6 +65,17 @@ struct AgentDockTests {
         #expect(start.angle == AgentDock.restingAngle)
     }
 
+    @Test func aJobLaunchesStraightUpPastTheHandle() {
+        let cursor = Point(x: 200, y: 300), exit = Point(x: 800, y: 1040)
+        #expect(AgentDock.launch(at: 0, from: cursor, to: exit).center == cursor)
+        let end = AgentDock.launch(at: AgentDock.growTime + AgentDock.launchTime, from: cursor, to: exit)
+        #expect(abs(end.center.x - 800) < 1e-9 && abs(end.center.y - 1040) < 1e-9 && abs(end.angle) < 1e-9)
+        // Under the handle well before the top, and always climbing.
+        let path = (0...40).map { AgentDock.launch(at: AgentDock.growTime + AgentDock.launchTime * Double($0) / 40, from: cursor, to: exit).center }
+        #expect(path.filter { $0.y > 1000 }.allSatisfy { abs($0.x - 800) < 8 })
+        #expect(zip(path, path.dropFirst()).allSatisfy { $0.y < $1.y })
+    }
+
     @Test func spawnTakesAboutTwoThirdsOfASecond() {
         // Measured in the video: grow 102.50–102.60 s, fly to 103.17–103.20 s.
         let total = AgentDock.growTime + AgentDock.flightTime

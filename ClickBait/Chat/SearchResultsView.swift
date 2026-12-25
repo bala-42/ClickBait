@@ -22,7 +22,7 @@ struct SearchResultsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let reason = items.first?.reason {
-                Text(reason).font(.system(size: 11, weight: .medium)).foregroundStyle(AquaDark.textSecondary)
+                Text(reason).font(.system(size: 11, weight: .medium)).foregroundStyle(Paper.soft)
             }
             if !pictures.isEmpty {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 132, maximum: 180), spacing: 10)], alignment: .leading, spacing: 12) {
@@ -43,7 +43,7 @@ struct SearchResultsView: View {
                 NotificationCenter.default.post(name: .clickBaitListenAgain, object: answer)
             } label: {
                 Label("Listen again", systemImage: "speaker.wave.2")
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(AquaDark.textSecondary)
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(Paper.soft)
             }
             .buttonStyle(.plain)
         }
@@ -107,26 +107,22 @@ struct DescriptionEditor: View {
                     .frame(width: 56, height: 56)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("What does this picture show?").font(.system(size: 13, weight: .semibold)).foregroundStyle(AquaDark.textPrimary)
-                    Text(item.title).font(.system(size: 11)).foregroundStyle(AquaDark.textSecondary).lineLimit(1)
-                    Text("Your words are kept over Deckhand's.").font(.system(size: 11)).foregroundStyle(AquaDark.textTertiary)
+                    Text("What does this picture show?").font(.system(size: 13, weight: .semibold)).foregroundStyle(Paper.ink)
+                    Text(item.title).font(.system(size: 11)).foregroundStyle(Paper.soft).lineLimit(1)
+                    Text("Your words are kept over Deckhand's.").font(.system(size: 11)).foregroundStyle(NotchPalette.tertiary)
                 }
             }
-            TextField("", text: $text, prompt: Text("Describe it in your own words").foregroundStyle(AquaDark.textTertiary), axis: .vertical)
+            TextField("", text: $text, prompt: Text("Describe it in your own words").foregroundStyle(NotchPalette.tertiary), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 14))
-                .foregroundStyle(AquaDark.textPrimary)
+                .foregroundStyle(Paper.ink)
                 .lineLimit(3...8)
                 .focused($focused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
                 .background {
                     let field = RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    if inNotch {
-                        field.fill(NotchPalette.ink).overlay(field.stroke(Color.white.opacity(0.08), lineWidth: 1))
-                    } else {
-                        AquaWell(shape: field)
-                    }
+                    field.fill(NotchPalette.well).overlay(field.stroke(Paper.ink.opacity(0.25), lineWidth: 1))
                 }
             HStack(spacing: 8) {
                 Button("Describe again") { save("") }
@@ -143,7 +139,7 @@ struct DescriptionEditor: View {
             }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.05)))
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Paper.ink.opacity(0.05)))
         .background(ViewGrabber(view: $anchor))
         .onChange(of: anchor) { _, view in
             // Its window (the chat card, or the notch, which doesn't take focus by itself)
@@ -167,10 +163,10 @@ private struct SaveStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(enabled ? Color.black : AquaDark.textTertiary)
+            .foregroundStyle(enabled ? NotchPalette.well : NotchPalette.tertiary)
             .padding(.horizontal, 14)
             .padding(.vertical, 5)
-            .background(Capsule().fill(enabled ? AquaDark.link.opacity(configuration.isPressed ? 0.75 : 1) : Color.white.opacity(0.08)))
+            .background(Capsule().fill(enabled ? Paper.pen.opacity(configuration.isPressed ? 0.75 : 1) : Paper.ink.opacity(0.08)))
             .contentShape(Capsule())
     }
 }
@@ -279,8 +275,8 @@ private struct PictureTile: View {
                         .padding(5)
                     }
                 }
-            Text(item.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(AquaDark.textPrimary).lineLimit(2)
-            Text(item.details()).font(.system(size: 10)).foregroundStyle(AquaDark.textSecondary).lineLimit(1)
+            Text(item.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Paper.ink).lineLimit(2)
+            Text(item.details()).font(.system(size: 10)).foregroundStyle(Paper.soft).lineLimit(1)
             OpenButtons(item: item)
         }
         .contentShape(Rectangle())
@@ -306,16 +302,16 @@ private struct ResultRow: View {
                 } else {
                     Image(systemName: item.kind == .reminder ? "checklist" : "note.text")
                         .font(.system(size: 16))
-                        .foregroundStyle(AquaDark.textSecondary)
+                        .foregroundStyle(Paper.soft)
                 }
             }
             .frame(width: 36, height: 40)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(AquaDark.textPrimary).lineLimit(1)
-                Text(item.details()).font(.system(size: 11)).foregroundStyle(AquaDark.textSecondary).lineLimit(1)
+                Text(item.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Paper.ink).lineLimit(1)
+                Text(item.details()).font(.system(size: 11)).foregroundStyle(Paper.soft).lineLimit(1)
                 let snippet = item.text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
                 if !snippet.isEmpty {
-                    Text(snippet).font(.system(size: 12)).foregroundStyle(AquaDark.textSecondary).lineLimit(2)
+                    Text(snippet).font(.system(size: 12)).foregroundStyle(Paper.soft).lineLimit(2)
                 }
             }
             Spacer(minLength: 0)
@@ -331,7 +327,7 @@ private struct ResultRow: View {
             }
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(hovering ? 0.09 : 0.05)))
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Paper.ink.opacity(hovering ? 0.09 : 0.05)))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { SearchResultActions.open(item) }
@@ -364,10 +360,10 @@ private struct ResultPillStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(AquaDark.textPrimary)
+            .foregroundStyle(Paper.ink)
             .padding(.horizontal, 9)
             .padding(.vertical, 3)
-            .background(Capsule().strokeBorder(Color.white.opacity(configuration.isPressed ? 0.5 : 0.25)))
+            .background(Capsule().strokeBorder(Paper.ink.opacity(configuration.isPressed ? 0.5 : 0.25)))
             .contentShape(Capsule())
     }
 }
@@ -398,11 +394,11 @@ private struct Thumbnail: View {
 
     var body: some View {
         ZStack {
-            Color.white.opacity(0.06)
+            Paper.ink.opacity(0.06)
             if let image {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: item.kind.isVisual ? .fill : .fit)
             } else {
-                Image(systemName: item.kind == .video ? "film" : item.kind == .image ? "photo" : "doc").foregroundStyle(AquaDark.textSecondary)
+                Image(systemName: item.kind == .video ? "film" : item.kind == .image ? "photo" : "doc").foregroundStyle(Paper.soft)
             }
         }
         .task(id: item.id) { image = await load() }

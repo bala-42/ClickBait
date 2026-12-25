@@ -5,10 +5,10 @@ import OSLog
 import ScreenCaptureKit
 import SwiftUI
 
-/// ⌥⇥ window switching (user's asks, 2026-11-02, after AltTab, no AltTab code): hold ⌥, press ⇥ —
-/// on the screen the pointer is on (laptop or monitor), every app's windows on that screen, on
-/// any of its Spaces, minimised too, as thumbnails, most recent first, the one behind the front
-/// selected; ⇥ / ⇧⇥ / ← → move; ⌥ let go (or ↩, or a click) brings it forward; Esc cancels.
+/// ⌘⇥ window switching in macOS's place (user's asks, 2026-11-02 and 2026-12-26, after AltTab, no AltTab
+/// code): hold ⌘, press ⇥ — every app's windows, on any Space, minimised too, as thumbnails: those on
+/// the screen the pointer is on first, most recent first, then the other screens'; the one behind the
+/// front selected; ⇥ / ⇧⇥ / ← → move; ⌘ let go (or ↩, or a click) brings it forward; Esc cancels.
 /// Thumbnails come from ScreenCaptureKit (Screen Recording, which ClickBait has); bringing a
 /// window forward uses Accessibility.
 @MainActor
@@ -51,7 +51,7 @@ final class WindowSwitcher {
             opening = false
             guard !model.windows.isEmpty else { return }
             present(on: screen)
-            if pendingChoose { choose() }  // ⌥ already let go: a quick flick switches straight away
+            if pendingChoose { choose() }  // ⌘ already let go: a quick flick switches straight away
         }
     }
 
@@ -209,7 +209,8 @@ final class SwitcherModel {
     private(set) var windows: [Item] = []
     var selected = 0
 
-    /// Every app's windows on `screen`, any Space, minimised too, in macOS's front-to-back order —
+    /// Every app's windows, `screen`'s first (all of them: with ⌘⇥ taken, another screen's couldn't be
+    /// reached at all), any Space, minimised too, in macOS's front-to-back order —
     /// from Core Graphics' own list, a few milliseconds (ScreenCaptureKit's took ~150 ms before the
     /// switcher could show: "it takes a while", user's report, 2026-11-03). Titled windows are real
     /// ones; untitled ones are apps' helpers.
@@ -224,7 +225,6 @@ final class SwitcherModel {
                   (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let bounds = info[kCGWindowBounds as String] as? [String: Double] else { return nil }
             let frame = CGRect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0)
-            guard area.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
             return (WindowSwitch.Window(id: id, pid: pid, layer: info[kCGWindowLayer as String] as? Int ?? 0,
                                         width: frame.width, height: frame.height, title: title), frame)
         }
@@ -234,8 +234,11 @@ final class SwitcherModel {
         // one just used", 2026-11-03).
         WindowRecency.shared.noteFront()
         let rank = WindowRecency.shared.rank
-        let ordered = candidates.filter { kept.contains($0.0.id) }.enumerated()
-            .sorted { (rank[$0.element.0.id] ?? Int.max, $0.offset) < (rank[$1.element.0.id] ?? Int.max, $1.offset) }.map(\.element)
+        func place(_ item: (offset: Int, element: (WindowSwitch.Window, CGRect))) -> (Int, Int, Int) {
+            let frame = item.element.1
+            return (area.contains(CGPoint(x: frame.midX, y: frame.midY)) ? 0 : 1, rank[item.element.0.id] ?? Int.max, item.offset)
+        }
+        let ordered = candidates.filter { kept.contains($0.0.id) }.enumerated().sorted { place($0) < place($1) }.map(\.element)
         windows = ordered.compactMap { window, frame in
             guard let app = NSRunningApplication(processIdentifier: window.pid), app.activationPolicy == .regular else { return nil }
             return Item(id: window.id, pid: window.pid, title: window.title, appName: app.localizedName ?? "", icon: app.icon, frame: frame)
@@ -268,7 +271,7 @@ final class SwitcherModel {
         if let wallpaper, let index = windows.firstIndex(where: { $0.id == 0 }) {
             windows[index].thumbnail = await Task.detached(priority: .utility) { WindowPictures.small(wallpaper) }.value
         }
-        guard windows.contains(where: { $0.thumbnail == nil && $0.id != 0 }),
+        guard windows.contains(where: { $0.thumbnail == nil && $0.id != 0 }), CGPreflightScreenCaptureAccess(),
               let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else { return }
         for index in windows.indices where windows[index].thumbnail == nil {
             guard let window = content.windows.first(where: { $0.windowID == windows[index].id }),
@@ -324,6 +327,8 @@ final class WindowPictures {
     }
 
     private func takeOnScreen() async {
+        // Without access macOS answers with its own prompt, here after every app switch (user's report, 2026-12-25).
+        guard CGPreflightScreenCaptureAccess() else { return }
         guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true) else { return }
         let own = ProcessInfo.processInfo.processIdentifier
         for window in content.windows where window.windowLayer == 0 && !(window.title ?? "").isEmpty

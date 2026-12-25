@@ -4,82 +4,63 @@ import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Tools (user's ask, 2026-11-02, after Vorssaint's; it took Watch's tile): Cleaning mode,
-/// Uninstaller, Brightness (screen and keyboard), Mute mic.
-struct ToolsPage: View {
-    @State private var showsBrightness = false
-    @State private var micMuted = SystemAudio.inputMuted
+/// Brightness (a tool in Toolbox): the screen's and the keyboard's.
+struct BrightnessPage: View {
     @State private var screen = SystemBrightness.read()
     @State private var keyboard = KeyboardBrightness.read()
 
-    var cleaning = CleaningMode.shared
-
     var body: some View {
-        if cleaning.on { CleaningCard(cleaning: cleaning) } else if showsBrightness { brightness } else { tiles }
-    }
-
-    private var tiles: some View {
-        HStack(spacing: 8) {
-            tile("Cleaning mode", "sparkles", "lock the keyboard to wipe it") { GalleryHooks.tool(.cleaning) }
-            tile("Uninstaller", "trash", "an app and its leftovers") { GalleryHooks.tool(.uninstall) }
-            tile("Brightness", "sun.max", "screen and keyboard") {
-                (screen, keyboard) = (SystemBrightness.read(), KeyboardBrightness.read())
-                showsBrightness = true
-            }
-            tile(micMuted ? "Mic muted" : "Mute mic", micMuted ? "mic.slash.fill" : "mic", micMuted ? "tap to unmute" : "the microphone off",
-                 lit: micMuted) {
-                SystemAudio.setInputMuted(!micMuted)
-                micMuted = SystemAudio.inputMuted
-                GalleryHooks.say(micMuted ? "microphone muted" : "microphone on")
-            }
-        }
-        .foregroundStyle(NotchPalette.text)
-    }
-
-    private var brightness: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button { showsBrightness = false } label: { Label("Tools", systemImage: "chevron.left").font(.system(size: 11)) }
-                .buttonStyle(.plain).foregroundStyle(NotchPalette.secondary)
-            slider("Screen", "sun.max", value: screen) { level in
+        VStack(spacing: 14) {
+            LevelBar(title: "Screen", symbol: "sun.max.fill", value: screen) { level in
                 if SystemBrightness.write(level) { screen = level }
             }
-            slider("Keyboard", "light.max", value: keyboard) { level in
+            LevelBar(title: "Keyboard", symbol: "light.max", value: keyboard) { level in
                 if KeyboardBrightness.write(level) { keyboard = level }
             }
         }
-        .foregroundStyle(NotchPalette.text)
-    }
-
-    private func slider(_ title: String, _ symbol: String, value: Double?, set: @escaping (Double) -> Void) -> some View {
-        HStack(spacing: 12) {
-            Label(title, systemImage: symbol).font(.system(size: 12)).frame(width: 96, alignment: .leading)
-            if let value {
-                Slider(value: Binding(get: { value }, set: set), in: 0...1).controlSize(.small).tint(NotchPalette.text)
-                Text("\(Int((value * 100).rounded()))%").font(.system(size: 11).monospacedDigit()).foregroundStyle(NotchPalette.secondary)
-                    .frame(width: 36, alignment: .trailing)
-            } else {
-                Text("not on this Mac").font(.system(size: 11)).foregroundStyle(NotchPalette.tertiary)
-            }
-        }
-    }
-
-    private func tile(_ title: String, _ symbol: String, _ note: String, lit: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: symbol).font(.system(size: 20)).frame(height: 24).foregroundStyle(lit ? CompanionTone.problem : NotchPalette.text)
-                Text(title).font(.system(size: 12, weight: .semibold))
-                Text(note).font(.system(size: 10)).foregroundStyle(NotchPalette.tertiary).multilineTextAlignment(.center).lineLimit(2)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 104)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(lit ? 0.12 : 0.06)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PlayerPressStyle())
+        .padding(EdgeInsets(top: 4, leading: 4, bottom: 8, trailing: 4))
     }
 }
 
-enum ToolAction { case cleaning, uninstall }
+/// A big bar you drag, filled as far as its level.
+private struct LevelBar: View {
+    let title: String
+    let symbol: String
+    /// Nil when this Mac hasn't got it.
+    let value: Double?
+    let set: (Double) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Paper.ink.opacity(0.09)
+                Color.white.opacity(0.72).frame(width: geometry.size.width * (value ?? 0))
+                HStack(spacing: 14) {
+                    Image(systemName: symbol).font(.system(size: 30, weight: .medium)).frame(width: 40)
+                    Text(title).font(.system(size: 20, weight: .bold))
+                    Spacer()
+                    Text(value.map { "\(Int(($0 * 100).rounded()))%" } ?? "Not on this Mac")
+                        .font(.system(size: value == nil ? 15 : 28, weight: .semibold).monospacedDigit())
+                }
+                .foregroundStyle(Paper.ink)
+                .padding(.horizontal, 22)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                if value != nil { set(min(1, max(0, drag.location.x / geometry.size.width))) }
+            })
+        }
+        .accessibilityElement()
+        .accessibilityLabel(title)
+        .accessibilityValue(value.map { "\(Int(($0 * 100).rounded())) percent" } ?? "Not on this Mac")
+        .accessibilityAdjustableAction { direction in
+            if let value { set(min(1, max(0, value + (direction == .increment ? 0.1 : -0.1)))) }
+        }
+    }
+}
+
+enum ToolAction { case cleaning, note }
 
 /// Cleaning mode (Tools), in the notch (user's choice, 2026-11-03: not the whole screen): the
 /// keyboard locked, and clicks and scrolling anywhere but the notch (`InputInterceptor.lockKeys`),
@@ -108,8 +89,8 @@ final class CleaningMode {
     func stop() {
         guard on else { return }
         timeout?.cancel()
-        lock(false)
         startedAt = nil
+        lock(false)
         Log.app.notice("Cleaning mode off")
     }
 }
@@ -120,10 +101,10 @@ struct CleaningCard: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Image(systemName: "sparkles").font(.system(size: 24)).foregroundStyle(MoodyLook.cream)
+            Image(systemName: "sparkles").font(.system(size: 24)).foregroundStyle(Paper.pen)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Cleaning mode").font(.system(size: 13, weight: .semibold))
-                Text("Keyboard and clicks locked — wipe away.").font(.system(size: 11)).foregroundStyle(NotchPalette.secondary)
+                Text("Keyboard and clicks locked — wipe away.").font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
             }
             Spacer()
             TimelineView(.periodic(from: .now, by: 1)) { context in
@@ -131,23 +112,23 @@ struct CleaningCard: View {
                     .font(.system(size: 13, weight: .medium).monospacedDigit()).foregroundStyle(NotchPalette.secondary)
             }
             Button { cleaning.stop() } label: {
-                Text("Done").font(.system(size: 13, weight: .semibold)).foregroundStyle(.black)
+                Text("Done").font(.system(size: 13, weight: .semibold)).foregroundStyle(NotchPalette.well)
                     .padding(.horizontal, 20).frame(height: 30).background(Capsule().fill(NotchPalette.text))
             }
             .buttonStyle(.plain)
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 104)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Paper.ink.opacity(0.06)))
         .foregroundStyle(NotchPalette.text)
     }
 }
 
-/// Uninstaller (Tools): an app chosen in a panel, its leftovers found (`AppLeftovers`), and
+/// Uninstaller (Tools): an app chosen on its card (`UninstallPage`), its leftovers found (`AppLeftovers`), and
 /// after a card's yes, the app (quit first) and all of them moved to the Trash — not deleted.
 @MainActor
 enum AppRemover {
-    struct Plan {
+    struct Plan: Sendable {
         let app: URL
         let name: String
         let bundleID: String
@@ -155,20 +136,34 @@ enum AppRemover {
         let bytes: Int64
     }
 
-    /// The app chosen, or nil (cancelled).
-    static func choose() -> URL? {
-        let panel = NSOpenPanel()
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.allowedContentTypes = [.application]
-        panel.prompt = "Choose"
-        panel.message = "Choose an app to remove, with what it left behind"
-        NSApp.activate()
-        return panel.runModal() == .OK ? panel.url : nil
+    /// An app that may be taken out.
+    struct Installed: Identifiable, Sendable {
+        let url: URL
+        let name: String
+        let icon: CGImage?
+        var id: URL { url }
     }
 
-    enum Outcome { case ready(Plan), refused(String) }
+    /// Those in the Applications folders and one folder down, by name.
+    nonisolated static func installed() -> [Installed] {
+        let files = FileManager.default
+        func inside(_ folder: URL) -> [URL] { (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? [] }
+        let top = [URL(fileURLWithPath: "/Applications"), files.homeDirectoryForCurrentUser.appending(path: "Applications")].flatMap(inside)
+        let all = top + top.filter { $0.pathExtension.isEmpty && $0.hasDirectoryPath }.flatMap(inside)
+        return all.filter { $0.pathExtension == "app" && AppLeftovers.removable(bundleID: Bundle(url: $0)?.bundleIdentifier, path: $0.resolvingSymlinksInPath().path) }
+            .map { Installed(url: $0, name: $0.deletingPathExtension().lastPathComponent, icon: icon($0)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
 
-    static func plan(for app: URL) -> Outcome {
+    /// Drawn here, off the main thread: sixteen at once stopped the card growing.
+    nonisolated private static func icon(_ app: URL) -> CGImage? {
+        var size = CGRect(x: 0, y: 0, width: 88, height: 88)
+        return NSWorkspace.shared.icon(forFile: app.path).cgImage(forProposedRect: &size, context: nil, hints: nil)
+    }
+
+    enum Outcome: Sendable { case ready(Plan), refused(String) }
+
+    nonisolated static func plan(for app: URL) -> Outcome {
         let bundle = Bundle(url: app)
         let name = app.deletingPathExtension().lastPathComponent
         guard let bundleID = bundle?.bundleIdentifier, AppLeftovers.removable(bundleID: bundleID, path: app.path) else {
@@ -203,7 +198,7 @@ enum AppRemover {
         }
     }
 
-    private static func size(_ url: URL) -> Int64 {
+    nonisolated static func size(_ url: URL) -> Int64 {
         guard let enumerator = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.totalFileAllocatedSizeKey]) else {
             return Int64((try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0)
         }

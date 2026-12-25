@@ -333,6 +333,8 @@ final class AskCoordinator {
     /// The walkthrough being planned now was sent to the dock (Lavender's hold, as a snip's
     /// Strawberry Red one): its plan goes to that tile, never to the foreground.
     @ObservationIgnored var walkthroughJobID: UUID?
+    /// The walkthrough running was asked in Lookup: the chat window has no part in it.
+    @ObservationIgnored var walkthroughInLookup = false
     /// Planning is under way and may be held in the dock (`PeelRule.holdPeels`).
     @ObservationIgnored var walkthroughPlanning = false
     /// A walkthrough was just declined: the answer that follows is words only — no app is

@@ -93,7 +93,7 @@ enum AgentHookInstaller {
         Bundle.main.url(forResource: "clickbait-agent-event", withExtension: "sh").map { "/bin/sh '\($0.path)' claude" }
     }
 
-    static var isInstalled: Bool { AgentHooks.isInstalled(in: read() ?? [:]) }
+    static var isInstalled: Bool { AgentHooks.isInstalled(in: read() ?? [:], command: command ?? AgentHooks.marker) }
 
     @discardableResult
     static func install() -> Bool {

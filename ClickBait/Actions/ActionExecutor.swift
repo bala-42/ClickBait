@@ -401,11 +401,11 @@ enum ReminderStore {
     }
 
     /// Adds the reminder to the default list, its title in small letters, due on the day
-    /// said in `text` (AskCoordinator asks for one when none was said). Returns the list's
+    /// said in `text` (AskCoordinator asks for one when none was said), else on `day`. Returns the list's
     /// name and the day as words ("today", "Fri 10 Oct").
     @discardableResult
-    static func add(_ text: String) async throws -> (list: String, due: String) {
-        let (title, day) = ReminderText.parse(text)
+    static func add(_ text: String, on day: Date? = nil) async throws -> (list: String, due: String) {
+        let (title, due) = parts(text, on: day)
         let store = EKEventStore()
         // macOS asks once ("ClickBait would like to access your reminders"). Adding
         // needs full access; ClickBait never reads existing reminders.
@@ -416,7 +416,7 @@ enum ReminderStore {
         reminder.calendar = list
         // All-day (no hour): it shows in Today on that day, with no alert at an odd time.
         let calendar = Calendar.current
-        reminder.dueDateComponents = day?.dueDate(from: .now, calendar: calendar)
+        reminder.dueDateComponents = due
         try store.save(reminder, commit: true)
         let source = switch list.source.sourceType {
         case .local: "On My Mac"
@@ -424,9 +424,15 @@ enum ReminderStore {
         case .exchange: "Exchange"
         default: "other"
         }
-        let due = describe(reminder.dueDateComponents, calendar: calendar)
-        Log.ask.notice("Reminder saved to list \(list.title, privacy: .private) (\(source, privacy: .public)), due \(due, privacy: .public)")
-        return (list.title, due)
+        let words = describe(reminder.dueDateComponents, calendar: calendar)
+        Log.ask.notice("Reminder saved to list \(list.title, privacy: .private) (\(source, privacy: .public)), due \(words, privacy: .public)")
+        return (list.title, words)
+    }
+
+    /// Its title and the day it's due: the one said in it, else `day`.
+    static func parts(_ text: String, on day: Date?) -> (title: String, due: DateComponents?) {
+        let (title, said) = ReminderText.parse(text), calendar = Calendar.current
+        return (title, said?.dueDate(from: .now, calendar: calendar) ?? day.map { calendar.dateComponents([.year, .month, .day], from: $0) })
     }
 
     /// "today", "tomorrow", else "Fri 10 Oct"; "no date" if there's none.

@@ -14,9 +14,7 @@ struct NotchAgentsPage: View {
     @State private var pickedDay: Int?
 
     var body: some View {
-        // Capped at the page's old height: it measures to its content, but a long list scrolls.
         ScrollView(.vertical, showsIndicators: true) { cards }
-            .frame(maxHeight: GalleryPage.agents.size.height - NotchController.Model.chrome - 32)
         .scrollIndicators(.automatic)
         .task {
             while !Task.isCancelled {
@@ -67,15 +65,15 @@ struct NotchAgentsPage: View {
                     }
                 }
                 .menuStyle(.borderlessButton).fixedSize()
-                .font(.system(size: 11)).foregroundStyle(NotchPalette.secondary)
+                .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(summary.cost, format: .currency(code: "USD")).font(.system(size: 26, weight: .medium).monospacedDigit())
-                Text("API value").font(.system(size: 11)).foregroundStyle(NotchPalette.tertiary)
+                Text("API value").font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary)
             }
             SplitBar(parts: [(summary.costByTool[.claude] ?? 0, Self.claudeColor), (summary.costByTool[.codex] ?? 0, Self.codexColor)])
             Text("\(Self.compact(summary.tokens)) tokens · \(Int((summary.cacheShare * 100).rounded()))% from cache")
-                .font(.system(size: 11)).foregroundStyle(NotchPalette.tertiary)
+                .font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary)
         }
     }
 
@@ -98,17 +96,17 @@ struct NotchAgentsPage: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Image(systemName: session.tool == .claude ? "sparkle" : "chevron.left.forwardslash.chevron.right").foregroundStyle(color).frame(width: 14)
-                        Text(session.project.isEmpty ? (session.tool == .claude ? "Claude Code" : "Codex") : session.project).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                        Text(session.project.isEmpty ? (session.tool == .claude ? "Claude Code" : "Codex") : session.project).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         Spacer()
                         TimelineView(.periodic(from: .now, by: 1)) { context in
                             Text(AgentLive.clock(context.date.timeIntervalSince(session.turnStarted ?? context.date)))
-                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                .font(.system(size: 13, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(color)
                         }
                     }
                     Text([turn.model, turn.written > 0 ? "\(Self.tokens(turn.written)) written" : nil,
                           turn.cost > 0 ? turn.cost.formatted(.currency(code: "USD")) : nil].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 11)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
+                        .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
                 }
             }
             if running.isEmpty {
@@ -119,7 +117,7 @@ struct NotchAgentsPage: View {
                         Spacer()
                         Text(Self.when(service.lastUse(of: tool))).foregroundStyle(NotchPalette.tertiary)
                     }
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                 }
             }
             Spacer(minLength: 0)
@@ -137,7 +135,7 @@ struct NotchAgentsPage: View {
                 Label("Trend", systemImage: "chart.bar").cardTitle()
                 Spacer()
                 Text("\(period.rawValue.capitalized) · \(summary.cost.formatted(.currency(code: "USD")))")
-                    .font(.system(size: 11)).foregroundStyle(NotchPalette.tertiary)
+                    .font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary)
             }
             let peak = max(summary.trend.map { $0.values.reduce(0, +) }.max() ?? 0, 0.01)
             HStack(alignment: .bottom, spacing: 4) {
@@ -147,7 +145,7 @@ struct NotchAgentsPage: View {
                         Spacer(minLength: 0)
                         Rectangle().fill(Self.codexColor).frame(height: 56 * codex / peak)
                         Rectangle().fill(Self.claudeColor).frame(height: 56 * claude / peak)
-                        Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+                        Rectangle().fill(Paper.ink.opacity(0.12)).frame(height: 1)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 2))
                 }
@@ -158,7 +156,7 @@ struct NotchAgentsPage: View {
                 Spacer()
                 Text(period == .today ? "11 PM" : "today")
             }
-            .font(.system(size: 9)).foregroundStyle(NotchPalette.tertiary)
+            .font(.system(size: 12)).foregroundStyle(NotchPalette.tertiary)
         }
     }
 
@@ -173,9 +171,9 @@ struct NotchAgentsPage: View {
                     Capsule().fill(NotchPalette.text.opacity(0.85)).frame(width: max(4, 44 * row.cost / top), height: 3)
                     Text(row.cost, format: .currency(code: "USD")).monospacedDigit().foregroundStyle(NotchPalette.tertiary).frame(width: 64, alignment: .trailing)
                 }
-                .font(.system(size: 11))
+                .font(.system(size: 13))
             }
-            if rows.isEmpty { Text("nothing yet").font(.system(size: 11)).foregroundStyle(NotchPalette.tertiary) }
+            if rows.isEmpty { Text("nothing yet").font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary) }
             Spacer(minLength: 0)
         }
     }
@@ -187,7 +185,7 @@ struct NotchAgentsPage: View {
             HStack {
                 Label("Activity", systemImage: "square.grid.3x3.fill").cardTitle()
                 Spacer()
-                if days.streak > 0 { Text("🔥 \(days.streak)").font(.system(size: 11)).foregroundStyle(NotchPalette.secondary) }
+                if days.streak > 0 { Text("🔥 \(days.streak)").font(.system(size: 13)).foregroundStyle(NotchPalette.secondary) }
             }
             HStack(alignment: .top, spacing: 16) {
                 HStack(spacing: 4) {
@@ -197,7 +195,7 @@ struct NotchAgentsPage: View {
                                 let index = week * 7 + day
                                 let cost = days.days[index]
                                 RoundedRectangle(cornerRadius: 1.5)
-                                    .fill(cost > 0 ? NotchPalette.text.opacity(0.25 + 0.75 * cost / peak) : Color.white.opacity(0.07))
+                                    .fill(cost > 0 ? NotchPalette.text.opacity(0.25 + 0.75 * cost / peak) : Paper.ink.opacity(0.07))
                                     .overlay(RoundedRectangle(cornerRadius: 1.5).strokeBorder(NotchPalette.text, lineWidth: pickedDay == index ? 1 : 0))
                                     .frame(width: 8, height: 8)
                                     .contentShape(Rectangle())
@@ -209,7 +207,7 @@ struct NotchAgentsPage: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(days.total, format: .currency(code: "USD").precision(.fractionLength(0))).font(.system(size: 18, weight: .medium).monospacedDigit())
-                    Text("13 weeks").font(.system(size: 10)).foregroundStyle(NotchPalette.tertiary)
+                    Text("13 weeks").font(.system(size: 12)).foregroundStyle(NotchPalette.tertiary)
                     Spacer(minLength: 4)
                     row("Active days", "\(days.activeDays)")
                     // A picked square: its day, date and cost; else the busiest day (as Vorssaint's).
@@ -232,7 +230,7 @@ struct NotchAgentsPage: View {
                     .cardTitle()
                 Spacer()
                 if let count = service.codexResets?.count, count > 0 {
-                    Text("\(count)").font(.system(size: 10, weight: .semibold)).padding(.horizontal, 8).padding(.vertical, 0)
+                    Text("\(count)").font(.system(size: 12, weight: .semibold)).padding(.horizontal, 8).padding(.vertical, 0)
                         .background(Self.codexColor.opacity(0.2), in: Capsule()).foregroundStyle(Self.codexColor)
                 }
             }
@@ -243,12 +241,12 @@ struct NotchAgentsPage: View {
                     Text(service.codexLimits?.plan.map { "No banked resets on the \($0) plan" } ?? "No banked resets")
                 }
             }
-            .font(.system(size: 11)).foregroundStyle(NotchPalette.tertiary)
+            .font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary)
         }
     }
 
     private func row(_ label: String, _ value: String) -> some View {
-        HStack { Text(label).foregroundStyle(NotchPalette.tertiary); Spacer(); Text(value).monospacedDigit() }.font(.system(size: 11))
+        HStack { Text(label).foregroundStyle(NotchPalette.tertiary); Spacer(); Text(value).monospacedDigit() }.font(.system(size: 13))
     }
 
     static func compact(_ tokens: Int) -> String {
@@ -282,12 +280,12 @@ private struct LimitsCard: View {
                     .cardTitle()
                 Spacer()
                 if let plan = limits?.plan {
-                    Text(plan).font(.system(size: 10, weight: .semibold)).padding(.horizontal, 8).padding(.vertical, 0)
+                    Text(plan).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 8).padding(.vertical, 0)
                         .background(color.opacity(0.2), in: Capsule()).foregroundStyle(color)
                 }
             }
             if limits?.session == nil, limits?.week == nil {
-                Text(empty).font(.system(size: 11)).foregroundStyle(NotchPalette.tertiary)
+                Text(empty).font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary)
                 Spacer(minLength: 0)
             } else {
                 if let session = limits?.session { window("Session", session, length: 5 * 3600) }
@@ -307,10 +305,10 @@ private struct LimitsCard: View {
                 Spacer()
                 Text("\(Int(window.percent.rounded()))%").monospacedDigit().fontWeight(.semibold)
             }
-            .font(.system(size: 11))
+            .font(.system(size: 13))
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1))
+                    Capsule().fill(Paper.ink.opacity(0.1))
                     Capsule().fill(color).frame(width: geometry.size.width * min(1, window.percent / 100))
                     if let elapsed { Rectangle().fill(NotchPalette.text.opacity(0.7)).frame(width: 1.5).offset(x: geometry.size.width * elapsed) }
                 }
@@ -352,12 +350,13 @@ private struct Card<Content: View>: View {
             .foregroundStyle(NotchPalette.text)
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
+            .background { GraphSheet().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+            .environment(\.colorScheme, .dark)
     }
 }
 
 private extension View {
-    func cardTitle() -> some View { font(.system(size: 12, weight: .semibold)) }
+    func cardTitle() -> some View { font(.system(size: 13, weight: .semibold)) }
 }
 
 /// Claude Code and Codex live (user's choices, 2026-11-02, after Pulsar's): each session busy
@@ -378,7 +377,7 @@ private struct LiveCard: View {
             }
             if store.recent.isEmpty {
                 Text("What Claude Code and Codex do shows up here as they work: each step, and every file they change.")
-                    .font(.system(size: 11)).foregroundStyle(NotchPalette.tertiary)
+                    .font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary)
             }
             ForEach(store.recent.prefix(2)) { session in sessionView(session) }
         }
@@ -391,17 +390,17 @@ private struct LiveCard: View {
         let color = Self.color(session.tool)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Image(systemName: Self.symbol(session.tool)).font(.system(size: 11)).foregroundStyle(color)
-                Text(session.project.isEmpty ? (session.tool == .claude ? "Claude Code" : "Codex") : session.project).font(.system(size: 12, weight: .semibold))
+                Image(systemName: Self.symbol(session.tool)).font(.system(size: 13)).foregroundStyle(color)
+                Text(session.project.isEmpty ? (session.tool == .claude ? "Claude Code" : "Codex") : session.project).font(.system(size: 13, weight: .semibold))
                 if let prompt = session.prompt {
-                    Text(prompt).font(.system(size: 11)).foregroundStyle(NotchPalette.tertiary).lineLimit(1)
+                    Text(prompt).font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary).lineLimit(1)
                 }
             }
             ForEach(session.steps.suffix(4)) { step in
                 HStack(spacing: 8) {
-                    Image(systemName: step.symbol).font(.system(size: 10)).frame(width: 14)
+                    Image(systemName: step.symbol).font(.system(size: 12)).frame(width: 14)
                         .foregroundStyle(step.running ? color : NotchPalette.tertiary)
-                    Text(step.text).font(.system(size: 11)).lineLimit(1)
+                    Text(step.text).font(.system(size: 13)).lineLimit(1)
                         .foregroundStyle(step.running ? NotchPalette.text : NotchPalette.secondary)
                     if step.running { ProgressView().controlSize(.mini) }
                 }
@@ -416,9 +415,9 @@ private struct LiveCard: View {
                                     Text("+\(file.added)").foregroundStyle(Color.green.opacity(0.85))
                                     Text("−\(file.removed)").foregroundStyle(Color.red.opacity(0.85))
                                 }
-                                .font(.system(size: 10, weight: .medium).monospacedDigit())
+                                .font(.system(size: 12, weight: .medium).monospacedDigit())
                                 .padding(.horizontal, 8).frame(height: 20)
-                                .background(Color.white.opacity(openFile == file.path ? 0.16 : 0.08), in: Capsule())
+                                .background(Paper.ink.opacity(openFile == file.path ? 0.16 : 0.08), in: Capsule())
                             }
                             .buttonStyle(.plain)
                         }
@@ -439,7 +438,7 @@ private struct DiffView: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text("\(line.0) \(line.1)")
-                    .font(.system(size: 10, design: .monospaced)).lineLimit(1)
+                    .font(.system(size: 12, design: .monospaced)).lineLimit(1)
                     .foregroundStyle(line.0 == "+" ? Color.green.opacity(0.9) : Color.red.opacity(0.9))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
@@ -447,7 +446,7 @@ private struct DiffView: View {
             }
         }
         .padding(.vertical, 4)
-        .background(Color.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
+        .background(Paper.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
         .textSelection(.enabled)
     }
 }

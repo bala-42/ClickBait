@@ -114,11 +114,12 @@ public enum AgentHooks {
         return settings
     }
 
-    public static func isInstalled(in settings: [String: Any]) -> Bool {
+    /// `command`: this very command, not one into an older copy of the app.
+    public static func isInstalled(in settings: [String: Any], command: String = marker) -> Bool {
         guard let hooks = settings["hooks"] as? [String: Any] else { return false }
         return events.allSatisfy { event in
             (hooks[event] as? [[String: Any]] ?? []).contains { group in
-                (group["hooks"] as? [[String: Any]] ?? []).contains { (($0["command"] as? String) ?? "").contains(marker) }
+                (group["hooks"] as? [[String: Any]] ?? []).contains { (($0["command"] as? String) ?? "").contains(command) }
             }
         }
     }

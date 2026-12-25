@@ -6,29 +6,26 @@ import SwiftUI
 /// at the cursor when one finishes. These views only draw; `CapsuleController` places them.
 
 /// The dock's colours: its dots are ClickBait's own (Azure working, `CompanionTone.idle`;
-/// done in the chat's Aqua green, `AquaDark.aquaGreen` — its "Copied ✓" — never Shamrock,
+/// done in the chat's Aqua green, `Paper.green` — its "Copied ✓" — never Shamrock,
 /// which means a Mac action), grey failed or stopped; plus the tiles' and card's glass.
 enum AgentDockStyle {
-    static let tileFill = Color(red: 0.15, green: 0.16, blue: 0.165).opacity(0.9)
-    static let cardFill = Color(red: 0.11, green: 0.12, blue: 0.12).opacity(0.84)
-    static let hairline = Color.white.opacity(0.1)
-    static let title = Color.white.opacity(0.93)
-    static let secondary = Color(red: 0.68, green: 0.71, blue: 0.70)
-    static let tertiary = Color(red: 0.42, green: 0.45, blue: 0.44)
-    static let pillFill = Color.white.opacity(0.07)
+    static let hairline = Color.white.opacity(0.16)
+    static let title = Paper.ink
+    static let secondary = Paper.soft
+    static let tertiary = NotchPalette.tertiary
+    static let pillFill = NotchPalette.well
 
     static func dot(_ dot: AgentDock.Dot) -> Color {
         switch dot {
         case .azure: CompanionTone.idle.color
-        case .aquaGreen: AquaDark.aquaGreen
+        case .aquaGreen: Paper.green
         case .grey: Color(white: 0.55)
         }
     }
 }
 
-/// One job's tile: a dark rounded square glowing in the job's colour, a bean in that colour
-/// inside wearing the job's own face (`Bean.dockFaces`, user's choice, 2026-10-23) and
-/// looking at the pointer, a status dot top-right.
+/// One job's tile: a dark rounded square glowing in the job's colour, the mark in that colour
+/// inside (turning while it works), a status dot top-right.
 struct AgentTile: View {
     let tone: CompanionTone
     let look: AgentDock.Look
@@ -39,21 +36,17 @@ struct AgentTile: View {
     var spinning = false
     /// The pulse's swell, 0…1 (done, or working with Reduce Motion).
     var beat: Double = 0
-    var eyes: Bean.EyePair = Bean.dockFaces[0]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: AgentDock.tileCorner, style: .continuous)
         ZStack {
-            shape.fill(AgentDockStyle.tileFill)
+            GraphSheet().clipShape(shape)
             shape.strokeBorder(AgentDockStyle.hairline, lineWidth: 0.5)
-            // Working: it breathes and blinks; done, it rests.
-            Gazing { look in
-                TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !spinning || reduceMotion)) { timeline in
-                    BeanFace(mood: .idle, eyes: eyes, size: AgentDock.beanSize,
-                             time: spinning && !reduceMotion ? timeline.date.timeIntervalSinceReferenceDate : 0,
-                             look: look, badge: false, solid: true, tint: tone.color)
-                }
+            TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !spinning || reduceMotion)) { timeline in
+                let turning = spinning && !reduceMotion
+                Mark(mood: .idle, size: AgentDock.markSize, tint: tone.color)
+                    .rotationEffect(.degrees(turning ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3) * 120 : angle))
             }
             Circle().fill(AgentDockStyle.dot(look.dot))
                 .frame(width: AgentDock.dotDiameter, height: AgentDock.dotDiameter)
@@ -80,7 +73,7 @@ extension AgentTile {
     }
 }
 
-/// The card's glass: dark, see-through, a hairline edge and a glow in the job's colour.
+/// The card's sheet: charcoal graph paper, a hairline edge and a glow in the job's colour.
 private struct AgentCardChrome: ViewModifier {
     let tone: CompanionTone
     /// False in `ImageRenderer` renders, which can't draw a material.
@@ -93,10 +86,9 @@ private struct AgentCardChrome: ViewModifier {
             .padding(.top, AgentDock.cardTopPadding)
             .padding(.bottom, 14)
             .frame(width: AgentDock.cardWidth, alignment: .leading)
-            .background { shape.fill(tone.color.opacity(0.05)) }
-            .background { shape.fill(AgentDockStyle.cardFill) }
-            .background { if blur { shape.fill(.ultraThinMaterial) } }
+            .background { GraphSheet().clipShape(shape) }
             .overlay { shape.strokeBorder(AgentDockStyle.hairline, lineWidth: 0.6) }
+            .environment(\.colorScheme, .dark)
             .background { shape.fill(tone.color.opacity(0.28)).blur(radius: 18) }
     }
 }
@@ -127,7 +119,7 @@ private struct AgentCardTitle: View {
                     .font(.system(size: 7, weight: .bold))
                     .foregroundStyle(AgentDockStyle.secondary)
                     .frame(width: 14, height: 14)
-                    .background(Color.white.opacity(0.08), in: Circle())
+                    .background(Paper.ink.opacity(0.08), in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(badge == "running" ? "Stop" : "Close")
@@ -214,38 +206,11 @@ struct AgentAnswerText: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
-                case .code(_, let code):
-                    AgentCodeSnippet(code: code)
+                case .code(let language, let code):
+                    CodeBlock(language: language, code: code)
                 }
             }
         }
-    }
-}
-
-/// Code in a done card: monospaced, selectable, with a Copy button.
-private struct AgentCodeSnippet: View {
-    let code: String
-    @State private var copied = false
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            Text(code)
-                .font(.system(size: 11.5, design: .monospaced))
-                .foregroundStyle(AgentDockStyle.title)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-            Button(copied ? "Copied" : "Copy") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(code, forType: .string)
-                copied = true
-                Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-            }
-            .buttonStyle(AquaButtonStyle(selected: copied))
-            .accessibilityLabel(copied ? "Copied" : "Copy code")
-        }
-        .padding(8)
-        .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 
@@ -291,7 +256,7 @@ struct AgentDoneCard: View {
             label("follow up").padding(.top, 12)
             HStack(spacing: 6) {
                 Button { onFollowUp(.tap(.text)) } label: { Label("text", systemImage: "character.cursor.ibeam") }
-                    .buttonStyle(AquaButtonStyle(selected: followUp.isOpen && !followUp.voice.isBusy))
+                    .buttonStyle(PaperButtonStyle(selected: followUp.isOpen && !followUp.voice.isBusy))
                     .accessibilityLabel("Follow up by typing")
                 VoiceButton(voice: followUp.voice, level: microphoneLevel) { onFollowUp(.tap(.voice)) }
             }
@@ -434,7 +399,7 @@ struct FollowUpPanelView: View {
                     .foregroundStyle(AgentDockStyle.title)
                     .padding(.horizontal, 8)
                     .frame(height: 22)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                    .background(Paper.ink.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(AgentDockStyle.hairline, lineWidth: 0.5))
                     .focused($fieldFocused)
                     .onSubmit { onAction(.submit) }
@@ -443,11 +408,11 @@ struct FollowUpPanelView: View {
                     .onAppear { fieldFocused = true }
                 VoiceButton(voice: panel.voice, level: microphoneLevel, compact: true) { onAction(.tap(.voice)) }
                 Button { onAction(.submit) } label: { Image(systemName: "arrow.up") }
-                    .buttonStyle(AquaButtonStyle(compact: true))
+                    .buttonStyle(PaperButtonStyle(compact: true))
                     .disabled(!panel.canSend || answering)
                     .accessibilityLabel("Send follow-up")
                 Button { onAction(.collapse) } label: { Image(systemName: "chevron.up") }
-                    .buttonStyle(AquaButtonStyle(compact: true))
+                    .buttonStyle(PaperButtonStyle(compact: true))
                     .accessibilityLabel("Fold the follow-up chat")
             }
             if let note {
@@ -485,9 +450,19 @@ struct VoiceButton: View {
     let voice: FollowUpPanel.Voice
     let level: () -> Float
     var compact = false
+    /// Lookup's Aqua gel instead of the dock's outline.
+    var gel = false
     let action: () -> Void
 
     var body: some View {
+        Group {
+            if gel { button.buttonStyle(AquaButtonStyle(blue: voice == .recording)) } else { button.buttonStyle(PaperButtonStyle(selected: voice == .recording)) }
+        }
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(voice == .recording ? .isSelected : [])
+    }
+
+    private var button: some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 switch voice {
@@ -501,9 +476,6 @@ struct VoiceButton: View {
                 if !compact { Text(voice == .recording ? "stop" : "voice") }
             }
         }
-        .buttonStyle(AquaButtonStyle(selected: voice == .recording))
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityAddTraits(voice == .recording ? .isSelected : [])
     }
 
     private var accessibilityLabel: String {
@@ -524,29 +496,21 @@ private struct FollowUpThread: View {
     let liveLine: String
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(messages) { message in
-                        bubble(message.text, fromUser: message.role == .user).id(message.id)
-                    }
-                    if answering {
-                        bubble(liveLine.isEmpty ? "…" : liveLine + " …", fromUser: false).id("live")
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(messages) { message in
+                    bubble(message.text, fromUser: message.role == .user).id(message.id)
                 }
-                .padding(.vertical, 2)
+                if answering {
+                    bubble(liveLine.isEmpty ? "…" : liveLine + " …", fromUser: false).id("live")
+                }
             }
-            .frame(maxHeight: 150)
-            .fixedSize(horizontal: false, vertical: true)
-            .onAppear { scrollToEnd(proxy) }
-            .onChange(of: messages.count) { _, _ in scrollToEnd(proxy) }
-            .onChange(of: liveLine) { _, _ in scrollToEnd(proxy) }
+            .padding(.vertical, 2)
         }
+        .frame(maxHeight: 150)
+        .fixedSize(horizontal: false, vertical: true)
+        .followsNewest()
         .accessibilityLabel("Follow-up conversation")
-    }
-
-    private func scrollToEnd(_ proxy: ScrollViewProxy) {
-        if answering { proxy.scrollTo("live", anchor: .bottom) } else if let last = messages.last { proxy.scrollTo(last.id, anchor: .bottom) }
     }
 
     @ViewBuilder private func bubble(_ text: String, fromUser: Bool) -> some View {
@@ -565,7 +529,7 @@ private struct FollowUpThread: View {
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+            .background(Paper.ink.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
             .frame(maxWidth: .infinity, alignment: .trailing)
             .accessibilityLabel("You: " + text)
     }
@@ -600,7 +564,7 @@ private struct CardWaveform: View {
             HStack(alignment: .center, spacing: WaveformMeter.barSpacing) {
                 ForEach(WaveformMeter.barProfile.indices, id: \.self) { index in
                     RoundedRectangle(cornerRadius: WaveformMeter.barCornerRadius, style: .continuous)
-                        .fill(Color.black.opacity(0.85))
+                        .fill(.foreground)
                         .frame(width: WaveformMeter.barWidth,
                                height: WaveformMeter.barHeight(index: index, level: meter.envelope, time: time,
                                                                pulsing: !reduceMotion))
@@ -609,42 +573,5 @@ private struct CardWaveform: View {
         }
         .frame(width: 22, height: 14)
         .accessibilityHidden(true)  // the button says it
-    }
-}
-
-/// Classic macOS Aqua gel buttons, light blue with black text and icons (user's request,
-/// 2026-10-14, after HeyClicky's card buttons): a vertical blue gradient, a white gloss on the
-/// top half, a darker rim. Selected (its panel open) is a deeper blue; pressed darkens it.
-struct AquaButtonStyle: ButtonStyle {
-    var selected = false
-    var compact = false
-    @Environment(\.isEnabled) private var isEnabled
-
-    static let top = Color(red: 0.82, green: 0.92, blue: 0.99)
-    static let bottom = Color(red: 0.61, green: 0.79, blue: 0.92)
-    static let rim = Color(red: 0.36, green: 0.57, blue: 0.73)
-
-    func makeBody(configuration: Configuration) -> some View {
-        let deep = selected || configuration.isPressed
-        configuration.label
-            .labelStyle(.titleAndIcon)
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(Color.black.opacity(isEnabled ? 0.9 : 0.4))
-            .padding(.horizontal, compact ? 6 : 10)
-            .frame(height: 20)
-            .background {
-                ZStack {
-                    Capsule().fill(LinearGradient(colors: [Self.top, Self.bottom], startPoint: .top, endPoint: .bottom))
-                    Capsule().fill(LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.06)],
-                                                  startPoint: .top, endPoint: .center))
-                        .padding(.horizontal, 3).padding(.top, 1).padding(.bottom, 11)
-                }
-                .brightness(deep ? -0.06 : 0)
-                .saturation(isEnabled ? 1 : 0.4)
-            }
-            .overlay(Capsule().strokeBorder(Self.rim.opacity(0.58), lineWidth: 0.7))
-            .shadow(color: Self.rim.opacity(deep ? 0.05 : 0.12), radius: 2, x: 0, y: 1)
-            .contentShape(Capsule())
-            .animation(.easeOut(duration: 0.12), value: deep)
     }
 }

@@ -160,9 +160,15 @@ enum AXInspector {
                    frame.maxX > display.minX, frame.minX < display.maxX, frame.maxY > display.minY, frame.minY < display.maxY {
                     found.append(ScreenElement(role: role, label: label, frame: frame))
                 }
-                // A menu item's children are its submenu: only look inside an open one.
+                // A pop-up button is also known by what it's set to ("All History"), named or not.
+                if role == "AXPopUpButton", let value = node.string(kAXValueAttribute), !value.isEmpty, value != label,
+                   let frame = node.frame, frame.width > 1, frame.height > 1 {
+                    found.append(ScreenElement(role: role, label: value, frame: frame))
+                }
+                // A menu item's children are its submenu: only look inside an open one. A pop-up
+                // button's are its choices, there while it's open.
                 // Other listed elements are leaves as far as pointing is concerned.
-                guard role == "AXMenuItem", node.bool(kAXSelectedAttribute) == true else { continue }
+                guard role == "AXPopUpButton" || role == "AXMenuItem" && node.bool(kAXSelectedAttribute) == true else { continue }
             }
             if role == "AXMenuBarItem" { continue }  // closed menus; the open one is a root
             let key = rowContainers.contains(role) ? kAXVisibleRowsAttribute : kAXChildrenAttribute

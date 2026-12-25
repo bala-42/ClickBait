@@ -54,7 +54,7 @@ struct DateFactsTests {
     @Test func aPlainAskCarriesThemFirst() {
         var request = AskRequest(question: "how many days until christmas?", screenshotJPEG: Data(), screenshotWidth: 640,
                                  screenshotHeight: 400, context: ScreenContext())
-        request.now = Date()
+        request.now = day(2026, 10, 20)
         let text = Prompt.userText(for: request)
         #expect(text.hasPrefix("Today is "))
         #expect(text.contains("not counting today."))

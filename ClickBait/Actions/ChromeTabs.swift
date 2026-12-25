@@ -11,7 +11,7 @@ enum ChromeTabs {
     /// Each window holding `point` (Quartz; every window when nil), front to back, with its
     /// showing tab.
     static func read(pid: pid_t, at point: Point?) -> [BrowserTab] {
-        guard let app = SBApplication(processIdentifier: pid) else { return [] }
+        guard let app = chrome(pid) else { return [] }
         var found: [BrowserTab] = []
         for window in snapshot(app.value(forKey: "windows")) {  // never the live list (see `readAll`)
             guard let id = number(window.value(forKey: "id")) else { continue }
@@ -29,7 +29,7 @@ enum ChromeTabs {
 
     /// Every tab of every window, front window first, each window's showing tab before its others.
     static func readAll(pid: pid_t) -> [BrowserTab] {
-        guard let app = SBApplication(processIdentifier: pid) else { return [] }
+        guard let app = chrome(pid) else { return [] }
         var showing: [BrowserTab] = [], others: [BrowserTab] = []
         for window in snapshot(app.value(forKey: "windows")) {
             guard let id = number(window.value(forKey: "id")), let tabs = window.value(forKey: "tabs") as? SBElementArray else { continue }
@@ -50,6 +50,15 @@ enum ChromeTabs {
         return showing + others
     }
 
+    /// Gives up on a Chrome that doesn't answer: the default wait is minutes, and a few of those
+    /// at once stopped everything else in the app (measured in the tests, 2026-12-25). Nil for one
+    /// that has just quit: it knows no windows, and asking for them raises (crash, 14:28).
+    private static func chrome(_ pid: pid_t) -> SBApplication? {
+        guard let app = SBApplication(processIdentifier: pid), app.responds(to: NSSelectorFromString("windows")) else { return nil }
+        app.timeout = 5 * 60  // ticks: 5 s
+        return app
+    }
+
     /// A Scripting Bridge list as plain objects, fetched in one request (`get`), so it can't
     /// change while it's being gone through.
     private static func snapshot(_ list: Any?) -> [SBObject] {
@@ -60,7 +69,7 @@ enum ChromeTabs {
     /// hidden Chrome can share the bundle id, and AppleScript's `tell` reached it instead).
     /// Nil when that process has no such tab or Chrome refuses (its JavaScript switch is off).
     static func execute(_ javascript: String, tabID: Int, pid: pid_t) -> String? {
-        guard let app = SBApplication(processIdentifier: pid) else { return nil }
+        guard let app = chrome(pid) else { return nil }
         for window in snapshot(app.value(forKey: "windows")) {
             for tab in snapshot(window.value(forKey: "tabs")) where number(tab.value(forKey: "id")) == tabID {
                 let result = tab.perform(NSSelectorFromString("executeJavascript:"), with: javascript)?.takeUnretainedValue()
@@ -73,7 +82,7 @@ enum ChromeTabs {
     /// Selects the tab (wherever it is now), brings its window to the front and Chrome
     /// forward, which switches to that window's desktop. False when the tab is gone.
     static func select(_ target: BrowserTab, pid: pid_t) -> Bool {
-        guard let app = SBApplication(processIdentifier: pid) else { return false }
+        guard let app = chrome(pid) else { return false }
         for window in snapshot(app.value(forKey: "windows")) {
             for (index, tab) in snapshot(window.value(forKey: "tabs")).enumerated() {
                 guard number(tab.value(forKey: "id")) == target.tab else { continue }

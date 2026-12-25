@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ClickBaitCore
 
@@ -24,8 +25,13 @@ struct YouTubeVideoTests {
         #expect(YouTubeVideo.cleaned(" - YouTube") == "YouTube")
     }
 
-    @Test func thumbnailIsTheWideOne() {
-        #expect(YouTubeVideo(url: "https://youtu.be/dQw4w9WgXcQ", tabTitle: "")?.thumbnail.absoluteString
-                == "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg")
+    @Test func thumbnailsAreTheWideOnesSharpestFirst() {
+        #expect(YouTubeVideo(url: "https://youtu.be/dQw4w9WgXcQ", tabTitle: "")?.thumbnails.map(\.absoluteString)
+                == ["https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg", "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg"])
+    }
+
+    @Test func aStillIsReadFromItsPicture() {
+        #expect(YouTubeControl.picture("data:image/jpeg;base64,aGVsbG8=") == Data("hello".utf8))
+        #expect(YouTubeControl.picture("") == nil && YouTubeControl.picture("data:,") == nil)
     }
 }

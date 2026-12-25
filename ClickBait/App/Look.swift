@@ -9,9 +9,9 @@ enum Look {
         /// The companion's pills: answers, problems, guide labels (`TinyPill`, `GuidePill`).
         static let pill: CGFloat = 11
         /// Small tiles in the notch: the cover, shelf rows and the file drop.
-        static let tile: CGFloat = 12
+        static let tile: CGFloat = 8
         /// The notch's cards (`NotchCard`).
-        static let card: CGFloat = 20
+        static let card: CGFloat = 12
     }
 
     enum Motion {
@@ -22,10 +22,7 @@ enum Look {
         /// The island opening, and changing tabs (`NotchPanel.openSpring`).
         static let open = Animation.spring(response: NotchPanel.openSpring.response,
                                            dampingFraction: NotchPanel.openSpring.damping)
-        /// The island closing: a quick ease-out (`NotchPanel.closeCurve`).
-        static let close: Animation = {
-            let c = NotchPanel.closeCurve
-            return .timingCurve(c.x1, c.y1, c.x2, c.y2, duration: c.duration)
-        }()
+        /// A small card growing into what it opens, and back (Toolbox's tools, Lookup).
+        static let grow = Animation.spring(response: 0.46, dampingFraction: 0.84)
     }
 }

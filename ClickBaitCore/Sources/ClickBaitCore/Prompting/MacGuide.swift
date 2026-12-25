@@ -12,7 +12,7 @@ public enum MacGuide {
         public let phrases: [String]
         /// The app the clicks happen in; nil for the menu bar and system shortcuts (any app).
         public let app: String?
-        /// (what to click or press, what to tell the user).
+        /// (what to click or press, what to tell the user). "▾ Last Hour": a choice in a pop-up button.
         public let steps: [(target: String, instruction: String)]
     }
 
@@ -24,6 +24,9 @@ public enum MacGuide {
         guard let entry = entry(for: request, app: app) else { return nil }
         let names = Set(outline.flatMap { $0.components(separatedBy: " ▸ ") })
         let steps = entry.steps.map { step -> TutorialStep in
+            if step.target.hasPrefix("▾ ") {
+                return TutorialStep(target: String(step.target.dropFirst(2)), instruction: step.instruction, app: entry.app, inPopUp: true)
+            }
             let variants = step.target.components(separatedBy: "|")
             let target = variants.first(where: names.contains) ?? variants[0]
             let instruction = variants.count > 1 ? "Choose \(target)" : step.instruction
@@ -42,15 +45,39 @@ public enum MacGuide {
         ImpliedPointer.normalized(text).split(separator: " ").filter { !filler.contains(String($0)) }.joined(separator: " ")
     }
 
-    /// The entry for a request: an app the request names first ("…in Finder"), then the app in
+    /// Words that say nothing about the task: asking, getting there, joining words.
+    static let neutral: Set = ["how", "do", "does", "i", "can", "could", "would", "should", "will", "you", "to", "me", "show", "see", "view", "look",
+                               "find", "open", "get", "go", "take", "bring", "up", "in", "on", "of", "from", "with", "for", "into", "at", "and",
+                               "is", "are", "was", "it", "that", "where", "what", "whats", "which", "s", "ll", "d", "m", "want", "need", "help",
+                               "like", "just", "now", "here", "there", "walk", "through", "teach", "using", "use", "via", "hey", "deckhand",
+                               "browsing", "browser", "web", "mac", "app", "1", "one", "some", "again", "quickly"]
+    /// One word for the same thing, on both sides.
+    static let same = ["delete": "clear", "erase": "clear", "remove": "clear", "wipe": "clear", "past": "last", "previous": "last",
+                       "hours": "hour", "centre": "center"]
+
+    static func words(_ text: String) -> [String] { plain(text).split(separator: " ").map { same[String($0)] ?? String($0) } }
+
+    /// What `request` asks for beyond `known`: nothing left means `known` is the whole task.
+    public static func leftOver(_ request: String, beyond known: [String]) -> [String] {
+        let covered = Set(known.flatMap(words))
+        return words(request).filter { !covered.contains($0) && !neutral.contains($0) }
+    }
+
+    /// The entry for a request, only when it is the whole request: "clear the last hour of history in
+    /// Safari" has "history" in it, and was walked to Show All History and called done (user's report,
+    /// 2026-12-26). Anything left over goes to the planner. Then: an app the request names first ("…in Finder"), then the app in
     /// front ("my downloads" in Chrome is Chrome's, not Finder's: 2026-10-25), then any; the
     /// longest matching phrase within that.
     static func entry(for request: String, app: String? = nil) -> Entry? {
-        let spoken = " " + plain(request) + " "
+        let spoken = " " + plain(request) + " ", asked = Set(words(request))
         let front = app?.lowercased()
         var matches: [(length: Int, entry: Entry)] = []
         for entry in entries {
-            let longest = entry.phrases.map(plain).filter { !$0.isEmpty && spoken.contains(" " + $0 + " ") }.map(\.count).max()
+            let named = [entry.app ?? ""] + entry.steps.map(\.target)
+            let longest = entry.phrases.filter { phrase in
+                let wanted = Set(words(phrase))
+                return !wanted.isEmpty && wanted.isSubset(of: asked) && leftOver(request, beyond: named + [phrase]).isEmpty
+            }.map { plain($0).count }.max()
             if let longest { matches.append((longest, entry)) }
         }
         func names(_ entry: Entry) -> [String] {
@@ -71,7 +98,7 @@ public enum MacGuide {
         let scored = entries.compactMap { entry -> (Int, String)? in
             let shared = entry.phrases.map { phrase in phrase.split(separator: " ").filter { words.contains(String($0)) }.count }.max() ?? 0
             guard shared > 0 else { return nil }
-            let path = entry.steps.map { $0.target.replacingOccurrences(of: "|", with: " or ") }.joined(separator: " → ")
+            let path = entry.steps.map { $0.target.replacingOccurrences(of: "|", with: " or ").replacingOccurrences(of: "▾ ", with: "") }.joined(separator: " → ")
             let bonus = entry.app?.lowercased() == lowerApp ? 1 : 0
             return (shared * 2 + bonus, "\(entry.app ?? "Any app"): \(entry.phrases[0]) — \(path)")
         }
@@ -161,9 +188,19 @@ public enum MacGuide {
                       ("Show all filename extensions", "Tick Show all filename extensions")]),
     ]
 
+    /// Safari's Clear History… asks how far back (names from its own files, macOS 27).
+    private static func clearing(_ period: String) -> [(target: String, instruction: String)] {
+        [("History", "Open the History menu"), ("Clear History…", "Choose Clear History…"),
+         ("▾ " + period, "Set it to \(period)"), ("Clear History", "Click Clear History")]
+    }
+
     static let safari: [Entry] = [
         Entry(phrases: ["clear safari history", "clear history in safari", "clear history", "clear browsing history"], app: "Safari",
               steps: [("History", "Open the History menu"), ("Clear History…", "Choose Clear History…")]),
+        Entry(phrases: ["clear last hour history", "clear last hour"], app: "Safari", steps: clearing("Last Hour")),
+        Entry(phrases: ["clear today history", "clear todays history"], app: "Safari", steps: clearing("Today")),
+        Entry(phrases: ["clear today yesterday history", "clear last two days history", "clear last 2 days history"], app: "Safari",
+              steps: clearing("Today and Yesterday")),
         Entry(phrases: ["safari private window", "private window", "private browsing"], app: "Safari",
               steps: [("File", "Open the File menu"), ("New Private Window", "Choose New Private Window")]),
         Entry(phrases: ["safari extensions"], app: "Safari",

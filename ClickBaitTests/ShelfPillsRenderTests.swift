@@ -23,22 +23,6 @@ struct ShelfPillsRenderTests {
         try data.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["CLICKBAIT_RENDER_DIR"]!).appending(path: "shelf-pills.png"))
     }
 
-    @Test func renderAirDropBean() throws {
-        let row = HStack(spacing: 22) {
-            BeanFace(mood: .idle, eyes: Bean.eyes(for: .idle, avoiding: nil), size: 40)
-            AirDropBean(look: .ready, size: 40)
-            AirDropBean(look: .eager, size: 40)
-            AirDropBean(look: .problem, size: 40)
-        }
-        .padding(16)
-        .background(Color(red: 0x14 / 255, green: 0x15 / 255, blue: 0x18 / 255))
-        let renderer = ImageRenderer(content: row)
-        renderer.scale = 3
-        let image = try #require(renderer.nsImage)
-        let data = try #require(NSBitmapImageRep(data: image.tiffRepresentation!)?.representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["CLICKBAIT_RENDER_DIR"]!).appending(path: "airdrop-bean.png"))
-    }
-
     @Test func renderTimer() throws {
         let view = NotchTimerView(interactive: false)
             .frame(width: 600, height: 110)
@@ -73,22 +57,6 @@ struct ShelfPillsRenderTests {
         let image = try #require(renderer.nsImage)
         let data = try #require(NSBitmapImageRep(data: image.tiffRepresentation!)?.representation(using: .png, properties: [:]))
         try data.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["CLICKBAIT_RENDER_DIR"]!).appending(path: "volume.png"))
-    }
-
-    @Test func renderGallery() throws {
-        let model = NotchController.Model(note: NotchController.Note(text: "", save: { _ in }))
-        let view = VStack(spacing: 14) {
-            // The tiles at the notch's real content size: `gridSize` less the 12 sides, 36 header, 8 top, 12 bottom.
-            GalleryView(model: model, settings: AppSettings())
-                .frame(width: GalleryPage.gridSize.width - 24, height: GalleryPage.gridSize.height - 8 - 36 - 12, alignment: .top)
-                .border(Color.red.opacity(0.5))
-        }
-        .padding(12).background(Color.black)
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = 2
-        let image = try #require(renderer.nsImage)
-        let data = try #require(NSBitmapImageRep(data: image.tiffRepresentation!)?.representation(using: .png, properties: [:]))
-        try data.write(to: URL(fileURLWithPath: ProcessInfo.processInfo.environment["CLICKBAIT_RENDER_DIR"]!).appending(path: "gallery.png"))
     }
 
     @Test func renderMorning() throws {

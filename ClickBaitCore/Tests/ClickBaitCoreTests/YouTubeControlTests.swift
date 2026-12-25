@@ -28,6 +28,13 @@ struct YouTubeControlTests {
         #expect(YouTubeControl.seek(to: -4).contains("v.currentTime=0.0"))
     }
 
+    @Test func readsAndSetsTheVideosOwnVolume() {
+        #expect(YouTubeControl.parse("paused\u{1F}3.0\u{1F}200.0\u{1F}Chan\u{1F}u\u{1F}t\u{1F}45")?.volume == 45)
+        #expect(YouTubeControl.parse("paused\u{1F}3.0\u{1F}200.0\u{1F}Chan\u{1F}u\u{1F}t")?.volume == nil)
+        #expect(YouTubeControl.setVolume(72).contains("v.volume=0.72;v.muted=false"))
+        #expect(YouTubeControl.setVolume(-3).contains("v.volume=0.0;v.muted=true") && YouTubeControl.setVolume(140).contains("v.volume=1.0;"))
+    }
+
     @Test func theStateSaysWhichVideoIsPlaying() {
         let state = YouTubeControl.parse("playing\u{1F}3.0\u{1F}200.0\u{1F}Chan\u{1F}https://www.youtube.com/watch?v=abc&index=41")
         #expect(state?.url == "https://www.youtube.com/watch?v=abc&index=41")

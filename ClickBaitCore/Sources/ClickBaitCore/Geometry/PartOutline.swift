@@ -15,6 +15,14 @@ public struct PartOutline: Equatable, Sendable {
         self.radii = radii
     }
 
+    /// A box seen from its middle (a button, a menu item).
+    public init(width: Double, height: Double) {
+        radii = (0..<Self.directions).map { place in
+            let angle = Double(place) / Double(Self.directions) * 2 * .pi
+            return min(width / 2 / max(abs(cos(angle)), 1e-9), height / 2 / max(abs(sin(angle)), 1e-9))
+        }
+    }
+
     /// The edge's distance toward (`dx`, `dy`) (y up), between the two nearest directions.
     public func radius(toward dx: Double, _ dy: Double) -> Double {
         guard radii.count == Self.directions, dx != 0 || dy != 0 else { return 0 }

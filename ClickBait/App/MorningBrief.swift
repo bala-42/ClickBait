@@ -43,9 +43,10 @@ final class MorningBrief {
               force || MorningCards.isDue(now: Date(), lastShown: settings.morningCardsShown) else { return }
         running = true
         defer { running = false }
-        let name = NSFullUserName().split(separator: " ").first.map(String.init)
+        let name = AppSettings.callsYou()
         let facts = MemoryStore.shared.memory.notes.suffix(10).reversed().map(\.text)
-        let (reminders, events) = await Self.todayItems()
+        let found = await Self.items()
+        let (reminders, events) = (found.reminders.map(\.item), found.events.map(\.item))
         var text = MorningCards.plainGreeting(name: name, reminders: reminders, events: events, now: Date())
         if let brief = MorningCards.brief(reminders: reminders, events: events, facts: facts, now: Date(), name: name) {
             var ask = AskRequest(question: "Good morning", screenshotJPEG: Data(), screenshotWidth: 0, screenshotHeight: 0,
@@ -70,40 +71,60 @@ final class MorningBrief {
         _ = try? await store.requestFullAccessToEvents()
     }
 
-    /// Incomplete reminders due by the end of today, if allowed.
+    /// Incomplete reminders due on `day` (today: overdue ones too), and its events, if allowed.
     /// These EventKit callbacks may run off-main. Keep the whole EventKit read in nonisolated
     /// helpers so their completion closures do not inherit MorningBrief's MainActor isolation.
-    nonisolated static func todayItems() async -> (reminders: [MorningCards.Item], events: [MorningCards.Item]) {
+    nonisolated static func items(on day: Date = .now) async -> (reminders: [AgendaEntry], events: [AgendaEntry]) {
         let store = EKEventStore()
-        let reminders = await reminders(in: store)
-        let events = events(in: store)
+        let reminders = await reminders(on: day, in: store)
+        let events = events(on: day, in: store)
         return (reminders, events)
     }
 
-    nonisolated private static func reminders(in store: EKEventStore) async -> [MorningCards.Item] {
+    nonisolated private static func reminders(on day: Date, in store: EKEventStore) async -> [AgendaEntry] {
         guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess,
-              let end = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date())) else { return [] }
-        let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: end, calendars: nil)
+              let span = Calendar.current.dateInterval(of: .day, for: day) else { return [] }
+        let start = Calendar.current.isDateInToday(day) ? nil : span.start, end = span.end
+        let predicate = store.predicateForIncompleteReminders(withDueDateStarting: start, ending: end, calendars: nil)
         return await withCheckedContinuation { continuation in
             store.fetchReminders(matching: predicate) { found in
                 let items = (found ?? []).map { reminder in
-                    MorningCards.Item(title: reminder.title ?? "", time: reminder.dueDateComponents?.date)
+                    // No hour: due that day, at no time.
+                    AgendaEntry(kind: .reminder, key: reminder.calendarItemIdentifier, title: reminder.title ?? "",
+                                date: reminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) } ?? span.start,
+                                timed: reminder.dueDateComponents?.hour != nil, editable: reminder.calendar?.allowsContentModifications ?? false)
                 }
                 continuation.resume(returning: items.filter { !$0.title.isEmpty })
             }
         }
     }
 
-    /// Today's events, in order, if allowed; all-day ones without a time.
-    nonisolated private static func events(in store: EKEventStore) -> [MorningCards.Item] {
+    /// The days of `month` with an event, and its public holidays here, if allowed.
+    nonisolated static func markedDays(in month: Date) async -> (busy: Set<Int>, off: Set<Int>) {
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess,
+              let span = Calendar.current.dateInterval(of: .month, for: month) else { return ([], []) }
+        let store = EKEventStore()
+        let (shown, holidays) = HolidayCalendars.shown(in: store)
+        guard !shown.isEmpty else { return ([], []) }  // none would mean every one
+        return store.events(matching: store.predicateForEvents(withStart: span.start, end: span.end, calendars: shown)).reduce(into: ([], [])) { found, event in
+            let days = MonthGrid.days(from: event.startDate, to: event.endDate, in: month, calendar: .current)
+            if holidays.contains(event.calendar.calendarIdentifier) { found.off.formUnion(days) } else { found.busy.formUnion(days) }
+        }
+    }
+
+    /// The day's events, in order, if allowed; all-day ones without a time.
+    nonisolated private static func events(on day: Date, in store: EKEventStore) -> [AgendaEntry] {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return [] }
-        let start = Calendar.current.startOfDay(for: Date())
-        guard let end = Calendar.current.date(byAdding: .day, value: 1, to: start) else { return [] }
-        return store.events(matching: store.predicateForEvents(withStart: start, end: end, calendars: nil))
+        guard let span = Calendar.current.dateInterval(of: .day, for: day) else { return [] }
+        let (shown, holidays) = HolidayCalendars.shown(in: store)
+        guard !shown.isEmpty else { return [] }  // none would mean every one
+        return store.events(matching: store.predicateForEvents(withStart: span.start, end: span.end, calendars: shown))
             .sorted { $0.startDate < $1.startDate }
             .compactMap { event in
                 guard let title = event.title, !title.isEmpty else { return nil }
-                return MorningCards.Item(title: title, time: event.isAllDay ? nil : event.startDate)
+                return AgendaEntry(kind: .event, key: event.eventIdentifier ?? "", title: title, date: event.startDate, timed: !event.isAllDay,
+                                   editable: event.calendar?.allowsContentModifications ?? false,
+                                   holiday: event.calendar.map { holidays.contains($0.calendarIdentifier) } ?? false)
             }
     }
 }

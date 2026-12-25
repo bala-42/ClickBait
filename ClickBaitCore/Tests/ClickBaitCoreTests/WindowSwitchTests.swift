@@ -2,6 +2,12 @@ import Testing
 @testable import ClickBaitCore
 
 struct WindowSwitchTests {
+    @Test func itsKeyIsCommandTab() {
+        #expect(WindowSwitch.opens(command: true, option: false, control: false))
+        #expect(!WindowSwitch.opens(command: false, option: true, control: false))  // ⌥⇥ is the app's again
+        #expect(!WindowSwitch.opens(command: true, option: true, control: false) && !WindowSwitch.opens(command: true, option: false, control: true))
+    }
+
     @Test func picksAndMoves() {
         let windows = [
             WindowSwitch.Window(id: 1, pid: 10, layer: 0, width: 800, height: 600, title: "Notes"),

@@ -73,7 +73,10 @@ public struct ShakeDetector: Sendable {
     /// When each leg began, within `window`: the first leg, then each turn.
     private var turns: [Double] = []
 
-    public init() {}
+    private let leg: Double
+
+    /// `leg`: how far each way counts.
+    public init(leg: Double = Self.minLeg) { self.leg = leg }
 
     public mutating func reset() {
         anchorX = nil
@@ -90,7 +93,7 @@ public struct ShakeDetector: Sendable {
         }
         let moved = x - anchor
         if direction == 0 {
-            if abs(moved) >= Self.minLeg {
+            if abs(moved) >= leg {
                 direction = moved > 0 ? 1 : -1
                 anchorX = x
                 turns.append(time)  // the first leg counts toward the window too
@@ -102,7 +105,7 @@ public struct ShakeDetector: Sendable {
             anchorX = x
             return false
         }
-        guard abs(moved) >= Self.minLeg else { return false }
+        guard abs(moved) >= leg else { return false }
         direction = -direction
         anchorX = x
         turns.append(time)

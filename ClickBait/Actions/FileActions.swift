@@ -182,6 +182,12 @@ enum FileActions {
     /// voice or typing, shows the archive's insides, not just a summary.
     nonisolated(unsafe) static var onPeek: (@MainActor ([URL]) -> Void)?
 
+    /// What's in an archive, a line each ("" when it can't be read).
+    static func listed(_ archive: URL) -> String {
+        guard let result = try? run("/usr/bin/tar", ["-tvf", archive.path] + noPassword), result.status == 0 else { return "" }
+        return ArchiveListing.entries(result.output).filter { !$0.isFolder }.map { "\($0.path) (\(FileSize.label($0.bytes)))" }.joined(separator: "\n")
+    }
+
     private static func peek(_ files: [URL]) throws -> (String, [URL]) {
         let archives = files.filter(isArchive)
         guard !archives.isEmpty else { throw FileActionError.unsupported("None of the selected files are archives.") }
@@ -509,6 +515,25 @@ enum FileActions {
         return ("\(copying ? "Copied" : "Moved") \(count(results)) to \(placeName)\(note)", results)
     }
 
+    /// Each file into `folder`, never over another (a clash gets a number): where each went, and what
+    /// stopped the rest.
+    static func move(_ files: [URL], to folder: URL) -> (moved: [(from: URL, to: URL)], problem: String?) {
+        var moved: [(from: URL, to: URL)] = [], problem: String?
+        for file in files {
+            do {
+                if let to = try transfer([file], to: folder, named: "", copying: false).1.first { moved.append((file, to)) }
+            } catch { problem = error.localizedDescription }
+        }
+        return (moved, problem)
+    }
+
+    /// Back where they were, unless something else is there now. How many went.
+    static func putBack(_ moved: [(from: URL, to: URL)]) -> Int {
+        moved.filter { file in
+            !FileManager.default.fileExists(atPath: file.from.path) && (try? FileManager.default.moveItem(at: file.to, to: file.from)) != nil
+        }.count
+    }
+
     /// Renames the one selected item, keeping its extension unless the new name has one.
     private static func rename(_ files: [URL], to name: String) throws -> (String, [URL]) {
         guard files.count == 1, let file = files.first else {
@@ -598,7 +623,7 @@ enum FileActions {
         return (parts.joined(separator: "; "), outputs)
     }
 
-    /// JPEG 80% at most 2560 px; with a target, lower quality, then smaller sides, until it fits
+    /// JPEG 80% at most 2560 px; with a target, from full size at 92%, lower quality, then smaller sides, until it fits
     /// (the smallest tried is kept when nothing does).
     private static func shrinkImage(_ file: URL, base: String, in folder: URL, under target: Int64? = nil) throws -> URL {
         guard let source = CGImageSourceCreateWithURL(file as CFURL, nil),
@@ -609,7 +634,7 @@ enum FileActions {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,  // bake in rotation
-            kCGImageSourceThumbnailMaxPixelSize: min(max(width, height), 2560),
+            kCGImageSourceThumbnailMaxPixelSize: target == nil ? min(max(width, height), 2560) : max(width, height),
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
             throw FileActionError.failed("couldn't read \(file.lastPathComponent)")
@@ -623,13 +648,13 @@ enum FileActions {
             CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
             return CGImageDestinationFinalize(destination) ? data as Data : nil
         }
-        var best = encode(image, quality: 0.8)
+        var best = encode(image, quality: target == nil ? 0.8 : 0.92)
         if let target, (best?.count ?? 0) > target {
             let longest = max(image.width, image.height)
             search: for side in [1.0, 0.75, 0.55, 0.4, 0.28, 0.2] {
                 let size = max(64, Int(Double(longest) * side))
                 guard let scaled = CGImageSourceCreateThumbnailAtIndex(source, 0, (options.merging([kCGImageSourceThumbnailMaxPixelSize: size]) { $1 }) as CFDictionary) else { continue }
-                for quality in hasAlpha ? [1.0] : [0.7, 0.55, 0.4, 0.28] {
+                for quality in hasAlpha ? [1.0] : [0.8, 0.7, 0.55, 0.4, 0.28] {
                     guard let data = encode(scaled, quality: quality) else { continue }
                     if data.count < (best?.count ?? .max) { best = data }
                     if data.count <= target { break search }

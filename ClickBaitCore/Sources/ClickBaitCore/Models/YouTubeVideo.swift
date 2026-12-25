@@ -36,8 +36,9 @@ public struct YouTubeVideo: Equatable, Sendable {
         self.title = Self.cleaned(tabTitle)
     }
 
-    /// The 16:9 thumbnail (no letterbox bars, unlike hqdefault's 4:3).
-    public var thumbnail: URL { URL(string: "https://i.ytimg.com/vi/\(id)/mqdefault.jpg")! }
+    /// Its 16:9 thumbnails (no letterbox bars, unlike hqdefault's 4:3), sharpest first: 1280 wide,
+    /// which old or small videos don't have, then 320.
+    public var thumbnails: [URL] { ["maxresdefault", "mqdefault"].map { URL(string: "https://i.ytimg.com/vi/\(id)/\($0).jpg")! } }
 
     /// "(3) Song - YouTube" → "Song".
     static func cleaned(_ title: String) -> String {

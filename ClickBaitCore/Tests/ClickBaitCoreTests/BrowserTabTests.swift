@@ -54,4 +54,14 @@ struct BrowserTabTests {
         #expect(page.site == "en.wikipedia.org")
         #expect(!page.safariReturnScript.contains("youtube.com/watch"))
     }
+
+    /// "take me there" for a tab only macOS names (user's report, 2026-12-26).
+    @Test func findsThePlayingTabByItsName() {
+        let tabs = ["Inbox", "Song live reaction - YouTube", "(2) Song - YouTube", "▶ Night  Drive by Someone | SoundCloud"].enumerated().map {
+            BrowserTab(browser: .chrome, windowID: 1, tab: $0.offset, title: $0.element, url: "https://example.com/\($0.offset)")
+        }
+        #expect(BrowserTab.playing("Song", in: tabs)?.tab == 2)  // its own name before one that only has it inside
+        #expect(BrowserTab.playing("night drive", in: tabs)?.tab == 3)
+        #expect(BrowserTab.playing("box", in: tabs) == nil && BrowserTab.playing(" ", in: tabs) == nil && BrowserTab.playing("Elsewhere", in: tabs) == nil)
+    }
 }

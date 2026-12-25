@@ -73,32 +73,19 @@ final class OverlayController {
         return CGPoint(x: topLeft.x + Self.triangleInContent, y: topLeft.y - Self.triangleInContent)
     }
 
-    /// The peel, after HeyClicky's spawn (`AgentDock.spawn`): a copy of the companion in the
-    /// job's colour grows at the cursor (0.1 s), then flies the arc into its tile (0.55 s),
-    /// shrinking and turning upright as it lands, while the real companion pops back in at
-    /// the cursor (Azure, listening) as the copy sets off. All of it is Core Animation
-    /// keyframes sampled from `AgentDock.spawn`: nothing in SwiftUI changes per frame.
-    /// Reduce Motion, or a tile on another display: no flight (the tile fades in).
-    func peel(to target: CGPoint?, tone: CompanionTone, completion: @escaping @MainActor () -> Void) {
+    /// The peel (user's ask, 2026-12-25: no tile): a copy of the companion in the job's colour flies past
+    /// the notch's handle and off the top of the screen (`AgentDock.launch`), while the real one pops
+    /// back in at the cursor as the copy sets off. All of it is Core Animation keyframes: nothing in
+    /// SwiftUI changes per frame. Reduce Motion: no flight.
+    func peel(tone: CompanionTone) {
         let start = companionTriangleCenter
-        // The safe fallback (`AgentDock.PeelMotion.inPlace`): the companion pops straight back,
-        // the tile fades in on its own; the job is unaffected.
-        let popInPlace = { [model] in
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let screen = NSScreen.screens.first(where: { NSMouseInRect(start, $0.frame, false) }) else {
             model.companionPopDelay = AgentDock.freshCompanionDelay(.inPlace)
             model.companionPop &+= 1
-            completion()
-        }
-        let sameDisplay = target.map { target in
-            let source = NSScreen.screens.first(where: { $0.frame.contains(start) })
-            return source != nil && source?.frame == NSScreen.screens.first(where: { $0.frame.contains(target) })?.frame
-        } ?? false
-        let motion = AgentDock.peelMotion(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-                                          hasSlot: target != nil, sameDisplay: sameDisplay)
-        guard motion == .flight, let target else {
-            Log.app.notice("Peel shown in place (no flight)")
-            popInPlace()
             return
         }
+        let target = CGPoint(x: screen.frame.midX, y: screen.frame.maxY + 40)
 
         // Room for the triangle at 2× with its glow and the swell.
         let size = CGSize(width: 96, height: 96)
@@ -110,8 +97,7 @@ final class OverlayController {
         guard let stageLayer = host.superview?.layer, let contentLayer = host.layer else {
             // Nothing to animate: don't leave the unused stage behind.
             stage.panel.close()
-            Log.app.notice("Peel shown in place: no layer to animate")
-            popInPlace()
+            Log.app.notice("Peel not shown: no layer to animate")
             return
         }
         model.companionPopDelay = AgentDock.freshCompanionDelay(.flight)
@@ -123,11 +109,11 @@ final class OverlayController {
         let flightID = UUID()
         peelFlightStages[flightID] = stage
         let initial = stageLayer.sublayerTransform
-        let duration = AgentDock.growTime + AgentDock.flightTime
+        let duration = AgentDock.growTime + AgentDock.launchTime
         let samples = 40
         let times = (0...samples).map { Double($0) / Double(samples) }
         let frames = times.map {
-            AgentDock.spawn(at: $0 * duration, from: Point(x: start.x, y: start.y), to: Point(x: target.x, y: target.y))
+            AgentDock.launch(at: $0 * duration, from: Point(x: start.x, y: start.y), to: Point(x: target.x, y: target.y))
         }
         let travel = CAKeyframeAnimation(keyPath: "sublayerTransform")
         travel.values = frames.map { frame in
@@ -140,7 +126,7 @@ final class OverlayController {
             NSValue(caTransform3D: CATransform3DRotate(CATransform3DMakeScale(frame.scale, frame.scale, 1),
                                                        -frame.angle * .pi / 180, 0, 0, 1))
         }
-        // Gone into its tile on the last frames, where the tile's own triangle sits.
+        // Gone as it leaves the screen: another display may be above.
         let fade = CAKeyframeAnimation(keyPath: "opacity")
         fade.values = [1, 1, 0]
         fade.keyTimes = [0, NSNumber(value: AgentDock.copyFadeStart), 1]
@@ -160,7 +146,6 @@ final class OverlayController {
             panel?.orderOut(nil)
             panel?.close()
             self?.peelFlightStages.removeValue(forKey: flightID)
-            completion()
         }
         stageLayer.add(travel, forKey: "peel-travel")
         contentLayer.add(shape, forKey: "peel-shape")
@@ -545,10 +530,28 @@ final class OverlayController {
     /// Where the companion's fade is heading (the panel's own alpha lags while animating).
     private var companionAlpha: CGFloat = 1
 
+    /// The drop ring draws the companion in its middle.
+    private var ringOpen = false
+    func setRingOpen(_ open: Bool) {
+        ringOpen = open
+        updateVisibility()
+    }
+
+    private var ringDoneTask: Task<Void, Never>?
+    /// The companion is Shamrock for a while after a drop on the ring (user's ask, 2026-12-26).
+    func showRingDone(for time: Duration) {
+        model.ringDone = true
+        ringDoneTask?.cancel()
+        ringDoneTask = Task { [weak self] in
+            try? await Task.sleep(for: time)
+            if !Task.isCancelled { self?.model.ringDone = false }
+        }
+    }
+
     private func setCompanionHidden(_ hidden: Bool) {
         guard let panel = bubblePanel else { return }
         // While guiding, the triangle is the answer: it never hides.
-        let alpha: CGFloat = hidden && model.bubble == .idle && guide == nil && !model.isSnipping ? 0 : 1
+        let alpha: CGFloat = ringOpen ? 0 : hidden && model.bubble == .idle && guide == nil && !model.isSnipping && model.holdStart == nil ? 0 : 1
         guard alpha != companionAlpha else { return }
         companionAlpha = alpha
         // A quick fade rather than vanishing in one frame.
@@ -606,6 +609,12 @@ final class OverlayController {
         dismissTask?.cancel()
         model.bubble = .idle
         setCompanionHidden(false)
+    }
+
+    /// The pointer is on the notch's handle, or has left it: the companion's circle.
+    func setHolding(_ on: Bool) {
+        model.holdStart = on ? .now : nil
+        if on { setCompanionHidden(false) }
     }
 
     /// Strawberry Red while the user marks part of the screen (hold ⌥⌘).
@@ -877,6 +886,8 @@ final class OverlayController {
         let length = hypot(direction.dx, direction.dy)
         direction = length > 1 ? CGVector(dx: direction.dx / length, dy: direction.dy / length) : CGVector(dx: -0.7071, dy: 0.7071)
         let outline = guide.targets[guide.index].outline
+        // A walkthrough's wide target (a menu item) is pointed at from its end.
+        if guide.isTutorial, outline != nil { direction = CGVector(dx: direction.dx < 0 ? -1 : 1, dy: 0) }
         let reach = 40 + (outline?.radius(toward: direction.dx, direction.dy) ?? 0)
         let spot = CGPoint(x: point.x + direction.dx * reach, y: point.y + direction.dy * reach)
         if let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }),

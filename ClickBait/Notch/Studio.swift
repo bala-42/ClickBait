@@ -212,6 +212,35 @@ final class StudioModel {
         floating = defaults.bool(forKey: Key.floating)
         if let at = defaults.array(forKey: Key.floatAt) as? [Double], at.count == 2 { floatAt = CGPoint(x: at[0], y: at[1]) }
         text = (try? String(contentsOf: Self.scriptFile, encoding: .utf8)) ?? ""
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { usePitch() }
+    }
+
+    /// What's in the prompter until you bring your own script: Deckhand, in about a minute
+    /// (user's ask, 2026-12-25).
+    static let pitchName = "Deckhand in a minute"
+    static let pitch = """
+        # The problem
+        Your Mac can do almost anything. But the thing you need is always somewhere else: another app, another window, another tab.
+
+        # Meet Deckhand
+        Deckhand puts it all in one place: the top of your screen. Move your pointer there, and a deck of cards fans out.
+
+        # What it does
+        See your day, and add a reminder. Control the song that's playing. Drop in files and notes, and pick them up later. Ask a question and get an answer. Check your Mac's health, or keep an eye on your coding agents.
+
+        # For presenting
+        And the words I'm reading now? They're in Deckhand too. They sit right under my camera, follow my voice, and stay hidden when I share my screen.
+
+        # Private
+        It's built to run on your Mac. Going online is your choice. And the code is open, so you can check.
+
+        # The close
+        Less hunting. More doing. That's Deckhand: every tool you need, one move away.
+        """
+
+    func usePitch() {
+        (name, text, offset, problem) = (Self.pitchName, Self.pitch, 0, nil)
+        UserDefaults.standard.set(name, forKey: Key.name)
     }
 
     /// The file types a script can come from.
@@ -423,6 +452,7 @@ final class StudioModel {
     }
 
     private func scheduleSave() {
+        guard NSClassFromString("XCTestCase") == nil else { return }  // tests must not write over the user's script
         saveTask?.cancel()
         let text = text
         saveTask = Task {

@@ -71,3 +71,38 @@ AI Agents page, notch bubbles, gallery, timer and Claude Code / Codex usage read
 Vorssaint's design and approach (the `get_usage` control request, `codex app-server`'s
 `account/read`, reading session logs for counters only), written anew for ClickBait.
 The volume mixer follows Vorssaint's (a process tap per app, no driver), written anew for ClickBait.
+
+## Veylit
+
+Toolbox's Undo (`FileMoves`, `UndoHistory`) and Devices (`BluetoothDevices`) are adapted from Veylit (https://github.com/code-savan/veylit, commit 53af959), and changed: Undo is off until turned on and kept in memory only; devices are read only while their card is open.
+
+```
+MIT License
+
+Copyright (c) 2026 Veylit contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## FluidAudio and Parakeet
+
+Speech-to-text with Parakeet runs through FluidAudio (https://github.com/FluidInference/FluidAudio, 0.18.8), licensed under
+the Apache License 2.0. The model, downloaded only when the user clicks Download, is FluidInference/parakeet-ultra-coreml: a
+Core ML conversion of moondream/parakeet-ultra, itself trained from NVIDIA's parakeet-tdt-0.6b-v3 (CC BY 4.0,
+https://creativecommons.org/licenses/by/4.0/).

@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let chat = ChatController()
     /// The notch's own Ask conversation, separate from the overlay chat.
     private let notchChat = NotchChat()
+    private let stepTracker = StepTracker()
     private let agents = AgentWatcher()
     private let health = HealthWatcher()
     private let nextUp = NextUpWatcher()
@@ -46,6 +47,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var offeredPeeks: Set<URL> = []
     private let confirm = ConfirmController()
     private let escape = InputInterceptor()
+    /// Shake while dragging: the companion opens into the file options.
+    private lazy var dropRing = DropRingController(shelf: notch.shelf, overlay: overlay, confirm: confirm,
+                                                   allowed: { [weak self] in self.map { $0.notch.model.state != .expanded && !CleaningMode.shared.on } ?? false },
+                                                   ask: { [weak self] files in
+                                                       guard let self else { return }
+                                                       notchChat.ask(about: files)
+                                                       notch.showLookup()
+                                                   })
     /// The "let's see! / later." pill is up.
     private var readyPillShown = false
     /// Where the companion was at the last hotkey press: the chat's place.
@@ -55,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var onboardingWindow = OnboardingWindowController(permissions: permissions, settings: settings, speech: speech)
 
     static func main() {
+        LidSleep.holdIfAsked()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         shared = delegate
@@ -159,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.appearance = NSAppearance(named: .darkAqua)  // dark sheets, whatever the Mac's look; the notes stay light
         guard !Self.isHostingTests else { return }
         NSApp.mainMenu = Self.mainMenu()
         dictation.noteTarget = { [weak self] in
@@ -185,7 +196,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.coordinator.runDebugCapsuleTest()
                 #endif
             },
-            onShowCapsule: { [weak self] in self?.capsules.expand($0) }
+            onShowCapsule: { [weak self] in self?.notch.showJob($0) }
         )
         self.statusBar = statusBar
         statusBar.onToggleNotch = { [weak self] in self?.notch.setEnabled($0) }
@@ -220,7 +231,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         #endif
-        notch.model.mood = { [overlay] in overlay.model.beanMood }
+        notch.model.mood = { [overlay] in overlay.model.markMood }
+        notch.model.onHold = { [overlay] in overlay.setHolding($0) }
         overlay.onGuide = { [weak self] in self?.notch.makeRoom() }
         // The worst thing wrong right now (`HealthLadder`), read each time the menu or the notch opens.
         // A permission counts as off only once refused: Microphone not asked yet is asked on first use.
@@ -248,29 +260,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 : !options.onBattery && VisionOptions.onBatteryPower ? "I read them while the Mac is plugged in" : nil
             return (settings.notchNote, options, why)
         }
-        notchChat.model.onClose = { [weak self] in self?.notch.model.tab = .home }  // put away, kept
-        // New chat: a fresh Ask, staying on the Ask tab (it went Home: "should just restart ask").
-        notchChat.model.onClear = { [weak self] in
-            self?.notchChat.clear()
-            self?.notch.model.chatting = false
+        notchChat.plan = { [weak self] question in
+            if !CGPreflightScreenCaptureAccess() {
+                self?.overlay.showShortAnswer("to be shown how, allow Screen Recording in Settings")
+            }
+            return await self?.coordinator.planForLookup(question)
+        }
+        notch.model.walk = { [weak self] steps in
+            guard let self else { return }
+            guard !coordinator.isBusy else { return overlay.showShortAnswer("one thing at a time") }
+            coordinator.resumeWalkthrough(steps)
         }
         notch.model.chat = notchChat.model
-        notch.model.ask = { [weak self] text in
-            guard let self else { return }
-            notch.model.chatting = true
-            notchChat.send(text)
-        }
         notch.start()
         coordinator.backgroundJobs = backgroundJobs
         backgroundJobs.onDone = { [weak self] _ in
             guard let self else { return }
             SoundCues.play(.done, enabled: settings.soundCues)
-            // The dock comes out to show it (a follow-up in a card too, which had no pill),
-            // then folds away again when left alone (user's ask, 2026-10-25).
-            capsules.summon()
         }
         backgroundJobs.onChange = { [weak self] entries in
-            self?.capsules.sync(entries)
             self?.statusBar?.updateBackgroundJobs(entries)
             self?.notch.jobsChanged(entries)
             self?.announceFinished(entries)
@@ -279,6 +287,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         capsules.onStop = { [weak self] in self?.backgroundJobs.stop($0) }
         capsules.onDismiss = { [weak self] in self?.backgroundJobs.remove($0) }
         notch.model.goToJob = { [weak self] in self?.capsules.onGoThere?($0) }
+        notch.model.askJob = { [weak self] in self?.capsules.onSuggestion?($0, $1) }
+        notch.model.seenJob = { [weak self] in self?.capsules.onSeen?($0) }
         notch.model.removeJob = { [weak self] id in
             guard let self else { return }
             if backgroundJobs.entries.first(where: { $0.id == id })?.job.isWorking == true { backgroundJobs.stop(id) } else { backgroundJobs.remove(id) }
@@ -312,9 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // 2026-10-25). The walkthrough and the parts tour still need the window.
             if text != PeelRule.walkthroughResumePrompt, text != PeelRule.suggestedPartsPrompt {
                 coordinator.nextTypedIsDetailed = text == PeelRule.tellMorePrompt
-                capsules.followUp(id, .tap(.text))
-                capsules.followUp(id, .draft(text))
-                capsules.followUp(id, .submit)
+                if let problem = coordinator.askInBackground(text, jobID: id) { overlay.showShortAnswer(problem) }
                 return
             }
             goThere(id) { [weak self] in
@@ -346,10 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return [] }
             let messages = chat.stash()
             backgroundJobs.setChatMessages(messages, for: job.id)
-            let index = backgroundJobs.entries.firstIndex(where: { $0.id == job.id })
-            let target = index.flatMap { capsules.slotCenter(forIndex: $0) }
-            let tone = job.kind.tone
-            overlay.peel(to: target, tone: tone, completion: {})
+            overlay.peel(tone: job.kind.tone)
             return messages
         }
         coordinator.onPeelRefused = { [weak self] in self?.overlay.showShortAnswer("three's a crowd") }
@@ -379,12 +384,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         FileActions.onPeek = { archives in archives.first.map(ArchiveBrowser.shared.show) }
         // A shelf hover pill: straight away on that file (the click was the asking); a peek opens
         // the archive browser, the rest go to the dock and come back onto the shelf.
-        ShelfDrop.runAction = { [weak self] request, file in
+        ShelfDrop.runAction = { [weak self] request, files in
             guard let self else { return }
             Task { @MainActor in
-                _ = await self.coordinator.perform(request, speak: false, files: [file], quiet: request.name == "peek")
+                _ = await self.coordinator.perform(request, speak: false, files: files, quiet: request.name == "peek")
             }
         }
+        dropRing.start()
         coordinator.overlayQuietDone = { [weak self] in
             self?.overlay.endWorking()
             self?.overlay.dismissAnswer()
@@ -392,7 +398,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TakeMeThere.say = { [weak self] text in self?.overlay.showHoverHint(text) }
         StudioModel.brain = { [weak self] in self?.settings.ollamaModel ?? "" }
         // Studio's prompter shortcuts, only while it's up: ⌃⌘P, ⌃⌘↑ ↓, ⌃⌘← →.
-        WindowSwitcher.shared.enabled = { [weak self] in self?.settings.windowSwitcher ?? false }
+        // Without Screen Recording macOS gives no windows' names, so none would show: ⌘⇥ stays macOS's.
+        WindowSwitcher.shared.enabled = { [weak self] in (self?.settings.windowSwitcher ?? false) && CGPreflightScreenCaptureAccess() }
         WindowPictures.shared.blocked = { [weak self] bundleID in self?.settings.blocklist.isBlocked(bundleID: bundleID) ?? true }
         if settings.windowSwitcher { WindowPictures.shared.watch() }
         escape.onSwitcher = { key in WindowSwitcher.shared.handle(key) }
@@ -432,12 +439,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        // Opens a bubble page ("gallery", "gallery:watch", "timer", "volume"): live tests of fitting.
+        // Opens Toolbox, or a tile or tool in it ("toolbox", "toolbox:desk", "toolbox:timer"): live tests.
         DistributedNotificationCenter.default().addObserver(forName: .init("org.clickbait.debug.page"), object: nil, queue: .main) { [weak self] note in
-            let parts = (note.object as? String ?? "gallery").split(separator: ":").map(String.init)
+            let parts = (note.object as? String ?? "toolbox").split(separator: ":").map(String.init)
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.notch.debugOpen(tab: parts[0], page: parts.count > 1 ? parts[1] : nil)
+                self.notch.debugOpen(page: parts.count > 1 ? parts[1] : nil)
+            }
+        }
+        // Opens, clicks and pictures the live notch without the pointer (`NotchController.debugLive`).
+        DistributedNotificationCenter.default().addObserver(forName: .init("org.clickbait.debug.live"), object: nil, queue: .main) { [weak self] note in
+            guard let order = note.object as? String else { return }
+            MainActor.assumeIsolated {
+                // "ask:/a/file": as if dropped on the ring's Ask.
+                if order.hasPrefix("ask:") {
+                    guard let self else { return }
+                    self.notchChat.ask(about: [URL(fileURLWithPath: String(order.dropFirst(4)))])
+                    self.notch.showLookup()
+                } else { self?.notch.debugLive(order) }
             }
         }
         // Every window ScreenCaptureKit lists, all Spaces, logged: tuning the switcher's filter.
@@ -450,9 +469,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        // ⌥⇥ as if pressed, then Esc a moment later (nothing switches): live tests of the switcher.
+        // ⌘⇥ as if pressed, then Esc a moment later (nothing switches): live tests of the switcher.
         DistributedNotificationCenter.default().addObserver(forName: .init("org.clickbait.debug.switcher"), object: nil, queue: .main) { note in
-            let go = (note.object as? String) == "go"  // "go": ⌥ let go, so it switches
+            let go = (note.object as? String) == "go"  // "go": ⌘ let go, so it switches
             MainActor.assumeIsolated {
                 _ = WindowSwitcher.shared.handle(.tab(backwards: false))
                 Task { @MainActor in
@@ -485,7 +504,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Cleaning mode on ("start") or off ("stop"): live tests.
         DistributedNotificationCenter.default().addObserver(forName: .init("org.clickbait.debug.cleaning"), object: nil, queue: .main) { note in
             let start = (note.object as? String) == "start"
-            MainActor.assumeIsolated { if start { GalleryHooks.tool(.cleaning) } else { CleaningMode.shared.stop() } }
+            MainActor.assumeIsolated { if start { ToolHooks.tool(.cleaning) } else { CleaningMode.shared.stop() } }
         }
         // Next Up's view of the calendar, logged: live tests.
         DistributedNotificationCenter.default().addObserver(forName: .init("org.clickbait.debug.nextup"), object: nil, queue: .main) { [weak self] _ in
@@ -504,7 +523,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Uses a Capture tool ("screenshot", "recording", "text", "colour"): live tests.
         DistributedNotificationCenter.default().addObserver(forName: .init("org.clickbait.debug.tile"), object: nil, queue: .main) { note in
             guard let name = note.object as? String, let tool = CaptureTool(rawValue: name) else { return }
-            MainActor.assumeIsolated { GalleryHooks.capture(tool) }
+            MainActor.assumeIsolated { ToolHooks.capture(tool) }
         }
         // The morning greeting now, whatever the day: live tests.
         DistributedNotificationCenter.default().addObserver(forName: .init("org.clickbait.debug.morning"), object: nil, queue: .main) { [weak self] _ in
@@ -876,11 +895,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         overlay.onClick = { [weak self] point in self?.tutorial.noteClick(point) }
         tutorial.speak = { [weak self] text in self?.coordinator.speaker.speak(text, force: true) }
         tutorial.onChecklist = { [weak self] text in
-            guard let self, chat.isOpen else { return }
+            guard let self, chat.isOpen, !coordinator.walkthroughInLookup else { return }
             chat.model.replaceLastAssistant(text)
             chat.model.isBusy = false
             chat.untuck()  // a tutorial's checklist is the answer: show it now
         }
+        stepTracker.notchOpen = { [weak self] in self?.notch.model.state == .expanded }
+        stepTracker.onStop = { [weak self] in _ = self?.overlay.onEscape?() }
+        tutorial.onSteps = { [weak self] in self?.stepTracker.show($0) }
         coordinator.onSetupFinished = { [weak self] in self?.overlay.clearWorking() }
         coordinator.onTutorialPlanning = { [weak self] planning in self?.overlay.tutorialPlanning(planning) }
         tutorial.onFinished = { [weak self] message in
@@ -900,7 +922,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             }
-            if chat.isOpen, let last = chat.model.messages.last(where: { $0.role == .assistant }) {
+            if chat.isOpen, !coordinator.walkthroughInLookup, let last = chat.model.messages.last(where: { $0.role == .assistant }) {
                 chat.model.replaceLastAssistant(last.text + "\n\n" + message)
             } else if message != TutorialController.finishedMessage {
                 overlay.show(.error(message))
@@ -980,10 +1002,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task.detached(priority: .utility) { await KokoroEngine.shared.warmUp(voice: voice) }
         }
 
+        permissions.forgetOldBuild()
         logPermissions()
-        if onboardingWindow.shouldShowAtLaunch {
-            onboardingWindow.show()
-        }
+        // Setup no longer opens by itself (user's ask, 2026-12-25: to be reworked); it's in the menu.
     }
 
     /// Two copies would mean two menu bar icons and two hotkey listeners. The newest
@@ -1090,13 +1111,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                          hint: nil, tone: .idle, waitTime: .seconds(60)) { yes in if yes { action() } }
         }
         nextUp.start()
-        GalleryHooks.say = { [weak self] text in self?.overlay.showJobResult(text, tone: .idle, force: true) }
+        UndoHistory.shared.start()
+        ToolHooks.say = { [weak self] text in self?.overlay.showJobResult(text, tone: .idle, force: true) }
         ScreenRecorder.shared.onSaved = { [weak self] file in
             self?.overlay.showJobResult("saved the recording ✓ on the Desktop", tone: .action, force: true)
             NSWorkspace.shared.activateFileViewerSelecting([file])
         }
         ScreenRecorder.shared.onProblem = { [weak self] text in self?.overlay.showJobResult(text, tone: .error, force: true) }
-        CleaningMode.shared.lock = { [weak self] on in self?.escape.lockKeys = on }
+        CleaningMode.shared.lock = { [weak self] on in 
+            self?.escape.lockKeys = on
+            self?.notch.model.onResize()  // to the cleaning card's size, and back
+        }
         // While cleaning, clicks only on the notch (its Done); Core Graphics' points are top-left.
         escape.clickAllowed = { [weak self] point in
             guard let self else { return true }
@@ -1104,33 +1129,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let flipped = CGPoint(x: point.x, y: primary - point.y)
             return notch.visibleFrames.contains { $0.contains(flipped) }
         }
-        GalleryHooks.tool = { [weak self] action in
+        ToolHooks.tool = { [weak self] action in
             guard let self else { return }
             switch action {
             case .cleaning:
                 CleaningMode.shared.start()  // in the notch, which stays open on its card
-            case .uninstall:
+            case .note:
                 notch.makeRoom()
-                guard let app = AppRemover.choose() else { return }
-                switch AppRemover.plan(for: app) {
-                case .refused(let why):
-                    overlay.showJobResult(why, tone: .error, force: true)
-                case .ready(let plan):
-                    let size = ByteCountFormatter.string(fromByteCount: plan.bytes, countStyle: .file)
-                    let kinds = Set(plan.leftovers.map { $0.deletingLastPathComponent().lastPathComponent }).sorted().prefix(4).joined(separator: ", ")
-                    confirm.show("move \(plan.name) and \(plan.leftovers.count) leftover\(plan.leftovers.count == 1 ? "" : "s") (\(size)) to the Trash?",
-                                 at: overlay.companionTopLeft, confirm: "move to Trash", cancel: "keep",
-                                 hint: kinds.isEmpty ? nil : kinds, tone: .error, waitTime: .seconds(30)) { [weak self] yes in
-                        guard yes else { return }
-                        Task { @MainActor in
-                            let said = await AppRemover.remove(plan)
-                            self?.overlay.showJobResult(said, tone: said.hasSuffix("✓") ? .action : .error, force: true)
-                        }
+                FloatingNote.shared.toggle(notch.model.note)
+            }
+        }
+        ToolHooks.snipWatch = { [weak self] in
+            guard let self else { return }
+            guard CGPreflightScreenCaptureAccess() else {
+                permissions.request(.screenRecording)
+                overlay.showJobResult("allow Screen Recording to snip, then reopen Deckhand", tone: .error, force: true)
+                return
+            }
+            notch.makeRoom()
+            WatchAreaPicker.pick(hint: "Drag over the part you want to watch  ·  Esc to cancel") { [weak self] area in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if let area, let problem = await MonitorModel.shared.watch(area, blocklist: self.settings.blocklist) {
+                        self.overlay.showJobResult(problem, tone: .error, force: true)
                     }
+                    self.notch.showWatch()
                 }
             }
         }
-        GalleryHooks.capture = { [weak self] tool in
+        ToolHooks.capture = { [weak self] tool in
             guard let self else { return }
             notch.makeRoom()
             switch tool {
@@ -1182,7 +1209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings.agentNoticesAsked = true
             let alert = NSAlert()
             alert.messageText = "Tell you when Claude Code or Codex needs you?"
-            alert.informativeText = "Deckhand shows a pill by the cursor when Claude Code needs you or finishes, and when Codex finishes, unless you're already looking at it. For Claude Code it adds two small hooks to its settings (~/.claude/settings.json), beside your own; switching this off in Settings takes them out. Nothing is sent anywhere."
+            alert.informativeText = "Deckhand shows a pill by the cursor when Claude Code needs you or finishes, and when Codex finishes. For Claude Code it adds two small hooks to its settings (~/.claude/settings.json), beside your own; switching this off in Settings takes them out. Nothing is sent anywhere."
             alert.addButton(withTitle: "Turn on")
             alert.addButton(withTitle: "Not now")
             NSApp.activate()
@@ -1209,9 +1236,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// By the cursor (user's rule: notices at the companion). Skipped while the app it runs in is
-    /// in front: the person is watching it. "Needs you" is a card whose [go there] brings that
-    /// app forward; "finished" is a pill.
     /// Terminal's tab on `tty` selected, its window in front, Terminal active. `tty` is checked
     /// well-formed (`AgentNotice`), so it's safe inside the script.
     private static func bringTerminalTab(_ tty: String) {
@@ -1233,9 +1257,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let error { Log.app.error("Go there: \(error, privacy: .public)") }
     }
 
+    /// By the cursor (user's rule: notices at the companion), over the terminal it runs in too
+    /// (user's ask, 2026-12-25). "Needs you" is a card whose [go there] brings that app forward,
+    /// or a pill when it's already in front; "finished" is a pill.
     private func showAgentNotice(_ notice: AgentNotice) {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        if let app = notice.app, app == front { return }
         if notice.app == nil, notice.tool == .codex, front == "com.openai.codex" { return }
         Log.app.notice("Agent notice: \(notice.toolName, privacy: .public) \(String(describing: notice.kind), privacy: .private)")
         let tone: CompanionTone = notice.tool == .claude ? .claude : .codex
@@ -1245,7 +1271,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             overlay.showJobResult(notice.line, tone: tone, force: !coordinator.isBusy)
         case .needsYou(let detail):
             SoundCues.play(.needsYou, enabled: settings.soundCues)
-            guard !coordinator.isBusy, coordinator.pendingAction == nil, let app = notice.app,
+            guard !coordinator.isBusy, coordinator.pendingAction == nil, let app = notice.app, app != front,
                   let running = NSRunningApplication.runningApplications(withBundleIdentifier: app).first else {
                 overlay.showJobResult(notice.line, tone: tone, force: true)
                 return
@@ -1709,7 +1735,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let next = job(.snip)
                 backgroundJobs.add(next, task: nil)
                 let index = backgroundJobs.entries.firstIndex(where: { $0.id == next.id })
-                overlay.peel(to: index.flatMap { capsules.slotCenter(forIndex: $0) }, tone: .capture, completion: {})
+                overlay.peel(tone: .capture)
                 try? await Task.sleep(for: .seconds(2))
             }
             Log.app.notice("Bench: done")

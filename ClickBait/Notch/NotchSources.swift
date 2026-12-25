@@ -15,6 +15,8 @@ import SwiftUI
 /// Or a YouTube video open in Chrome or Safari (`YouTubeVideo`), whichever plays (`NowPlaying`): its
 /// tab's title, its thumbnail only with Internet Mode on, play/pause and next/previous as the
 /// media keys; playing when its browser sends sound out (`AudioActivity`).
+/// Anything else playing (another site or app) comes from macOS's own Now Playing, which also
+/// gives the cover when the source above has none (`SystemPlayingReader`).
 /// Never launches a player or browser that isn't running.
 @MainActor @Observable
 final class MusicBridge {
@@ -36,13 +38,33 @@ final class MusicBridge {
     private(set) var artwork: NSImage?
     private(set) var shuffling = false
     private(set) var repeating = false
-    /// The player's own volume, 0–100.
-    private(set) var volume = 50
+    /// Music's, Spotify's or the video's own volume, 0–100.
+    private var ownVolume: Int?
+    /// Just set: what the source says about it for a moment is old.
+    @ObservationIgnored private var volumeSetAt = Date.distantPast
+    @ObservationIgnored private var volumeTask: Task<Void, Never>?
+
+    /// How loud what's playing is, 0–100, apart from the Mac's volume; nil when it can't be changed.
+    var volume: Int? {
+        if let mixed = mixedApp { return min(100, Int((AppVolumeMixer.shared.volume(of: mixed) * 100).rounded())) }
+        return ownVolume
+    }
+
+    /// The app whose sound the mixer turns down: another app, or a browser that won't take JavaScript.
+    private var mixedApp: SystemAudio.PlayingApp? {
+        guard player == nil, let id = otherApp ?? (youtubeScripting == false ? youtubeTab?.browser.rawValue : nil) else { return nil }
+        return AppVolumeMixer.shared.apps.first { $0.bundleID == id }
+    }
+
+    /// Why the last change didn't take.
+    var volumeProblem: String? { mixedApp == nil ? nil : AppVolumeMixer.shared.problem }
     /// The artwork's colour, for the artist's name, the progress bar and the visualizer.
     private(set) var tint: NSColor?
     private(set) var error: String?
     /// The YouTube tab shown when neither player has a track.
     private(set) var youtubeTab: BrowserTab?
+    /// The app shown when it's none of those: whatever macOS says is playing.
+    private(set) var otherApp: String?
     /// The source is sending sound out right now (`AudioActivity`): the bars move only then
     /// (user's rule, 2026-10-23: "only move when there is actually music playing").
     private(set) var soundOut = false
@@ -50,7 +72,7 @@ final class MusicBridge {
     /// Apple Events" switch): true, false (switched off), nil (not tried yet).
     private(set) var youtubeScripting: Bool?
     /// The last thing that was really playing ("com.apple.Music", "youtube|<tab>"): when
-    /// nothing plays, only it may stay on the card (paused); anything else old shows the bean.
+    /// nothing plays, only it may stay on the card (paused); anything else old shows the mark.
     /// ✕ forgets it (user's rules, 2026-10-24).
     @ObservationIgnored private var lastPlayed: String?
 
@@ -62,13 +84,21 @@ final class MusicBridge {
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var artworkKey: String?
+    /// The cover is a stand-in (macOS's small one, or a still): the real one replaces it once it may be downloaded.
+    @ObservationIgnored private var borrowed = false
+    /// The cover being looked for by `borrowCover`.
+    @ObservationIgnored private var borrowing: String?
     /// An app started or stopped sending sound: what's playing may have moved.
     @ObservationIgnored private var audio: AudioActivity?
-    @ObservationIgnored private var audibleBrowsers: Set<String> = []
+    @ObservationIgnored private var audibleApps: Set<String> = []
 
-    var hasTrack: Bool { (player != nil || youtubeTab != nil) && !title.isEmpty }
+    var hasTrack: Bool { (player != nil || youtubeTab != nil || otherApp != nil) && !title.isEmpty }
     /// What the card opens: the player, or YouTube's tab.
-    var sourceName: String? { player?.name ?? (youtubeTab == nil ? nil : "YouTube") }
+    var sourceName: String? { player?.name ?? (youtubeTab != nil ? "YouTube" : otherApp.map { Self.app($0)?.localizedName ?? "Another app" }) }
+
+    private static func app(_ bundle: String) -> NSRunningApplication? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first
+    }
 
     init() {
         let center = DistributedNotificationCenter.default()
@@ -87,15 +117,18 @@ final class MusicBridge {
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didTerminateApplicationNotification,
                                                                             object: nil, queue: .main) { [weak self] note in
             let bundle = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
-            MainActor.assumeIsolated { if bundle == self?.player?.rawValue { self?.clear() } }
+            MainActor.assumeIsolated { if let bundle, bundle == self?.player?.rawValue || bundle == self?.otherApp { self?.clear() } }
         })
         audio = AudioActivity { [weak self] in
             let playing = AudioActivity.playingBundleIDs()
             self?.checkSound(playing)
-            // Only a browser starting or stopping sound (Music and Spotify post their own news).
-            let browsers = playing.filter { id in BrowserTab.Browser.allCases.contains { id.hasPrefix($0.rawValue) } }
-            guard let self, browsers != audibleBrowsers else { return }
-            audibleBrowsers = browsers
+            // Only an app with windows starting or stopping sound, not macOS's own beeps
+            // (Music and Spotify post their own news).
+            let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.bundleIdentifier)
+                .filter { Player(rawValue: $0) == nil }
+            let audible = playing.filter { id in apps.contains { id.hasPrefix($0) } }
+            guard let self, audible != audibleApps else { return }
+            audibleApps = audible
             refresh()
         }
         refresh()
@@ -105,6 +138,7 @@ final class MusicBridge {
     /// For the notch render (`CLICKBAIT_TEST_NOTCH_RENDER`): a track without playing anything.
     func debugFake(title: String, artist: String, duration: Double, position: Double, artwork: NSImage) {
         player = .spotify
+        ownVolume = 70
         self.title = title
         self.artist = artist
         self.duration = duration
@@ -119,17 +153,36 @@ final class MusicBridge {
 
     /// Brings the player forward (Music when none has played yet), or YouTube's tab.
     func openPlayer() {
+        if let otherApp {
+            guard let browser = BrowserTab.browser(for: otherApp) else {
+                if let app = Self.app(otherApp) { bringForward(app) }
+                return
+            }
+            // A browser: the tab with that name, not only the browser (user's report, 2026-12-26:
+            // "take me there" stayed on whatever tab was showing).
+            let playing = title
+            Task {
+                let tab = BrowserTab.playing(playing, in: await Self.allTabs(browser))
+                Log.app.notice("Notch cover: its tab in \(browser.name, privacy: .public) \(tab != nil ? "found" : "NOT found", privacy: .public)")
+                if let tab { openTab(tab) } else if let app = Self.app(otherApp) { bringForward(app) }
+            }
+            return
+        }
         guard let tab = youtubeTab, player == nil else {
             Log.app.notice("Notch cover: opening \(self.player?.name ?? "Music (nothing played yet)", privacy: .public)")
             open(player ?? .music)
             return
         }
+        openTab(tab)
+    }
+
+    private func openTab(_ tab: BrowserTab) {
         switch tab.browser {
         case .chrome:
             // Whichever Chrome process has the tab (a hidden one can share the bundle id).
             let apps = NSRunningApplication.runningApplications(withBundleIdentifier: tab.browser.rawValue)
             let chrome = apps.first { ChromeTabs.select(tab, pid: $0.processIdentifier) }
-            Log.app.notice("Notch cover: YouTube tab in Chrome \(chrome != nil ? "selected" : "NOT found", privacy: .public) (\(apps.count, privacy: .public) Chrome process(es))")
+            Log.app.notice("Notch cover: tab in Chrome \(chrome != nil ? "selected" : "NOT found", privacy: .public) (\(apps.count, privacy: .public) Chrome process(es))")
             // Selecting the tab doesn't bring Chrome forward from a click in the notch (macOS
             // ignores an activation asked for by an app that isn't in front: user's report,
             // 2026-11-01). As "go there" does: accessibility raises it, then it's checked.
@@ -137,7 +190,7 @@ final class MusicBridge {
         case .safari:
             Task {
                 let found = (try? await AppleScriptRunner.run(tab.safariReturnScript, app: tab.browser.name)) == "true"
-                Log.app.notice("Notch cover: YouTube tab in Safari \(found ? "selected" : "NOT found", privacy: .public)")
+                Log.app.notice("Notch cover: tab in Safari \(found ? "selected" : "NOT found", privacy: .public)")
             }
         }
     }
@@ -194,9 +247,10 @@ final class MusicBridge {
     private func update(_ player: Player, name: String?, artist: String?, state: String?, duration: Double?, position: Double?) {
         if state == "Playing" { lastPlayed = player.rawValue } else if lastPlayed != player.rawValue { return }  // not the one playing last
         // A video is shown and this isn't "now playing": let `refresh` weigh them.
-        if youtubeTab != nil, state != "Playing" { refresh(); return }
+        if youtubeTab != nil || otherApp != nil, state != "Playing" { refresh(); return }
         self.player = player
         youtubeTab = nil
+        otherApp = nil
         let changed = name != nil && name != title
         if let name { title = name }
         if let artist { self.artist = artist }
@@ -213,6 +267,7 @@ final class MusicBridge {
     private func clear() {
         player = nil
         youtubeTab = nil
+        otherApp = nil
         title = ""
         artist = ""
         isPlaying = false
@@ -226,6 +281,7 @@ final class MusicBridge {
     /// stops sending sound): Music or Spotify, and a YouTube video in a browser, whichever
     /// plays (`NowPlaying.pick`); the artwork with it.
     func refresh() {
+        guard !AppDelegate.isHostingTests else { return }  // tests never ask the user's own browser or player
         let candidate = player ?? Self.running.first
         Task {
             var lines: [String]?
@@ -252,6 +308,15 @@ final class MusicBridge {
             if let video, videoState == false, lastPlayed != "youtube|\(video.tab.tab)" { videoState = nil }
             let source = NowPlaying.pick(player: hasTrack ? playerPlaying : nil, youtube: videoState,
                                          showingYouTube: youtubeTab != nil)
+            // Neither is playing: whatever else is, or was last and is only paused.
+            if !playerPlaying, videoPlaying != true, let other = await SystemPlayingReader.read(),
+               other.playing || (otherApp == other.app && lastPlayed == "other|\(other.app)") {
+                Log.app.notice("Notch music: other app (\(other.app, privacy: .public), picture \(other.artwork != nil, privacy: .public))")
+                show(other)
+                checkSound(audible)
+                onChange?()
+                return
+            }
             Log.app.notice("Notch music: \(String(describing: source), privacy: .public) (YouTube \(videoPlaying.map { $0 ? "playing" : "paused" } ?? "none", privacy: .public))")
             switch source {
             case .player:
@@ -259,7 +324,7 @@ final class MusicBridge {
             case .youtube:
                 if let video, let videoState { show(video.tab, video.video, playing: videoState) }
             case .none:
-                if hasTrack || youtubeTab != nil || player != nil { clear() }
+                if hasTrack || youtubeTab != nil || otherApp != nil || player != nil { clear() }
             }
             checkSound(audible)
             onChange?()
@@ -267,7 +332,7 @@ final class MusicBridge {
     }
 
     private func checkSound(_ playing: Set<String>) {
-        let source = player?.rawValue ?? youtubeTab?.browser.rawValue
+        let source = player?.rawValue ?? youtubeTab?.browser.rawValue ?? otherApp
         let now = source.map { source in playing.contains { $0.hasPrefix(source) } } ?? false
         if soundOut != now { soundOut = now }
     }
@@ -277,10 +342,11 @@ final class MusicBridge {
         let number = { (i: Int) in lines.count > i ? Double(lines[i].replacingOccurrences(of: ",", with: ".")) : nil }
         self.player = player
         youtubeTab = nil
+        otherApp = nil
         isPlaying = lines.first == "playing"
         shuffling = lines[1] == "true"
         repeating = !["off", "false"].contains(lines[2])
-        volume = number(3).map { Int($0) } ?? volume
+        readVolume(number(3).map { Int($0) })
         title = lines[4]
         artist = lines[5]
         position = number(6) ?? position
@@ -292,6 +358,7 @@ final class MusicBridge {
     private func show(_ tab: BrowserTab, _ video: YouTubeVideo, playing: Bool) {
         let sameVideo = youtubeTab == tab && title == video.title
         player = nil
+        otherApp = nil
         youtubeTab = tab
         title = video.title
         artist = "YouTube"
@@ -301,14 +368,63 @@ final class MusicBridge {
         showThumbnail(of: video)
     }
 
+    func show(_ other: SystemPlaying) {
+        player = nil
+        youtubeTab = nil
+        otherApp = other.app
+        lastPlayed = "other|\(other.app)"
+        title = other.title
+        artist = other.artist.isEmpty ? sourceName ?? "" : other.artist
+        isPlaying = other.playing
+        (duration, position, positionAt) = (other.duration, other.position(at: .now), .now)
+        let key = "other|\(other.app)|\(other.title)"
+        guard key != artworkKey || artwork == nil else { return }
+        artworkKey = key
+        artwork = other.artwork.flatMap(NSImage.init(data:))
+        tint = artwork.flatMap(Self.averageColor)
+    }
+
+    /// No cover from the source itself: a sharp still from the YouTube video's own page, else the one
+    /// it gave macOS, for the same track (browsers give a tiny one: 150 × 83). Asked again twice, as
+    /// a page has its picture a moment after the track starts; and again with every check while there's
+    /// none (it gave up after 3 s and the cover stayed blank: user's report, 2026-12-26).
+    private func borrowCover(for key: String) {
+        guard borrowing != key else { return }
+        borrowing = key
+        Task {
+            defer { if borrowing == key { borrowing = nil } }
+            for _ in 0..<3 {
+                guard key == artworkKey, artwork == nil else { return }
+                if key.hasPrefix("youtube|"), youtubeScripting != false, let answer = await runYouTube(YouTubeControl.still),
+                   let image = YouTubeControl.picture(answer).flatMap(NSImage.init(data:)), key == artworkKey, artwork == nil {
+                    Log.app.notice("Notch music: cover from the video")
+                    (artwork, borrowed) = (image, true)
+                    tint = Self.averageColor(image)
+                    return
+                }
+                if let now = await SystemPlayingReader.read(), now.isSame(as: title), key == artworkKey, artwork == nil,
+                   let image = now.artwork.flatMap(NSImage.init(data:)) {
+                    Log.app.notice("Notch music: cover from macOS")
+                    (artwork, borrowed) = (image, true)
+                    tint = Self.averageColor(image)
+                    return
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
     /// The video's thumbnail (downloaded with Internet Mode on, else a saved one), or none.
     private func showThumbnail(of video: YouTubeVideo) {
         let key = "youtube|\(video.id)"
         // Also once Internet Mode is switched on while the video was showing without its picture.
-        guard key != artworkKey || (artwork == nil && youtubeArtworkAllowed()) else { return }
+        guard key != artworkKey || ((artwork == nil || borrowed) && youtubeArtworkAllowed()) else {
+            if artwork == nil { borrowCover(for: key) }
+            return
+        }
         if key != artworkKey { showSavedCover(for: key) }
         artworkKey = key
-        if youtubeArtworkAllowed() { download(video.thumbnail, for: key) } else { setArtwork(CoverCache.image(for: key), for: key) }
+        if youtubeArtworkAllowed() { download(video.thumbnails, for: key) } else { setArtwork(CoverCache.image(for: key), for: key) }
     }
 
     /// Runs JavaScript in the shown video's tab (or `tab`); nil when the browser refuses or the tab's gone.
@@ -346,11 +462,13 @@ final class MusicBridge {
         isPlaying = state.playing
         (position, duration, positionAt) = (state.position, state.duration, .now)
         if !state.channel.isEmpty { artist = state.channel }
+        readVolume(state.volume)
         // Skipped, or YouTube moved on by itself: the video, its title and thumbnail from the
         // page itself. Chrome's tab title lags a skip by about a second, and reading it marked
         // the new video as shown under the old name for good (user's report, 2026-11-01).
         if let url = state.url, let now = YouTubeVideo(url: url, tabTitle: state.pageTitle ?? "") {
-            if "youtube|\(now.id)" != artworkKey { showThumbnail(of: now) }
+            let key = "youtube|\(now.id)"
+            if key != artworkKey { showThumbnail(of: now) } else if artwork == nil { borrowCover(for: key) }
             if now.title != "YouTube", now.title != title { title = now.title }
         }
         onChange?()
@@ -370,6 +488,8 @@ final class MusicBridge {
                 guard let self, !Task.isCancelled else { return }
                 if youtubeTab != nil, player == nil {
                     if youtubeScripting == false { refresh() } else { await readYouTube() }
+                } else if otherApp != nil {
+                    refresh()
                 }
             }
         }
@@ -402,6 +522,16 @@ final class MusicBridge {
     }
 
     func send(_ command: String) {
+        if otherApp != nil {
+            // The media keys reach what macOS calls Now Playing: this.
+            switch command {
+            case "playpause": MediaKeys.press(.playPause); position = currentPosition(); positionAt = .now; isPlaying.toggle()
+            case "next track": MediaKeys.press(.next)
+            case "previous track": MediaKeys.press(.previous)
+            default: break
+            }
+            return
+        }
         if youtubeTab != nil, player == nil {
             let script: String? = switch command {
             case "playpause": YouTubeControl.playPause
@@ -453,7 +583,9 @@ final class MusicBridge {
     /// The player card's ✕ (user's rule, 2026-10-23: "X should STOP the music"): Music stops
     /// (no paused track is left), Spotify and YouTube pause; the home card goes back to space.
     func stop() {
-        if let tab = youtubeTab, player == nil {
+        if otherApp != nil {
+            if isPlaying { send("playpause") }
+        } else if let tab = youtubeTab, player == nil {
             Task { _ = await runYouTube(YouTubeControl.pause, in: tab) }
         } else if let player {
             send(player == .music ? "stop" : "pause")
@@ -475,10 +607,22 @@ final class MusicBridge {
         send(player == .music ? "set song repeat to \(on ? "all" : "off")" : "set repeating to \(on)")
     }
 
-    /// The player's own volume (not the Mac's), 0–100.
+    private func readVolume(_ level: Int?) {
+        if let level, Date.now.timeIntervalSince(volumeSetAt) > 1.5 { ownVolume = level }
+    }
+
+    /// The volume of what's playing (not the Mac's), 0–100. A drag sends its latest level, not each one.
     func setVolume(_ level: Int) {
-        volume = min(max(level, 0), 100)
-        send("set sound volume to \(volume)")
+        let level = min(max(level, 0), 100)
+        if let mixed = mixedApp { AppVolumeMixer.shared.setVolume(Double(level) / 100, for: mixed); return }
+        (ownVolume, volumeSetAt) = (level, .now)
+        guard volumeTask == nil else { return }
+        volumeTask = Task {
+            try? await Task.sleep(for: .milliseconds(70))
+            volumeTask = nil
+            guard let level = ownVolume else { return }
+            if player != nil { send("set sound volume to \(level)") } else { _ = await runYouTube(YouTubeControl.setVolume(level)) }
+        }
     }
 
     /// The progress bar dragged to `seconds`.
@@ -516,20 +660,44 @@ final class MusicBridge {
                 setArtwork(CoverCache.image(for: key), for: key)  // seen before with Internet Mode on
                 return
             }
-            download(link, for: key)
+            download([link], for: key)
         }
     }
 
     /// A cover from the web (Spotify's link, YouTube's thumbnail): the saved copy when this
     /// track was seen before (no download), else downloaded and saved for Internet Mode off.
-    private func download(_ link: URL, for key: String) {
-        if let saved = CoverCache.image(for: key) { setArtwork(saved, for: key); return }
+    /// `links`: the same picture, sharpest first. A small one saved before is fetched again.
+    private func download(_ links: [URL], for key: String) {
+        let saved = CoverCache.image(for: key)
+        if let saved, links.count == 1 || saved.pixelsWide >= 640 { setArtwork(saved, for: key); return }
+        borrowed = false  // asked for: not again with every check of the video
         Task {
-            let request = URLRequest(url: link, timeoutInterval: 4)
-            let data = try? await URLSession(configuration: .ephemeral).data(for: request).0
-            let image = data.flatMap(NSImage.init(data:))
-            if let data, image != nil { CoverCache.save(data, for: key) }
-            setArtwork(image, for: key)
+            for link in links {
+                guard let (data, response) = try? await URLSession(configuration: .ephemeral).data(for: URLRequest(url: link, timeoutInterval: 4)),
+                      (response as? HTTPURLResponse)?.statusCode == 200, let image = NSImage(data: data) else { continue }
+                CoverCache.save(data, for: key)
+                setArtwork(image, for: key)
+                return
+            }
+            if let picture = saved ?? artwork { setArtwork(picture, for: key) } else { setArtwork(nil, for: key) }
+        }
+    }
+
+    /// Every tab of `browser`; none when it isn't running.
+    private static func allTabs(_ browser: BrowserTab.Browser) async -> [BrowserTab] {
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: browser.rawValue)
+        guard !apps.isEmpty else { return [] }
+        switch browser {
+        case .chrome:
+            // Every Chrome: a hidden automated one (a test runner's) can share the bundle id.
+            var tabs: [BrowserTab] = []
+            for pid in apps.map(\.processIdentifier) {
+                tabs += await Task.detached(priority: .userInitiated) { ChromeTabs.readAll(pid: pid) }.value
+            }
+            return tabs
+        case .safari:
+            let output = try? await AppleScriptRunner.run(BrowserTab.safariAllTabsScript, app: browser.name)
+            return BrowserTab.parse(output ?? "", browser: browser)
         }
     }
 
@@ -541,18 +709,7 @@ final class MusicBridge {
     private func youtubeVideo() async -> (tab: BrowserTab, video: YouTubeVideo, playing: Bool?)? {
         var tabs: [BrowserTab] = []
         for browser in BrowserTab.Browser.allCases {
-            let apps = NSRunningApplication.runningApplications(withBundleIdentifier: browser.rawValue)
-            guard !apps.isEmpty else { continue }
-            switch browser {
-            case .chrome:
-                // Every Chrome: a hidden automated one (a test runner's) can share the bundle id.
-                for pid in apps.map(\.processIdentifier) {
-                    tabs += await Task.detached(priority: .utility) { ChromeTabs.readAll(pid: pid) }.value
-                }
-            case .safari:
-                let output = try? await AppleScriptRunner.run(BrowserTab.safariAllTabsScript, app: browser.name)
-                tabs += BrowserTab.parse(output ?? "", browser: browser)
-            }
+            tabs += await Self.allTabs(browser)
         }
         let videos = tabs.compactMap { tab in YouTubeVideo(url: tab.url, tabTitle: tab.title).map { (tab: tab, video: $0) } }
         guard let first = videos.first else {
@@ -581,14 +738,16 @@ final class MusicBridge {
     /// A new track: its saved cover at once, else none, instead of the last track's staying up
     /// until the new one has downloaded.
     private func showSavedCover(for key: String) {
+        borrowed = false
         artwork = CoverCache.image(for: key)
         tint = artwork.flatMap(Self.averageColor)
     }
 
     private func setArtwork(_ image: NSImage?, for key: String) {
         guard key == artworkKey else { return }
-        artwork = image
+        (artwork, borrowed) = (image, false)
         tint = image.flatMap(Self.averageColor)
+        if image == nil { borrowCover(for: key) }
     }
 
     /// The image squeezed to one pixel.
@@ -610,6 +769,8 @@ final class MusicBridge {
 /// Finder. Only references, for this session; nothing is copied, moved or deleted.
 @MainActor @Observable
 final class ShelfStore {
+    /// One more takes the oldest off (the file itself is left alone).
+    static let most = 10
     private(set) var files: [URL] = []
     private(set) var selectedFiles: Set<URL> = []
     /// Lives as long as the shelf, so a send outlasts the notch closing behind the AirDrop window.
@@ -617,7 +778,7 @@ final class ShelfStore {
 
     func add(_ urls: [URL]) {
         for url in urls where !files.contains(url) { files.append(url) }
-        if files.count > 12 { files.removeFirst(files.count - 12) }
+        if files.count > Self.most { files.removeFirst(files.count - Self.most) }
         selectedFiles.formIntersection(files)
     }
 

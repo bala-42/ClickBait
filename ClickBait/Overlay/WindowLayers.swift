@@ -13,7 +13,13 @@ enum WindowLayers {
     /// bubbles too, so a full-screen app's sliding toolbar never covers them.
     static let dock = NSWindow.Level(rawValue: notch.rawValue + 1)
 
+    /// Just under what's being dragged (macOS draws that at its own level): the file shows over the
+    /// drop ring, and the ring gets the drag. Above it, at the companion's level, it got neither
+    /// (user's report, 2026-12-26: "the hovering thing did not work at all").
+    static let dropRing = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.draggingWindow)) - 1)
+
     static func check() {
+        assert(dropRing.rawValue > dock.rawValue, "the drop ring opens over the dock and the notch")
         assert(notch.rawValue > NSWindow.Level.mainMenu.rawValue, "the notch panel must cover the menu bar")
         assert(dock.rawValue > notch.rawValue, "the dock must stay above the notch panel")
         assert(guidance.rawValue < NSWindow.Level.mainMenu.rawValue, "guidance stays under the menu bar and Deckhand's own")

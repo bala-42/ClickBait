@@ -157,15 +157,17 @@ final class HealthSampler {
     private(set) var network: (down: Double, up: Double)?
     private(set) var disk = MacStats.disk()
     private(set) var heat = ProcessInfo.processInfo.thermalState.rawValue
+    private(set) var temperatures = MacTemperatures.Reading()
     @ObservationIgnored private var meter = MacStats.Meter()
 
-    func sample() {
+    func sample() async {
         cpu = meter.cpu() ?? cpu
         network = meter.network() ?? network
         gpu = MacStats.gpu()
         memory = MacStats.memory()
         battery = MacStats.battery()
         disk = MacStats.disk()
-        heat = ProcessInfo.processInfo.thermalState.rawValue
+        temperatures = await MacTemperatures.shared.read()
+        heat = HealthFormat.heatLevel(state: ProcessInfo.processInfo.thermalState.rawValue, cpu: temperatures.cpu)
     }
 }

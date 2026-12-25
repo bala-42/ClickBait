@@ -11,16 +11,11 @@ public enum NotchPanel {
         case hidden
         /// Notch-sized and black, invisible over the notch; the music wings show while playing.
         case collapsed
-        /// The pointer came by: a small island `peekWidth` wider than the notch, the bean on
-        /// its left, sliding out on the way to open (`openDwell`).
-        case peek
         case expanded
     }
 
     public enum Event: Equatable, Sendable {
-        /// The pointer came onto the notch.
-        case pointerEntered
-        /// The pointer stayed on the peek for `openDwell`.
+        /// The pointer stayed on the notch for `openDwell`.
         case pointerStayed
         /// The pointer stayed away from the panel for `leaveHold`.
         case pointerLeft
@@ -34,13 +29,12 @@ public enum NotchPanel {
         case displayAvailable(Bool)
     }
 
-    /// The island's rhythm (user's rule, 2026-10-21): the pointer on the notch slides it out —
-    /// the peek at once, open after `openDwell` (a click opens at once); the pointer away for
+    /// The island's rhythm (user's rule, 2026-10-21): the pointer on the notch opens it
+    /// after `openDwell`, the time the companion's circle takes to go round once (user's ask,
+    /// 2026-12-26; was 0.2 s; a click still opens at once); away for
     /// `leaveHold` folds it right back into the notch, as do Esc and ✕.
-    public static let openDwell = 0.2
+    public static let openDwell = 0.8
     public static let leaveHold = 0.4
-    /// The peek: this much wider than the notch.
-    public static let peekWidth = 160.0
 
     /// Whether the pointer counts as on the panel, with hysteresis (adapted from Sentient OS,
     /// AGPL-3.0): coming on needs the pointer on the black itself, so brushing past doesn't slide
@@ -60,10 +54,8 @@ public enum NotchPanel {
         switch (state, event) {
         case (_, .enabled(false)), (_, .displayAvailable(false)): .hidden
         case (.hidden, .enabled(true)), (.hidden, .displayAvailable(true)): .collapsed
-        case (.collapsed, .pointerEntered): .peek
-        case (.collapsed, .clicked), (.collapsed, .pulledDown), (.peek, .clicked), (.peek, .pulledDown), (.peek, .pointerStayed): .expanded
-        case (.expanded, .escape), (.expanded, .pushedUp), (.expanded, .pointerLeft),
-             (.peek, .escape), (.peek, .pushedUp), (.peek, .pointerLeft): .collapsed
+        case (.collapsed, .clicked), (.collapsed, .pulledDown), (.collapsed, .pointerStayed): .expanded
+        case (.expanded, .escape), (.expanded, .pushedUp), (.expanded, .pointerLeft): .collapsed
         default: state
         }
     }
@@ -92,8 +84,6 @@ public enum NotchPanel {
     /// The open island (user's choice, 2026-10-20; ClickBait's colours): 640 wide, 160 tall — 8 top, a 34 pt header, 98 pt of
     /// cards, 10 bottom.
     public static let expandedSize = (width: 640.0, height: 160.0)
-    /// Beside an open card, each side: room for the next card's edge to show (`NotchDeck`).
-    public static let deckPeek = 72.0
     /// The shelf (files, AirDrop, note) gets taller cards for its file drop.
     public static let shelfSize = (width: 640.0, height: 176.0)
     /// The Mirror photo booth: a 420 × 236 camera beside its shutter and the last four shots.
@@ -101,39 +91,43 @@ public enum NotchPanel {
     public static let mirrorSize = (width: 640.0, height: 326.0)
     /// The Ask tab once a conversation starts in it: room for the answer and its code.
     public static let chatSize = (width: 640.0, height: 400.0)
-    /// Corners: 22 open, 14 for the small island (wings, peek, HUD).
+    /// Corners: 22 open, 14 for the small island (wings, HUD).
     public static let openCorner = 22.0
     public static let compactCorner = 14.0
     /// Settings remain attached to the notch while opening a roomier in-panel layout.
     public static let settingsSize = (width: 900.0, height: 620.0)
     /// The top corners flare out into the menu bar this much: none, flush with the top.
     public static let ear = 0.0
-    /// Without a notch: a small pill this size, top-centre under the menu bar.
+    /// Without a notch: the folded handle, a slim pellet at the top centre of the screen (user's ask,
+    /// 2026-12-25), and exactly where the pointer must be to open it. With one, the notch is the handle.
+    public static let handleSize = (width: 140.0, height: 16.0)
+    /// Without a notch: the middle of the volume HUD and the music wings.
     public static let pillSize = (width: 180.0, height: 26.0)
 
-    /// Motion: opening and tab changes spring with a little bounce; closing eases
-    /// out quickly (a timing curve, 0.34 s), with no bounce.
-    public static let openSpring = (response: 0.5, damping: 0.72)
-    public static let closeCurve = (x1: 0.45, y1: 0.0, x2: 0.2, y2: 1.0, duration: 0.34)
+    /// Motion: the panel and its cards move as one, on one spring, and close along the same path
+    /// (user's report, 2026-12-25: one after another, bouncing, was "choppy and staccato").
+    public static let openSpring = (response: 0.42, damping: 0.88)
+    /// Until it's in, closing.
+    public static let foldTime = 0.45
 
     /// The black shape for a state: its size and bottom corner radius (not counting the ears).
     /// `prompter`: Studio's prompter, prompting in the notch — the open notch *is* the prompter,
     /// at its size (user's ask, 2026-11-01: "the thing does not turn into the prompter").
     public static func shape(_ state: State, notch: Rect?, activity: Bool, hud: Bool,
-                             shelf: Bool = false, settings: Bool = false, mirror: Bool = false, chat: Bool = false, deck: Bool = false,
+                             shelf: Bool = false, settings: Bool = false, mirror: Bool = false, chat: Bool = false,
                              prompter: (width: Double, height: Double)? = nil)
         -> (width: Double, height: Double, radius: Double) {
-        var expanded = prompter ?? (settings ? settingsSize : mirror ? mirrorSize : chat ? chatSize : shelf ? shelfSize : expandedSize)
-        if deck { expanded.width += 2 * deckPeek }
+        let expanded = prompter ?? (settings ? settingsSize : mirror ? mirrorSize : chat ? chatSize : shelf ? shelfSize : expandedSize)
         guard let notch else {
             // The volume HUD keeps its full size without a notch (a second display): its wings
             // either side of an empty middle, and the corridor under them.
-            if hud, state == .collapsed || state == .peek {
+            if hud, state == .collapsed {
                 return (2 * hudWing + hudGap, pillSize.height + hudCorridor, compactCorner)
             }
             return state == .expanded
                 ? (expanded.width, expanded.height, openCorner)
-                : (pillSize.width, pillSize.height, pillSize.height / 2)
+                : activity ? (pillSize.width, pillSize.height, pillSize.height / 2)
+                : (handleSize.width, handleSize.height, handleSize.height / 2)
         }
         switch state {
         case .hidden:
@@ -141,9 +135,6 @@ public enum NotchPanel {
         case .expanded:
             if prompter != nil { return (max(expanded.width, notch.width + 24), expanded.height, openCorner) }
             return (max(expanded.width, notch.width + 2 * activityWing), expanded.height, openCorner)
-        case .peek:
-            if hud { return (notch.width + 2 * hudWing, notch.height + hudCorridor, compactCorner) }
-            return (notch.width + peekWidth, notch.height, compactCorner)
         case .collapsed:
             if hud { return (notch.width + 2 * hudWing, notch.height + hudCorridor, compactCorner) }
             if activity { return (notch.width + 2 * activityWing, notch.height, compactCorner) }
@@ -151,21 +142,20 @@ public enum NotchPanel {
         }
     }
 
-    /// The window: the shape plus its ears, centred on the notch and flush with the top (no
-    /// notch: under the menu bar), kept on the screen. Collapsed it covers only what the black
+    /// The window: the shape plus its ears, centred on the notch and flush with the top (with
+    /// or without a notch; user's ask, 2026-12-25), kept on the screen. Collapsed it covers only what the black
     /// covers, so menu-bar items either side stay clickable.
-    public static func frame(_ state: State, screen: Rect, visible: Rect, notch: Rect?, activity: Bool = false,
+    public static func frame(_ state: State, screen: Rect, notch: Rect?, activity: Bool = false,
                              hud: Bool = false, shelf: Bool = false,
-                             settings: Bool = false, mirror: Bool = false, chat: Bool = false, deck: Bool = false,
+                             settings: Bool = false, mirror: Bool = false, chat: Bool = false,
                              prompter: (width: Double, height: Double)? = nil) -> Rect? {
         guard state != .hidden else { return nil }
         let look = shape(state, notch: notch, activity: activity, hud: hud,
-                         shelf: shelf, settings: settings, mirror: mirror, chat: chat, deck: deck, prompter: prompter)
+                         shelf: shelf, settings: settings, mirror: mirror, chat: chat, prompter: prompter)
         let width = min(look.width + 2 * ear, screen.width - 16)
         let centre = notch?.midX ?? screen.midX
         let x = min(max(centre - width / 2, screen.minX + 8), screen.maxX - 8 - width)
-        let top = notch != nil ? screen.maxY : visible.maxY - 4
-        return Rect(x: x, y: top - look.height, width: width, height: look.height)
+        return Rect(x: x, y: screen.maxY - look.height, width: width, height: look.height)
     }
 
     /// What the AirDrop pad sends: the files dropped on it; else the shelf's selection, in

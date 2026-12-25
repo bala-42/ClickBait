@@ -25,7 +25,7 @@ final class InputInterceptor {
     var onVolumeKey: (_ key: VolumeStep.Key, _ fine: Bool) -> Bool = { _, _ in false }
     /// The brightness keys, when the notch's sky takes them (true: swallowed, as the volume's).
     var onBrightnessKey: (_ key: VolumeStep.Key, _ fine: Bool) -> Bool = { _, _ in false }
-    /// ⌥⇥ window switching (user's ask, 2026-11-02, after AltTab): a key while ⌥ is held, or ⌥
+    /// ⌘⇥ window switching in macOS's place (user's ask, 2026-12-26, after AltTab): a key while ⌘ is held, or ⌘
     /// let go. True: taken (the app in front never sees it).
     var onSwitcher: (_ key: SwitcherKey) -> Bool = { _ in false }
     enum SwitcherKey { case tab(backwards: Bool), left, right, escape, choose, released }
@@ -58,7 +58,7 @@ final class InputInterceptor {
             | CGEventMask(1 << CGEventType.rightMouseDown.rawValue)
             | CGEventMask(1 << CGEventType.rightMouseUp.rawValue)
             | CGEventMask(1 << 14)  // NX_SYSDEFINED: the volume keys
-            | CGEventMask(1 << CGEventType.flagsChanged.rawValue)  // ⌥ let go: the switcher chooses
+            | CGEventMask(1 << CGEventType.flagsChanged.rawValue)  // ⌘ let go: the switcher chooses
             // Cleaning mode's lock (only then taken; otherwise passed straight on).
             | CGEventMask(1 << CGEventType.leftMouseDown.rawValue) | CGEventMask(1 << CGEventType.leftMouseUp.rawValue)
             | CGEventMask(1 << CGEventType.leftMouseDragged.rawValue) | CGEventMask(1 << CGEventType.rightMouseDragged.rawValue)
@@ -70,6 +70,12 @@ final class InputInterceptor {
             userInfo: Unmanaged.passUnretained(self).toOpaque())
         else {
             Log.input.error("Esc interceptor unavailable (Accessibility not granted?)")
+            // Allowed later, it starts then, not at the next launch.
+            Task { [weak self] in
+                while !AXIsProcessTrusted() { try? await Task.sleep(for: .seconds(3)) }
+                try? await Task.sleep(for: .seconds(1))
+                self?.start()
+            }
             return false
         }
         let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
@@ -162,10 +168,12 @@ private func escapeTapCallback(proxy: CGEventTapProxy, type: CGEventType, event:
         }
         return taken ? nil : Unmanaged.passUnretained(event)
     }
-    // ⌥⇥: the window switcher. ⇥ with ⌥ (not ⌘ or ⌃) opens it and moves on; while it's up,
-    // ← → Esc ↩ steer it; ⌥ let go chooses.
+    // ⌘⇥: the window switcher. ⇥ with ⌘ (not ⌥ or ⌃) opens it and moves on; while it's up,
+    // ← → Esc ↩ steer it; ⌘ let go chooses. Taken here, before the Dock sees it, so macOS's own
+    // is back by itself whenever this tap isn't running (AltTab switches macOS's off instead,
+    // and that outlives a crash).
     if type == .flagsChanged {
-        if !event.flags.contains(.maskAlternate) {
+        if !event.flags.contains(.maskCommand) {
             MainActor.assumeIsolated { _ = interceptor.onSwitcher(.released) }
         }
         return Unmanaged.passUnretained(event)
@@ -174,7 +182,7 @@ private func escapeTapCallback(proxy: CGEventTapProxy, type: CGEventType, event:
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         let flags = event.flags
         let key: InputInterceptor.SwitcherKey? = switch code {
-        case 48 where flags.contains(.maskAlternate) && !flags.contains(.maskCommand) && !flags.contains(.maskControl):
+        case 48 where WindowSwitch.opens(command: flags.contains(.maskCommand), option: flags.contains(.maskAlternate), control: flags.contains(.maskControl)):
             .tab(backwards: flags.contains(.maskShift))
         case 123: .left
         case 124: .right

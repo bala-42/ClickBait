@@ -28,12 +28,14 @@
 	<string>Deckhand controls Finder, Notes and System Events to carry out your commands, like making a note or switching Dark Mode, and Music or Spotify from its notch panel.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Deckhand sets each app's volume in its mixer: it takes that app's sound and plays it at the level you choose. Nothing is recorded or leaves your Mac.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Deckhand shows your Bluetooth devices and their batteries in its Toolbox, and connects the ones you choose.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_clickbait-send._tcp</string>
 	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>With Morning suggestions on, Deckhand reads today's events on this Mac to suggest what to ask.</string>
+	<string>Deckhand shows your events in Home's calendar, where you can add and change them. With Morning suggestions on, it also reads today's to suggest what to ask. They stay on this Mac.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Deckhand shows your camera in its notch Mirror while you have it open. Photos you take are kept only if you save or drag them out.</string>
 	<key>NSHumanReadableCopyright</key>
@@ -45,7 +47,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>With “Search the Photos library” on, Deckhand reads your photos on this Mac so “find the picture of the airport” can find them. Nothing leaves your Mac.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Deckhand adds reminders when you ask it to. With Morning suggestions on, it reads today's reminders on this Mac to suggest what to ask.</string>
+	<string>Deckhand adds reminders when you ask it to. It shows yours in Home's calendar, where you can change them, and, with Morning suggestions on, reads today's to suggest what to ask. They stay on this Mac.</string>
 	<key>NSRemindersUsageDescription</key>
 	<string>Deckhand adds reminders when you ask it to.</string>
 	<key>NSServices</key>

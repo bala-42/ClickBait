@@ -27,6 +27,21 @@ struct MonthGridTests {
         #expect(MonthGrid.weeks(of: date, calendar: calendar).count == 4)
     }
 
+    @Test(arguments: [
+        ("2026-12-25T09:00:00Z", "2026-12-25T10:00:00Z", [25]),
+        ("2026-12-25T00:00:00Z", "2026-12-26T00:00:00Z", [25]),  // ends at midnight
+        ("2026-12-25T09:00:00Z", "2026-12-25T09:00:00Z", [25]),  // no length
+        ("2026-12-30T00:00:00Z", "2027-01-03T00:00:00Z", [30, 31]),
+        ("2026-11-28T00:00:00Z", "2026-12-03T00:00:00Z", [1, 2]),
+        ("2027-01-01T00:00:00Z", "2027-01-02T00:00:00Z", []),
+        ("2026-11-30T00:00:00Z", "2026-12-01T00:00:00Z", []),
+    ])
+    func anEventIsOnItsDaysOfTheMonth(start: String, end: String, days: [Int]) throws {
+        let read = ISO8601DateFormatter()
+        let from = try #require(read.date(from: start)), to = try #require(read.date(from: end)), month = try #require(read.date(from: "2026-12-10T00:00:00Z"))
+        #expect(MonthGrid.days(from: from, to: to, in: month, calendar: calendar(firstWeekday: 1)) == Set(days))
+    }
+
     @Test func lettersStartOnTheFirstWeekday() {
         #expect(MonthGrid.letters(calendar: calendar(firstWeekday: 2)) == ["M", "T", "W", "T", "F", "S", "S"])
     }

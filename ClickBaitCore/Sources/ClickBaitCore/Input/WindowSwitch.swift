@@ -1,6 +1,6 @@
 import Foundation
 
-/// ⌥⇥ window switching (user's ask, 2026-11-02, after AltTab): which windows count, and the
+/// ⌘⇥ window switching (user's asks, after AltTab: ⌥⇥ 2026-11-02, ⌘⇥ in macOS's place 2026-12-26): which windows count, and the
 /// selection moving through them. Pure: the app lists, draws and brings forward.
 public enum WindowSwitch {
     public struct Window: Equatable, Sendable {
@@ -14,6 +14,9 @@ public enum WindowSwitch {
             (self.id, self.pid, self.layer, self.width, self.height, self.title) = (id, pid, layer, width, height, title)
         }
     }
+
+    /// ⇥ with these held is the switcher's: ⌘, alone or with ⇧ (which goes back).
+    public static func opens(command: Bool, option: Bool, control: Bool) -> Bool { command && !option && !control }
 
     /// Ordinary windows (layer 0, not tiny, not ClickBait's own), front to back as given.
     public static func eligible(_ windows: [Window], own: Int32) -> [Window] {

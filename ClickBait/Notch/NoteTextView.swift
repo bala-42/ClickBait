@@ -18,14 +18,22 @@ struct NoteTextView: NSViewRepresentable {
         scroll.scrollerStyle = .overlay
         let box = NoteTextBox()
         box.delegate = context.coordinator
-        box.onFocus = onFocus
-        box.drawsBackground = false
+        // The one being typed in is the note's: it can show in Inventory and float too (`FloatingNote`).
+        box.onFocus = { [weak box, note] focused in
+            if focused { note.textView = box }
+            onFocus(focused)
+        }
+        box.backgroundColor = .clear  // drawn all the same: its lines (`drawBackground`)
+        box.drawsBackground = true
         box.isRichText = false
         box.allowsUndo = true
         box.font = .systemFont(ofSize: 13)
-        box.textColor = NSColor(NotchPalette.text)
+        box.appearance = NSAppearance(named: .aqua)  // black ink, whatever the window wears
+        box.textColor = NSColor(LinedPage.ink)
         box.insertionPointColor = NSColor(NotchPalette.highlight)
-        box.textContainerInset = NSSize(width: 0, height: 2)
+        box.textContainerInset = NSSize(width: NoteTextBox.left - 5, height: 2)
+        box.defaultParagraphStyle = NoteTextBox.ruled
+        box.typingAttributes[.paragraphStyle] = NoteTextBox.ruled
         box.textContainer?.lineFragmentPadding = 5
         box.isAutomaticQuoteSubstitutionEnabled = false
         box.isAutomaticDashSubstitutionEnabled = false
@@ -34,6 +42,7 @@ struct NoteTextView: NSViewRepresentable {
         box.textContainer?.widthTracksTextView = true
         box.registerForDraggedTypes([.string, .URL])
         box.string = note.text
+        box.onLines()
         box.setAccessibilityLabel("Quick note")
         scroll.documentView = box
         note.textView = box
@@ -43,6 +52,7 @@ struct NoteTextView: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let box = scroll.documentView as? NoteTextBox, box.string != note.text else { return }
         box.string = note.text  // changed elsewhere (clear, a drop, dictation)
+        box.onLines()
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(note: note) }
@@ -79,6 +89,28 @@ struct NoteTextView: NSViewRepresentable {
 /// The note's text view: ticks boxes on click, adds drops on a new line.
 final class NoteTextBox: NSTextView {
     var onFocus: (Bool) -> Void = { _ in }
+
+    /// Where the words start: its lines run from edge to edge.
+    static let left: CGFloat = 13
+    /// Each line of words on a line of the paper.
+    static let ruled: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        (style.minimumLineHeight, style.maximumLineHeight) = (LinedPage.pitch, LinedPage.pitch)
+        return style
+    }()
+
+    func onLines() {
+        textStorage?.addAttribute(.paragraphStyle, value: Self.ruled, range: NSRange(location: 0, length: (string as NSString).length))
+    }
+
+    override func drawBackground(in rect: NSRect) {
+        super.drawBackground(in: rect)
+        NSColor(LinedPage.rule).setFill()
+        let first = textContainerInset.height + LinedPage.pitch
+        for line in max(Int((rect.minY - first) / LinedPage.pitch), 0)...max(Int((rect.maxY - first) / LinedPage.pitch) + 1, 0) {
+            NSRect(x: 0, y: first + CGFloat(line) * LinedPage.pitch, width: bounds.width, height: 1).fill(using: .sourceOver)
+        }
+    }
 
     /// Replaces the whole text through the text system (undoable), the caret at `edit.caret`.
     func apply(_ edit: NoteEditing.Edit) {
@@ -128,6 +160,8 @@ final class NoteTextBox: NSTextView {
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         let board = sender.draggingPasteboard
+        // A file is for Inventory, not its path for the note.
+        if let shelf = ShelfDrop.shelf, ShelfDrop.hasFiles(board) { return ShelfDrop.drop(board, into: shelf) }
         let dropped = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: false]) as? [URL])?
             .map { $0.isFileURL ? $0.path : $0.absoluteString }.joined(separator: "\n")
             ?? board.string(forType: .string)

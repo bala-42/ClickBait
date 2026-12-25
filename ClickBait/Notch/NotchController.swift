@@ -18,7 +18,7 @@ final class NotchController {
             onScroll?(event)
             super.scrollWheel(with: event)
         }
-        /// The first click acts (a square, the bean, ✕) even when the panel opened by hovering and
+        /// The first click acts (a square, the mark, ✕) even when the panel opened by hovering and
         /// isn't key yet; it used to be spent making the panel key (test drive, 2026-10-24).
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
@@ -64,62 +64,70 @@ final class NotchController {
         /// brightness sky (else the volume's Pac-Man).
         var hud: (level: Double, muted: Bool, sky: Bool)?
         var tab: Tab = .home {
-            // Lookup opens on the last conversation when there is one (user's ask, 2026-11-02).
-            didSet { if tab == .ask, chat?.messages.isEmpty == false { chatting = true } }
+            // A window being watched shows at once; its back arrow goes to Monitor's front.
+            didSet { if tab != oldValue { tool = tab == .monitor && MonitorModel.shared.live ? .watch : nil } }
         }
         enum Tab: Hashable {
-            case home, ask, shelf, settings, mirror, music, monitor, tempBox, gallery, timer, volume
-            /// A background job's card, left of Studio while the job is in the dock.
+            case home, ask, shelf, settings, mirror, music, monitor, toolbox
+            /// A background job's card, at an end of the deck while it lasts.
             case job(UUID)
         }
         /// The dock's jobs, newest first (`jobsChanged`), and what their cards' buttons do
         /// (set by the app delegate).
         var jobs: [BackgroundJobs.Entry] = []
+        /// The jobs right of the seven; the others are left. A job keeps its side while it lasts.
+        var rightJobs: Set<UUID> = []
         var goToJob: @MainActor (UUID) -> Void = { _ in }
         var removeJob: @MainActor (UUID) -> Void = { _ in }
+        var askJob: @MainActor (UUID, String) -> Void = { _, _ in }
+        var seenJob: @MainActor (UUID) -> Void = { _ in }
+        /// "Show me" on a walkthrough planned in Lookup (set by the app delegate).
+        var walk: @MainActor (PendingWalkthrough) -> Void = { _ in }
         /// Goes to a card from a swipe or a dot (set by the controller).
         var browse: @MainActor (Tab) -> Void = { _ in }
-        /// The last swipe's direction and how many there were: the cards slide in from that side.
-        var slide = (step: 1, count: 0)
-        /// The gallery's open page (nil: its tiles).
-        var galleryPage: GalleryPage?
-        /// A size of its own for this tab and page (the bubbles' pages), else nil: its content's
+        /// Drawn already laid out (renders).
+        @ObservationIgnored var still = false
+        /// What the open card shows in place of its front page.
+        enum Tool: Equatable { case main, watch, kit(ToolCard), fan(ToolGroup) }
+        var tool: Tool?
+        /// The tile or note under the pointer or the arrow keys, and whether the microphone is muted (`ToolGallery`, `ToolFan`).
+        var picked: ToolSpot?
+        var micMuted = false
+        /// A card is open in the middle, the others fanned out beside it (`DeckFan`).
+        var onStage: Bool { showsDeck && !CleaningMode.shared.on }
+        /// Opened by hand (not the morning greeting or the prompter): the top of the screen darkens behind it (`NotchBackdrop`).
+        var darkens: Bool { state == .expanded && morning == nil && NotchController.prompter == nil }
+        /// A size of its own for this tab and page (the morning's), else nil: its content's
         /// measured height (`fitted`) under the header, its fixed size until measured and as a
         /// ceiling (lists scroll inside it) — every page sized to its content (user's ask, 2026-11-02).
-        var pageSize: (width: Double, height: Double)? {
+        var pageSize: (width: Double, height: Double)? { onStage ? DeckLayout.size : cardSize }
+        /// A page's own size.
+        var cardSize: (width: Double, height: Double)? {
             let most: (width: Double, height: Double)
             switch tab {
             case .home where morning != nil: most = (420, 220)
-            case .home where !greeting: return (NotchPanel.expandedSize.width, 270)
-            case .monitor: return (NotchPanel.expandedSize.width, 380)
-            case .volume: most = (640, 360)
-            case .timer: most = (NotchPanel.expandedSize.width, NotchPanel.expandedSize.height)
-            case .gallery: most = galleryPage?.size ?? GalleryPage.gridSize
+            case _ where tab.isCard: return (NotchPanel.expandedSize.width, 240)  // cleaning
             default: return nil
             }
-            guard let content = fitted[pageKey] else { return most }
-            return (most.width, min(most.height, Self.chrome + content))
+            guard let content = fitted[pageKey] else { return (most.width + 2 * Self.edge, most.height + Self.sheet) }
+            return (most.width + 2 * Self.edge, min(most.height, Self.chrome + content) + Self.sheet)
         }
-        /// A narrow open notch (the tiles, the morning greeting): the camera sits over the middle
-        /// of the header, so it holds only the bean and ✕ (user's reports, 2026-11-02).
+        /// A narrow open notch (the morning greeting): the camera sits over the middle
+        /// of the header, so it holds only the mark and ✕ (user's reports, 2026-11-02).
         var compactHeader: Bool { morning != nil || (pageSize?.width ?? 640) < 560 }
         /// The open notch around a page: 8 top, the 36 header, 12 bottom.
         static let chrome = 8.0 + 36 + 12
+        /// The black around the sheet, and what the sheet adds to a page's height under the camera.
+        static let edge = 12.0, sheet = 56.0
         /// Each page's measured content height (by `pageKey`), kept so it opens at it next time.
         var fitted: [String: Double] = [:]
-        var pageKey: String { tab == .home && morning != nil ? "morning" : "\(tab)-\(galleryPage.map { "\($0)" } ?? "tiles")" }
+        var pageKey: String { tab == .home && morning != nil ? "morning" : "\(tab)" }
         /// A page's content measured, by its key (set by the controller: it re-fits the window).
         var fitPage: @MainActor (String, Double) -> Void = { _, _ in }
-        /// Opens a gallery page, or its tiles (set by the controller: it re-fits the window).
-        var openGallery: @MainActor (GalleryPage?) -> Void = { _ in }
-        /// The bean's mood, read from the companion (set by the app delegate).
-        var mood: @MainActor () -> Bean.Mood = { .idle }
-        /// The launch hello: the open island shows only the bean, big, among sparkles.
-        var greeting = false { didSet { if greeting != oldValue { onResize() } } }
+        /// The mark's mood, read from the companion (set by the app delegate).
+        var mood: @MainActor () -> MarkMood = { .idle }
         /// The morning greeting, typed out in a narrow open notch (user's ask, 2026-11-02).
         var morning: String?
-        /// A question typed in the ask tab: goes to ClickBait's chat (set by the app delegate).
-        var ask: @MainActor (String) -> Void = { _ in }
         /// The Ask card's voice button, through the dock's recorder (set by the app delegate):
         /// start (nil, or why not), stop and hear, drop, and the loudness for its waveform.
         var voiceStart: @MainActor () -> String? = { "Deckhand isn't ready." }
@@ -128,6 +136,15 @@ final class NotchController {
         }
         var voiceCancel: @MainActor () -> Void = {}
         var micLevel: @MainActor () -> Float = { 0 }
+        /// Return on Lookup's card: its field takes the typing.
+        var typesAsk = 0
+        var hasAsk: Bool { !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        /// Sends what's in Lookup's field; the card turns into the chat.
+        func ask() {
+            guard hasAsk, !chat.isBusy else { return }
+            chat.send()
+            tool = .main
+        }
         /// Bumped when the Ask card's recording was stopped for it (`onCardRecordingDropped`).
         var voiceDrops = 0
         /// Typing in the panel (the ask field, the shelf's note): the pointer leaving doesn't fold it.
@@ -142,34 +159,40 @@ final class NotchController {
         /// The page Settings opens on.
         var settingsPage: SettingsPage = .general
 
-        /// The chat, shown in the Ask tab once a question is asked there (set by the app delegate).
-        var chat: ChatModel?
-        /// The Ask tab has a conversation (`NotchChat`): the notch grows to show it. Folding or
-        /// switching tabs keeps it; only its 🗑 ends it.
-        var chatting = false { didSet { if chatting != oldValue { onResize() } } }
+        /// Lookup's chat (set by the app delegate).
+        var chat = ChatModel()
         /// Re-fits the window to the shape (set by the controller).
         var onResize: @MainActor () -> Void = {}
         /// The notch folded on its conversation: the app delegate ends it.
         var onChatEnd: @MainActor () -> Void = {}
-        /// Showing the Ask tab's conversation.
-        var showsChat: Bool { tab == .ask && chatting }
-        /// The pointer is near the notch: the folded handle shows.
+        /// Lookup has a conversation: it stays open until ✕ or Esc.
+        var showsChat: Bool { tab == .ask && !chat.messages.isEmpty }
+        /// The display whose folded handle the pointer is exactly on, while the companion's circle
+        /// goes round: the handle shows only then (user's ask, 2026-12-26).
+        var holding: UInt32?
+        /// Told when that starts and stops (the app delegate shows the circle).
+        var onHold: @MainActor (Bool) -> Void = { _ in }
+        /// The pointer is near the notch: the clear window makes room (`makeRoom`).
         var nearNotch = false
-        /// The display the notch is open on (peek, open, a HUD); every other display's panel
+        /// The display it's near the notch of.
+        var nearDisplay: UInt32?
+        /// The display the notch is open on (open, a HUD); every other display's panel
         /// stays folded (user's ask, 2026-10-24: it opened on both monitors). Nil: one display.
         var activeDisplay: UInt32?
         /// Open and done moving: the open panel's own animations run only then (`notchLive`).
         var settled = false
+        /// Closing: the panel and its card stay as they were until they're back in the notch.
+        var folding = false
         /// The ⓘ shortcuts card hangs over the panel.
         var showsKeys = false
+        /// The side card under the pointer.
+        var hovered: Tab?
 
         /// Typing, in Settings, the mirror or a conversation: only Esc, ✕ or a click elsewhere folds it.
         /// Open until ✕ or Esc, not folded when the pointer leaves: the shelf too (user's ask,
         /// 2026-10-25), so files can be dragged in and out at leisure.
-        /// The bubbles' pages (gallery, timer, volume) stay open with their bubbles until left
-        /// (user's ask, 2026-11-02), like Settings and the shelf.
         var holdsOpen: Bool {
-            editing || [.settings, .mirror, .monitor, .shelf, .gallery, .timer, .volume].contains(tab) || showsChat || CleaningMode.shared.on
+            editing || [.settings, .mirror, .monitor, .shelf, .toolbox].contains(tab) || showsChat || CleaningMode.shared.on
         }
         let note: Note
         init(note: Note) { self.note = note }
@@ -180,15 +203,15 @@ final class NotchController {
     private let speech: SpeechModelManager
     private let speaker: Speaker
     private let searxng: SearXNGStatus
-    private let music = MusicBridge()
-    private let shelf = ShelfStore()
+    let music = MusicBridge()
+    let shelf = ShelfStore()
     private var panels: [UInt32: Panel] = [:]
-    /// The four round buttons beside the open notch (gallery, timer, settings, sounds).
-    private let bubbles = NotchBubbles()
+    /// The round buttons beside the open notch (settings, volume).
     private var pointerInside = false
     private var holdTask: Task<Void, Never>?
     private var pointerMonitors: [Any] = []
     private var hudTask: Task<Void, Never>?
+    private var foldTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
     private var frameTasks: [UInt32: Task<Void, Never>] = [:]
     /// Each panel's settled frame: its window is briefly bigger while the shape springs.
@@ -217,11 +240,6 @@ final class NotchController {
         StudioModel.shared.foldNotch = { [weak self] in self?.apply(.escape) }
         StudioModel.shared.notchChanged = { [weak self] in self?.prompterChanged() }
         model.browse = { [weak self] in self?.browse(to: $0) }
-        model.openGallery = { [weak self] page in
-            guard let self else { return }
-            model.galleryPage = page
-            place()
-        }
         model.fitPage = { [weak self] key, height in
             guard let self else { return }
             // On the 4 pt grid, and only a real change re-fits (no loop on sub-point jitter).
@@ -268,35 +286,17 @@ final class NotchController {
         ShelfDrop.internetOn = { [weak self] in self?.settings.internet.isOn ?? false }
         watchPointer()
         apply(.enabled(settings.notchPanelEnabled))
-        // The screen's real shape can arrive after launch; then the hello.
+        // The screen's real shape can arrive after launch.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1))
             self?.place()
-            try? await Task.sleep(for: .seconds(0.5))
-            self?.greet()
         }
     }
-
-    /// Opens on the hello for `greetTime`, then folds to the peek (unless the pointer is on it).
-    private func greet() {
-        guard model.state == .collapsed || model.state == .peek else { return }
-        model.tab = .home
-        model.greeting = true
-        apply(.clicked)
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(Self.greetTime))
-            guard let self, model.greeting else { return }
-            model.greeting = false
-            if model.state == .expanded, !pointerInside { apply(.escape) }
-        }
-    }
-
-    static let greetTime = 2.6
 
     /// The morning greeting: the notch opens narrow on Home and types it out, then folds once
     /// it's been read (unless the pointer is on it). The notch in use: it waits until it folds.
     func showMorning(_ text: String) -> Bool {
-        guard model.state == .collapsed || model.state == .peek else {
+        guard model.state == .collapsed else {
             pendingMorning = text
             return true
         }
@@ -317,7 +317,7 @@ final class NotchController {
     /// Folds right down while the companion points, so the panel never hides what it points at
     /// in the menu bar or the top of a window.
     func makeRoom() {
-        if model.state == .expanded || model.state == .peek { apply(.escape) }
+        if model.state == .expanded { apply(.escape) }
     }
 
     func setEnabled(_ enabled: Bool) {
@@ -338,8 +338,10 @@ final class NotchController {
     /// (always hidden from screen sharing, as the floating prompter; `makePanel`).
     private func prompterChanged() {
         let inNotch = StudioModel.shared.inNotch
+        if inNotch, model.tab == .mirror { model.tool = .main }  // stopping goes back to it
         if inNotch, model.state != .expanded {
             model.tab = .mirror
+            model.tool = .main
             apply(.clicked)
         }
         // On the screen with the camera, whatever screen the pointer is on: it opened on the
@@ -366,11 +368,20 @@ final class NotchController {
         #endif
         // Opening from folded: on the display the pointer is on; it stays there until it folds.
         if before == .collapsed || before == .hidden, !StudioModel.shared.inNotch { model.activeDisplay = Self.displayUnderPointer() }
+        // Something's being worked on, or is ready and not looked at yet: its card is in front.
+        if after == .expanded, before != .expanded, model.onStage, model.tab == .home, let job = model.jobs.first(where: { !$0.seen }) {
+            model.tab = .job(job.id)
+        }
+        // The alarm is ringing: its Stop is in front.
+        if after == .expanded, model.alarm {
+            model.tab = .toolbox
+            model.tool = .kit(.timer)
+        }
+        fold(before == .expanded && after == .collapsed)
         model.state = after
-        if after == .peek || after == .expanded { NotificationCenter.default.post(name: .clickBaitNotchShown, object: nil) }  // setup's notch step
-        if after != .expanded, [.settings, .mirror, .music, .monitor].contains(model.tab) { model.tab = .home }  // the camera and live view stop
-        if after != .expanded, case .job = model.tab { model.tab = .home }
-        if after != .expanded { model.greeting = false; model.morning = nil; model.editing = false; model.showsKeys = false }
+        if after == .expanded { NotificationCenter.default.post(name: .clickBaitNotchShown, object: nil) }  // setup's notch step
+        if after != .expanded { model.morning = nil; model.editing = false; model.showsKeys = false }
+        if after != .expanded, !model.folding { backToHome() }
         if after == .collapsed, let text = pendingMorning {
             pendingMorning = nil
             Task { @MainActor [weak self] in
@@ -385,7 +396,7 @@ final class NotchController {
             // The music check, the model's health and the panel's own animations wait until the
             // shape has finished growing: in the same frames they made opening drop frames.
             settleTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(450))
+                try? await Task.sleep(for: .milliseconds(700))
                 guard !Task.isCancelled, let self, model.state == .expanded else { return }
                 model.settled = true
                 music.refresh()
@@ -400,7 +411,28 @@ final class NotchController {
             if model.tab == .ask { model.voiceCancel() }
         }
         place()
-        pointerChanged()
+        // Just closed: the pointer has to come onto the handle afresh to open it again.
+        if after == .collapsed { holdTask?.cancel(); hold(nil) } else { pointerChanged() }
+    }
+
+    /// Closing goes back the way it opened, so the card open stays the one shown until it's in.
+    private func fold(_ folding: Bool) {
+        foldTask?.cancel()
+        model.folding = folding && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        guard model.folding else { return }
+        foldTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(NotchPanel.foldTime))
+            guard !Task.isCancelled, let self else { return }
+            model.folding = false
+            backToHome()
+        }
+    }
+
+    /// Folded: Home is in front next time, and the camera and live view stop.
+    private func backToHome() {
+        if [.settings, .mirror, .music, .monitor, .toolbox].contains(model.tab) { model.tab = .home }
+        if case .job = model.tab { model.tab = .home }
+        model.tool = nil
     }
 
     private func musicChanged() {
@@ -422,12 +454,13 @@ final class NotchController {
         }
     }
 
-    /// The timer is done: the notch lights ruby, folded or open, on the Timer page, and the alarm
+    /// The timer is done: the notch lights ruby, folded or open, on Toolbox's Timer, and the alarm
     /// rings on, like a phone's, until its Stop or 2 minutes pass (user's asks, 2026-11-02).
     func ringAlarm() {
         model.alarm = true
         model.editing = false
-        model.tab = .timer
+        model.tab = .toolbox
+        model.tool = .kit(.timer)
         NotchTimerClock.shared.ringing = true
         NotchTimerClock.shared.onStopAlarm = { [weak self] in self?.stopAlarm() }
         place()
@@ -442,12 +475,66 @@ final class NotchController {
     }
 
     #if DEBUG
-    /// Opens a bubble page from a live test (`org.clickbait.debug.page`).
-    func debugOpen(tab: String, page: String?) {
-        model.tab = tab == "timer" ? .timer : tab == "volume" ? .volume : .gallery
-        model.galleryPage = page.flatMap { name in GalleryPage.allCases.first { "\($0)" == name } }
+    /// Opens Toolbox, or a tile or tool in it, from a live test (`org.clickbait.debug.page`).
+    func debugOpen(page: String?) {
+        model.tab = .toolbox
         apply(.clicked)
+        model.tool = page.flatMap { page in ToolCard(rawValue: page).map { .kit($0) } ?? ToolGroup(rawValue: page).map { .fan($0) } }
         place()
+    }
+
+    /// Opens on Home, or clicks the live panel at "x,y" (points from its top centre) through its own
+    /// event path, types "type:words" and Return, or saves what it draws now to "/a/path.png" (`org.clickbait.debug.live`).
+    func debugLive(_ order: String) {
+        guard let panel = activePanel ?? primaryPanel, let view = panel.contentView else { return }
+        if order == "open" {
+            model.editing = true  // before it opens: the pointer is elsewhere
+            model.tab = .home
+            apply(.clicked)
+        } else if order == "settings" {
+            (model.settingsPage, model.tab) = (.permissions, .settings)
+            place()
+        } else if order.hasPrefix("/") {
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: order))
+        } else if order.hasPrefix("shot:") {
+            // This window as it really is on the screen: "/a/path.png" draws it afresh, which can differ.
+            typealias Shot = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+            guard let found = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return }
+            let shot = unsafeBitCast(found, to: Shot.self), path = String(order.dropFirst(5)), number = UInt32(panel.windowNumber)
+            panel.sharingType = .readOnly
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(120))
+                let image = shot(.null, 8, number, 1)?.takeRetainedValue()
+                panel.sharingType = .none
+                if let image { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
+            }
+            return
+        } else if order.hasPrefix("type:") {
+            // Into whatever has the cursor, then Return.
+            guard let field = panel.firstResponder as? NSTextView else { return }
+            field.insertText(String(order.dropFirst(5)), replacementRange: field.selectedRange())
+            field.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        } else if order != "close" {
+            let at = order.split(separator: ",").compactMap { Double($0) }
+            guard at.count == 2 else { return }
+            let point = NSPoint(x: panel.frame.width / 2 + at[0], y: panel.frame.height - at[1])
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                     windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { continue }
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+        if order == "close" {
+            model.editing = false
+            apply(.escape)
+        } else {
+            Task { try? await Task.sleep(for: .milliseconds(80)); model.editing = true }  // held open while the pointer is elsewhere
+        }
+        let typing = (panel.firstResponder as? NSTextView)?.isFieldEditor == true
+        Log.app.notice("Debug live: key \(panel.isKeyWindow, privacy: .public), in a field \(typing, privacy: .public), editing \(self.model.editing, privacy: .public), busy \(self.model.chat.isBusy, privacy: .public), messages \(self.model.chat.messages.count, privacy: .public)")
+        Log.app.notice("Debug live: \(order, privacy: .public) → \(String(describing: self.model.state), privacy: .public) \(String(describing: self.model.tab), privacy: .public) \(String(describing: self.model.tool), privacy: .public), panel \(NSStringFromRect(panel.frame), privacy: .public)")
     }
     #endif
 
@@ -571,27 +658,29 @@ final class NotchController {
             let hud = here && model.hud != nil
             guard let displayID = Self.displayID(screen),
                   let notch = Self.notch(on: screen),
-                  let frame = NotchPanel.frame(state, screen: Self.rect(screen.frame), visible: Self.rect(screen.visibleFrame),
+                  let frame = NotchPanel.frame(state, screen: Self.rect(screen.frame),
                                                notch: notch, activity: model.activity, hud: hud,
                                                shelf: model.tab == .shelf, settings: model.tab == .settings,
-                                               mirror: model.tab == .mirror, chat: model.showsChat, deck: model.showsDeck, prompter: Self.prompter ?? model.pageSize) else {
+                                               mirror: model.tab == .mirror, chat: model.showsChat, prompter: Self.prompter ?? model.pageSize) else {
                 // Displays without a physical notch still receive the same centered panel.
                 guard let displayID = Self.displayID(screen),
-                      let frame = NotchPanel.frame(state, screen: Self.rect(screen.frame), visible: Self.rect(screen.visibleFrame),
+                      let frame = NotchPanel.frame(state, screen: Self.rect(screen.frame),
                                                    notch: nil, activity: model.activity, hud: hud,
                                                    shelf: model.tab == .shelf, settings: model.tab == .settings,
-                                                   mirror: model.tab == .mirror, chat: model.showsChat, deck: model.showsDeck, prompter: Self.prompter ?? model.pageSize) else { continue }
+                                                   mirror: model.tab == .mirror, chat: model.showsChat, prompter: Self.prompter ?? model.pageSize) else { continue }
                 positionPanel(frame, notch: nil, displayID: displayID)
                 continue
             }
             positionPanel(frame, notch: notch, displayID: displayID)
         }
-        placeBubbles()
+        backdrop.update(shown: model.darkens, behind: activePanel,
+                        under: (model.activeDisplay ?? NSScreen.main.flatMap(Self.displayID)).flatMap { targets[$0]?.height } ?? 0)
         if glow.lit, let panel = activePanel { glow.follow(panel) }
     }
 
     /// The light from behind the notch: the timer's alarm, a Pomodoro phase's end.
     private let glow = NotchGlow()
+    private let backdrop = NotchBackdrop()
     private var activePanel: Panel? {
         (model.activeDisplay ?? NSScreen.main.flatMap(Self.displayID)).flatMap { panels[$0] } ?? primaryPanel
     }
@@ -600,42 +689,6 @@ final class NotchController {
     func glowCalmly() {
         guard !model.alarm, let panel = activePanel else { return }
         glow.light(NotchGlow.calm, behind: panel, for: 12)
-    }
-
-    /// Shown with the open notch on Home and on the pages they open; tucked otherwise.
-    private var bubblesShown = false
-
-    private func placeBubbles() {
-        // Settings is a bubble's page too: the bubbles stay beside it until it's left.
-        let tabs: Set<Model.Tab> = [.home, .gallery, .timer, .volume, .settings]
-        let active = model.activeDisplay ?? NSScreen.main.flatMap(Self.displayID)
-        let frame = active.flatMap { targets[$0] }
-        let visible = model.state == .expanded && tabs.contains(model.tab) && !model.greeting && model.morning == nil && frame != nil
-        if visible != bubblesShown {
-            bubblesShown = visible
-            Log.app.notice("Bubbles \(visible ? "shown" : "hidden", privacy: .public): active \(active.map(String.init) ?? "none", privacy: .public), beside \(frame.map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))x\(Int($0.height))" } ?? "nothing", privacy: .public)")
-        }
-        let go: (Model.Tab) -> Void = { [weak self] tab in
-            guard let self else { return }
-            if tab == .settings { model.settingsPage = .general }
-            if tab != .gallery { model.galleryPage = nil }
-            model.tab = tab
-            place()
-        }
-        bubbles.update(visible: visible, beside: frame ?? .zero, left: [
-            .init(id: "gallery", symbol: model.tab == .gallery ? "arrow.uturn.backward" : "square.grid.2x2",
-                  label: model.tab == .gallery ? "Back to Home" : "Gallery", on: model.tab == .gallery) { [weak self] in
-                go(self?.model.tab == .gallery ? .home : .gallery)
-            },
-            .init(id: "timer", symbol: "timer", label: "Timer", on: model.tab == .timer || NotchTimerClock.shared.running) { [weak self] in
-                go(self?.model.tab == .timer ? .home : .timer)
-            },
-        ], right: [
-            .init(id: "settings", symbol: "gearshape", label: "Deckhand settings") { go(.settings) },
-            .init(id: "volume", symbol: "speaker.wave.2", label: "Volume mixer", on: model.tab == .volume) { [weak self] in
-                go(self?.model.tab == .volume ? .home : .volume)
-            },
-        ])
     }
 
     /// Folded, with the pointer coming near: the clear window grows to the open size now, so a
@@ -648,10 +701,10 @@ final class NotchController {
             guard let displayID = Self.displayID(screen), let panel = panels[displayID], let target = targets[displayID],
                   frameTasks[displayID] == nil || frameTasks[displayID]?.isCancelled == true || !near else { continue }
             var room = target
-            if near, let open = NotchPanel.frame(.expanded, screen: Self.rect(screen.frame), visible: Self.rect(screen.visibleFrame),
+            if near, let open = NotchPanel.frame(.expanded, screen: Self.rect(screen.frame),
                                                  notch: Self.notch(on: screen), activity: model.activity, hud: false,
                                                  shelf: model.tab == .shelf, settings: model.tab == .settings,
-                                                 mirror: model.tab == .mirror, chat: model.showsChat, deck: model.showsDeck, prompter: Self.prompter ?? model.pageSize) {
+                                                 mirror: model.tab == .mirror, chat: model.showsChat, prompter: Self.prompter ?? model.pageSize) {
                 let width = max(open.width, target.width) * 1.12, height = max(open.height, target.height) * 1.12
                 room = CGRect(x: target.midX - width / 2, y: target.maxY - height, width: width, height: height)
             }
@@ -780,7 +833,7 @@ final class NotchController {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         // Never in screenshots, screen recordings or screen sharing (user's report, 2026-11-04:
-        // "the notch is visible in a screenshot"); its bubbles and glow too.
+        // "the notch is visible in a screenshot"); its glow too.
         panel.sharingType = .none
         let host = PullHostingView(rootView: NotchView(
             model: model, displayID: displayID, notch: notch, music: music, shelf: shelf,
@@ -803,8 +856,8 @@ final class NotchController {
     // MARK: Pointer and keys
 
     /// The pointer, read from every mouse move (a non-activating panel gets no hover events
-    /// while another app is in front): coming onto the notch slides it out (peek, then open
-    /// after `openDwell`; a click opens at once). Leaving folds it back after `leaveHold`.
+    /// while another app is in front): staying on the notch for `openDwell` opens
+    /// it (a click opens at once). Leaving folds it back after `leaveHold`.
     /// On and off use `NotchPanel.pointerOn`'s hysteresis.
     private func watchPointer() {
         let moved: (NSEvent) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.pointerMoved() } }
@@ -818,8 +871,7 @@ final class NotchController {
         if let click = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] event in
             MainActor.assumeIsolated {
                 guard let self, event.window is Panel else { return }
-                self.model.greeting = false
-                guard self.model.state == .collapsed || self.model.state == .peek else { return }
+                guard self.model.state == .collapsed, self.onHandle else { return }
                 self.apply(.clicked)
             }
             return event
@@ -844,8 +896,10 @@ final class NotchController {
         let unit = event.hasPreciseScrollingDeltas ? 1 : SwipeGesture.wheelLine
         let step = swipe.add(deltaX: Double(event.scrollingDeltaX) * unit, deltaY: Double(event.scrollingDeltaY) * unit, began: began,
                              ended: event.phase == .ended || event.phase == .cancelled)
-        guard let step, model.state == .expanded, model.showsDeck, !CleaningMode.shared.on, !Self.scrollsSideways(under: event, in: panel),
-              let card = NotchDeck.card(from: model.tab, by: step, in: model.deck) else { return }
+        guard let step, model.state == .expanded, model.showsDeck, !CleaningMode.shared.on, !Self.scrollsSideways(under: event, in: panel) else { return }
+        let deck = model.deck
+        // The row stops at either end (user's ask, 2026-12-25).
+        guard let card = NotchDeck.card(from: model.tab, by: step, in: deck) else { return }
         browse(to: card)
     }
 
@@ -862,17 +916,23 @@ final class NotchController {
 
     private func browse(to card: Model.Tab) {
         let deck = model.deck
-        guard card != model.tab, let to = deck.firstIndex(of: card) else { return }
+        guard card != model.tab, deck.contains(card) else { return }
         settings.notchDeckSeen = true
         model.editing = false
         StudioModel.shared.cameraWaits = true  // passing Studio doesn't turn the camera on
-        model.slide = (to > deck.firstIndex(of: model.tab) ?? 0 ? 1 : -1, model.slide.count + 1)
         model.tab = card
         place()
     }
 
     /// The dock's jobs changed: their cards follow. One that's gone while shown leaves you on Home.
     func jobsChanged(_ entries: [BackgroundJobs.Entry]) {
+        // A new one goes to the side with fewer, left first.
+        let known = Set(model.jobs.map(\.id))
+        var right = model.rightJobs.intersection(entries.map(\.id)), left = known.intersection(entries.map(\.id)).subtracting(right).count
+        for entry in entries.reversed() where !known.contains(entry.id) {
+            if right.count < left { right.insert(entry.id) } else { left += 1 }
+        }
+        if model.rightJobs != right { model.rightJobs = right }
         model.jobs = entries
         guard case .job(let id) = model.tab, !entries.contains(where: { $0.id == id }) else { return }
         model.tab = .home
@@ -882,19 +942,21 @@ final class NotchController {
     private func pointerMoved() {
         guard model.state != .hidden else { return }
         let mouse = NSEvent.mouseLocation, point = Point(x: mouse.x, y: mouse.y)
-        // Folded: any display's handle can be opened. Peeking or open: only its own display counts,
+        // Folded: any display's handle can be opened. Open: only its own display counts,
         // so the other monitor's handle neither keeps it open nor opens a second one.
         let active = model.state == .collapsed ? nil : model.activeDisplay
         let inside = panels.contains { displayID, panel in
             (active == nil || displayID == active) && panel.isVisible
-                && NotchPanel.pointerOn(point, frame: Self.rect(targets[displayID] ?? panel.frame), wasOn: pointerInside)
-        } || bubbles.frames.contains { $0.insetBy(dx: -8, dy: -8).contains(mouse) }  // on a bubble is on the notch
-        // Near the notch (80 pt around it, at the top): the folded handle shows; otherwise it
-        // stays out of sight (user's ask, 2026-10-24).
-        let near = panels.contains { displayID, panel in
-            panel.isVisible && (targets[displayID] ?? panel.frame).insetBy(dx: -80, dy: -60).contains(mouse)
+                && NotchPanel.pointerOn(point, frame: Self.rect(targets[displayID] ?? panel.frame), wasOn: pointerInside && model.state == .expanded)
         }
-        if model.nearNotch != near {
+        // Near the notch (80 pt around it, at the top): the window gets ready to open.
+        var nearest = panels.first { displayID, panel in
+            panel.isVisible && (targets[displayID] ?? panel.frame).insetBy(dx: -80, dy: -60).contains(mouse)
+        }?.key
+        if nearest != nil, !model.nearNotch, Self.inMissionControl { nearest = nil }
+        let near = nearest != nil
+        if model.nearNotch != near || near && model.nearDisplay != nearest {
+            model.nearDisplay = nearest
             model.nearNotch = near
             makeRoom(near)
         }
@@ -903,23 +965,51 @@ final class NotchController {
         pointerChanged()
     }
 
+    /// The pointer is on a folded handle itself, and Mission Control isn't up: only then does it open.
+    private var onHandle: Bool { handleUnderPointer != nil }
+
+    /// The display whose folded handle that is.
+    private var handleUnderPointer: UInt32? {
+        let mouse = NSEvent.mouseLocation
+        guard let display = targets.first(where: { NotchPanel.pointerOn(Point(x: mouse.x, y: mouse.y), frame: Self.rect($0.value), wasOn: false) })?.key,
+              !Self.inMissionControl else { return nil }
+        return display
+    }
+
+    /// Shows the handle and starts the companion's circle, or takes both away.
+    private func hold(_ display: UInt32?) {
+        guard model.holding != display else { return }
+        model.holding = display
+        model.onHold(display != nil)
+    }
+
+    /// Mission Control puts a window over each screen, above the menu bar's level less one or two:
+    /// WindowManager's at 19 (macOS 27), the Dock's at 18 before (measured 2026-12-25).
+    private static var inMissionControl: Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains {
+            ["Dock", "WindowManager"].contains($0[kCGWindowOwnerName as String] as? String) && [18, 19].contains($0[kCGWindowLayer as String] as? Int)
+        }
+    }
+
     private func pointerChanged() {
         holdTask?.cancel()
+        hold(nil)
         if pointerInside {
-            if model.state == .collapsed {
-                apply(.pointerEntered)
-                // A light tick on the trackpad as it slides out (adapted from Sentient OS, AGPL-3.0).
-                if model.state == .peek { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
-            }
-            guard model.state == .peek else { return }
+            guard model.state == .collapsed, let display = handleUnderPointer else { return }
+            hold(display)
             holdTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(NotchPanel.openDwell))
-                guard !Task.isCancelled, let self, pointerInside else { return }
+                guard !Task.isCancelled, let self else { return }
+                hold(nil)
+                guard model.state == .collapsed, onHandle else { return }
+                // A light tick on the trackpad as it opens (adapted from Sentient OS, AGPL-3.0).
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
                 apply(.pointerStayed)
             }
             return
         }
-        guard model.state == .expanded || model.state == .peek, !model.holdsOpen, !model.greeting, model.morning == nil else { return }
+        guard model.state == .expanded, !model.holdsOpen, model.morning == nil else { return }
         holdTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(NotchPanel.leaveHold))
             guard !Task.isCancelled else { return }
@@ -937,21 +1027,82 @@ final class NotchController {
         guard event.hasPreciseScrollingDeltas else { return }  // a mouse wheel isn't a pull
         let ended = event.phase == .ended || event.phase == .cancelled || event.momentumPhase == .began
         // A sideways swipe's drift up or down isn't a pull.
-        if let pulled = pull.add(deltaY: swipe.isSideways ? 0 : Double(event.scrollingDeltaY), inverted: event.isDirectionInvertedFromDevice, ended: ended) {
+        if let pulled = pull.add(deltaY: swipe.isSideways ? 0 : Double(event.scrollingDeltaY), inverted: event.isDirectionInvertedFromDevice, ended: ended),
+           model.state == .expanded || onHandle {
             apply(pulled)
         }
     }
 
     /// A file dragged onto the closed notch: open on the shelf, ready to drop.
     private func dragArrived() {
+        guard model.state == .expanded || !Self.inMissionControl else { return }
         model.tab = .shelf
+        model.tool = .main
+        if model.state != .expanded { apply(.clicked) } else { place() }
+    }
+
+    /// Lookup's chat about files dropped on the ring. A chat stays open with the pointer elsewhere; the
+    /// empty card folded under the user, whose pointer was still at the ring (their report, 2026-12-26).
+    /// It opens on Lookup's card, which turns into the chat once the window has its final size: put in
+    /// before that, on the first opening after a start, the chat's field and back arrow were never
+    /// drawn (their report, 2026-12-26).
+    func showLookup() {
+        model.tab = .ask
+        model.tool = nil
+        if model.state != .expanded { apply(.clicked) } else { place() }
+        Task { @MainActor in
+            await model.activeDisplay.flatMap { frameTasks[$0] }?.value
+            guard model.state == .expanded, model.tab == .ask, model.showsChat else { return }
+            model.tool = .main
+        }
+    }
+
+    /// Back from drawing a box on the screen: open on Monitor's Watch.
+    func showWatch() {
+        model.tab = .monitor
+        model.tool = .watch
+        if model.state != .expanded { apply(.clicked) } else { place() }
+    }
+
+    /// A job picked in the menu bar's list: its card.
+    func showJob(_ id: UUID) {
+        guard model.jobs.contains(where: { $0.id == id }) else { return }
         if model.state != .expanded { apply(.clicked) }
+        model.tab = .job(id)
+        place()
     }
 
     /// Esc pressed in any app (from `InputInterceptor`, which already sees every key): closes
     /// the open panel, with no global key monitor of its own (adapted from Sentient OS, AGPL-3.0).
     func escapePressed() {
         if model.state == .expanded { apply(.escape) }
+    }
+
+    /// Left and right go to the next card, unless they move a cursor. In Toolbox the
+    /// arrows go between its tiles or notes, and Return uses one.
+    private func deckKey(_ event: NSEvent) -> Bool {
+        guard event.window is Panel, model.onStage, !model.editing, !(event.window?.firstResponder is NSText),
+              event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return false }
+        if model.fan != nil || model.showsGallery {
+            switch event.keyCode {
+            case 123...126:
+                let step = [123: (-1, 0), 124: (1, 0), 125: (0, 1), 126: (0, -1)][event.keyCode] ?? (0, 0)
+                if model.toolKey(x: step.0, y: step.1) { return true }
+            case 36, 76:
+                guard let spot = model.picked else { return false }
+                model.use(spot)
+                return true
+            default: return false
+            }
+        }
+        switch event.keyCode {
+        case 36, 76 where model.tab == .ask: model.typesAsk += 1
+        case 125, 126 where model.tab == .home: HomeDay.shared.step(event.keyCode == 125 ? 1 : -1)
+        case 123, 124:
+            if let card = NotchDeck.card(from: model.tab, by: event.keyCode == 124 ? 1 : -1, in: model.deck) { browse(to: card) }
+        default: return false
+        }
+        return true
     }
 
     /// Esc while the panel itself has the keyboard: taken here so the field doesn't beep.
@@ -962,6 +1113,7 @@ final class NotchController {
         let escape: (NSEvent) -> Bool = { $0.keyCode == 53 }
         if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
             // A file picker sheet on the notch: Esc cancels it, not the notch under it.
+            if MainActor.assumeIsolated({ self?.deckKey(event) ?? false }) { return nil }
             guard escape(event), event.window?.attachedSheet == nil, !(event.window is NSOpenPanel) else { return event }
             // Esc in the prompting notch stops the prompter (and the notch goes back to Studio).
             if StudioModel.shared.inNotch {
@@ -979,7 +1131,7 @@ final class NotchController {
     /// notch's wings. False — the key goes to macOS untouched — when the HUD is off, the panel is
     /// hidden or open, there's no notch, or the device won't take it.
     func handleVolumeKey(_ key: VolumeStep.Key, fine: Bool) -> Bool {
-        guard settings.notchVolumeHUD, model.state == .collapsed || model.state == .peek, let screen = Self.screen,
+        guard settings.notchVolumeHUD, model.state == .collapsed, let screen = Self.screen,
               Self.notch(on: screen) != nil, let now = SystemVolume.read() else { return false }
         let next = VolumeStep.apply(key, volume: now.volume, muted: now.muted, fine: fine)
         guard SystemVolume.write(volume: next.volume, muted: next.muted) else { return false }
@@ -991,7 +1143,7 @@ final class NotchController {
     /// in the wings. False (the key goes to macOS) in the same cases as the volume's, or when
     /// the brightness can't be read or set (`SystemBrightness`).
     func handleBrightnessKey(_ key: VolumeStep.Key, fine: Bool) -> Bool {
-        guard settings.notchBrightnessHUD, model.state == .collapsed || model.state == .peek, let screen = Self.screen,
+        guard settings.notchBrightnessHUD, model.state == .collapsed, let screen = Self.screen,
               Self.notch(on: screen) != nil, let now = SystemBrightness.read() else { return false }
         let next = BrightnessStep.apply(key, level: now, fine: fine)
         guard SystemBrightness.write(next) else { return false }
@@ -1030,19 +1182,17 @@ final class NotchController {
 
     var debugFrame: String { "\(primaryPanel?.frame ?? .zero), visible \(primaryPanel?.isVisible ?? false), displays \(panels.count)" }
 
-    /// The pointer coming onto the notch: it peeks at once; leaving starts the fold.
+    /// The pointer coming staying on the notch opens it; leaving starts the fold.
     func debugHover() async -> String {
         let before = primaryPanel?.frame.width ?? 0
         pointerInside = true
         pointerChanged()
-        try? await Task.sleep(for: .seconds(0.1))
-        let peek = model.state == .peek, width = primaryPanel?.frame.width ?? 0
-        try? await Task.sleep(for: .seconds(0.5))
+        try? await Task.sleep(for: .seconds(0.6))
         let opened = model.state == .expanded
         pointerInside = false
         pointerChanged()
         try? await Task.sleep(for: .seconds(0.6))
-        return "width \(before) → peek \(peek) at \(width), then open \(opened), then folded \(model.state == .collapsed), displays \(panels.count)"
+        return "width \(before) → open \(opened), then folded \(model.state == .collapsed), displays \(panels.count)"
     }
 
     /// Renders the open panel and the closed music wings to `folder` (the screen can't be
@@ -1050,30 +1200,63 @@ final class NotchController {
     /// The panel as it draws in `state` on `tab`, hosted in an offscreen window (never shown) so
     /// AppKit-backed views — the shelf's note, the file drag handle — draw too, unlike
     /// `ImageRenderer`. For the UI smoke tests (ClickBaitTests) and `debugRender`.
-    func snapshot(_ state: NotchPanel.State, tab: Model.Tab = .home, greeting: Bool = false,
+    func snapshot(_ state: NotchPanel.State, tab: Model.Tab = .home,
                   activity: Bool = false, chat: ChatModel? = nil, keys: Bool = false,
+                  tool: Model.Tool? = nil,
                   hud: (level: Double, muted: Bool)? = nil, sky: Double? = nil) -> NSBitmapImageRep? {
         let hud = sky.map { (level: $0, muted: false, sky: true) } ?? hud.map { (level: $0.level, muted: $0.muted, sky: false) }
-        let saved = (model.state, model.tab, model.greeting, model.activity, model.chat, model.chatting, model.onResize, model.showsKeys, model.hud)
-        defer { (model.state, model.tab, model.greeting, model.activity, model.chat, model.chatting, model.onResize, model.showsKeys, model.hud) = saved }
+        let saved = (model.state, model.tab, model.activity, model.chat, model.onResize, model.showsKeys, model.hud)
+        let savedTool = model.tool
+        defer { model.tool = savedTool; model.still = false }
+        model.still = true
+        defer { (model.state, model.tab, model.activity, model.chat, model.onResize, model.showsKeys, model.hud) = saved }
         model.onResize = {}  // a render: the real window stays as it is
-        (model.state, model.tab, model.greeting, model.activity, model.showsKeys, model.hud) = (state, tab, greeting, activity, keys, hud)
-        if let chat { (model.chat, model.chatting) = (chat, true) }
+        (model.state, model.tab, model.activity, model.showsKeys, model.hud) = (state, tab, activity, keys, hud)
+        if let chat { model.chat = chat }
+        model.tool = tool
         let look = NotchPanel.shape(state, notch: model.notch, activity: activity, hud: hud != nil,
-                                    shelf: tab == .shelf, settings: tab == .settings, mirror: tab == .mirror, chat: model.showsChat, deck: model.showsDeck, prompter: model.pageSize)
+                                    shelf: tab == .shelf, settings: tab == .settings, mirror: tab == .mirror, chat: model.showsChat, prompter: model.pageSize)
         let size = NSSize(width: look.width + 2 * NotchPanel.ear + 60, height: look.height + 30)
         let host = NSHostingView(rootView: NotchView(
             model: model, notch: model.notch, music: music, shelf: shelf,
             settings: settings, speech: speech, speaker: speaker, searxng: searxng,
             onDragIn: {}, onTabChange: { _ in }, onCollapse: {})
             .frame(width: size.width, height: size.height)
+            .background(alignment: .top) { if model.darkens { BackdropView(depth: look.height + NotchBackdrop.reach) } }
             .background(Color(red: 0.12, green: 0.16, blue: 0.22)))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: Paper.notes)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         return host.sharpRep()
+    }
+
+    /// The open notch in a window off every screen, `moment` seconds after something changes: one
+    /// picture of a motion. (One a run: taking a picture holds the motion up.)
+    func film(tab: Model.Tab, tool: Model.Tool? = nil, from state: NotchPanel.State = .expanded, at moment: Double, _ change: () -> Void) async -> NSBitmapImageRep? {
+        model.onResize = {}
+        (model.state, model.tab, model.folding) = (state, tab, false)
+        (model.tool, model.picked) = (tool, nil)
+        let size = NSSize(width: DeckLayout.size.width + 60, height: DeckLayout.size.height + 30)
+        let host = NSHostingView(rootView: NotchView(
+            model: model, notch: model.notch, music: music, shelf: shelf,
+            settings: settings, speech: speech, speaker: speaker, searxng: searxng,
+            onDragIn: {}, onTabChange: { _ in }, onCollapse: {})
+            .frame(width: size.width, height: size.height)
+            .background(Color(red: 0.12, green: 0.16, blue: 0.22)))
+        let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        try? await Task.sleep(for: .seconds(1.1))
+        change()
+        try? await Task.sleep(for: .seconds(moment))
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return rep
     }
 
     func debugRender(to folder: String) {
@@ -1084,8 +1267,7 @@ final class NotchController {
         }
         music.debugFake(title: "Green Light", artist: "Lorde", duration: 234, position: 177, artwork: cover)
         for (name, state, activity) in [("notch-open", NotchPanel.State.expanded, true), ("notch-wings", .collapsed, true),
-                                        ("notch-peek", .peek, true), ("notch-greeting", .expanded, true), ("notch-empty", .expanded, false)] {
-            model.greeting = name == "notch-greeting"
+                                        ("notch-empty", .expanded, false)] {
             let saved = (model.state, model.activity)
             model.state = state
             model.activity = activity
@@ -1105,28 +1287,10 @@ final class NotchController {
             }
             (model.state, model.activity) = saved
         }
-        // Every mood with each of its eye pairs, large, then at header size; still (no breathing or blink).
-        let moods = Bean.Mood.allCases.map { mood in
-            VStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    ForEach(Bean.eyePairs(for: mood), id: \.self) { BeanFace(mood: mood, eyes: $0, size: 64) }
-                }
-                Text(mood.rawValue).font(.system(size: 11)).foregroundStyle(NotchPalette.secondary)
-            }
-        }
+        // Every mood, large, then at header size.
         let sheet = VStack(alignment: .leading, spacing: 20) {
-            ForEach(0..<3, id: \.self) { row in
-                HStack(alignment: .top, spacing: 24) { ForEach(Array(moods.indices).filter { $0 % 3 == row }, id: \.self) { moods[$0] } }
-            }
-            HStack(spacing: 24) {
-                ForEach(Bean.Mood.allCases, id: \.self) { BeanFace(mood: $0, eyes: Bean.eyePairs(for: $0)[0], size: 26) }
-            }
-            // The Mirror pill's chrome bean through its shimmer, large then at pill size.
-            HStack(spacing: 24) {
-                ForEach([0.0, 0.8, 1.6, 2.4], id: \.self) {
-                    BeanFace(mood: .idle, eyes: .both(.dot), size: 64, badge: false, solid: true, holo: true, sheen: $0)
-                }
-                BeanFace(mood: .idle, eyes: .both(.dot), size: 22, badge: false, solid: true, holo: true, sheen: 1.2)
+            ForEach([64.0, 26], id: \.self) { size in
+                HStack(spacing: 24) { ForEach(MarkMood.allCases, id: \.self) { Mark(mood: $0, size: size, badge: true) } }
             }
         }
         .padding(24)
@@ -1135,7 +1299,7 @@ final class NotchController {
         renderer.scale = 2
         if let image = renderer.nsImage, let tiff = image.tiffRepresentation,
            let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-            try? png.write(to: URL(fileURLWithPath: folder).appending(path: "notch-bean.png"))
+            try? png.write(to: URL(fileURLWithPath: folder).appending(path: "notch-mark.png"))
         }
     }
 

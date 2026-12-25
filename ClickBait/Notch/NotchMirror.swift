@@ -220,34 +220,12 @@ private final class CameraPreviewHost: NSView {
 struct PhotoBooth: View {
     @StateObject private var camera = CameraMirrorModel()
     @Bindable private var studio = StudioModel.shared
-    let tabBeans: Namespace.ID
-    let onClose: () -> Void
     @State private var count: Int?
     @State private var flash = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                // The Mirror square's holo bean, flown up from Home.
-                if let pill = IslandPills.pill(for: .mirror, music: nil) {
-                    TabBean(pill: pill, size: 18)
-                        .matchedGeometryEffect(id: NotchController.Model.Tab.mirror, in: tabBeans)
-                        .accessibilityHidden(true)
-                }
-                Text("Studio").font(.system(size: 12, weight: .semibold))
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close Studio")
-            }
-            .foregroundStyle(NotchPalette.text)
-            .padding(.horizontal, 16)
-            .frame(height: 26)
-            // Below the notch, centred (in the header it sat under the camera housing: user's
-            // report, 2026-11-01); in reach once the notch has opened.
             StudioSwitch(mode: $studio.mode)
                 .frame(height: 28)
             if studio.mode == .mirror {
@@ -255,14 +233,10 @@ struct PhotoBooth: View {
                     viewfinder.frame(width: 420, height: 236)
                     controls
                 }
-                .padding(.horizontal, 12)
             } else {
                 PrompterDesk(studio: studio)
-                    .padding(.horizontal, 12)
             }
         }
-        .padding(.top, 8)
-        .padding(.bottom, 12)
         // The camera runs only in Mirror.
         .onAppear { if studio.mode == .mirror, !studio.cameraWaits { camera.start() } }
         .onDisappear { camera.stop() }
@@ -275,7 +249,7 @@ struct PhotoBooth: View {
 
     private var viewfinder: some View {
         ZStack {
-            Color(white: 0.06)
+            Paper.ink.opacity(0.08)
             switch camera.state {
             case .ready:
                 CameraPreview(session: camera.session)
@@ -309,9 +283,9 @@ struct PhotoBooth: View {
         return VStack(spacing: 12) {
             Button(action: shoot) {
                 ZStack {
-                    Circle().fill(.white).frame(width: 52, height: 52)
-                    Circle().stroke(.white.opacity(0.5), lineWidth: 2).frame(width: 60, height: 60)
-                    Image(systemName: "camera.fill").font(.system(size: 18)).foregroundStyle(Color.black)
+                    Circle().fill(Paper.pen).frame(width: 52, height: 52)
+                    Circle().stroke(Paper.pen.opacity(0.4), lineWidth: 2).frame(width: 60, height: 60)
+                    Image(systemName: "camera.fill").font(.system(size: 18)).foregroundStyle(NotchPalette.well)
                 }
             }
             .buttonStyle(.plain)
@@ -324,11 +298,7 @@ struct PhotoBooth: View {
                 }
             }
             Button("Save to Pictures") { camera.saveAll() }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(camera.shots.isEmpty ? NotchPalette.secondary : NotchPalette.text)
-                .padding(.horizontal, 12).frame(height: 24)
-                .background(NotchPalette.ink, in: Capsule())
+                .buttonStyle(PaperButtonStyle())
                 .disabled(camera.shots.isEmpty)
         }
         .frame(maxWidth: .infinity)
@@ -361,8 +331,8 @@ struct PhotoBooth: View {
 
     private func status(_ symbol: String, _ message: String) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(.white.opacity(0.8))
-            Text(message).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.85))
+            Image(systemName: symbol).font(.system(size: 22)).foregroundStyle(Paper.pen)
+            Text(message).font(.system(size: 13, weight: .medium)).foregroundStyle(Paper.ink)
                 .multilineTextAlignment(.center)
         }
         .padding(.horizontal, 24)
@@ -385,7 +355,7 @@ private struct ShotTile: View {
             .overlay(alignment: .topTrailing) {
                 Button(action: onDelete) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(width: 16, height: 16)
                         .background(Color.black.opacity(0.7), in: Circle())
@@ -423,20 +393,23 @@ private struct PrompterDesk: View {
 
     private var editor: some View {
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(white: 0.06))
+                RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Paper.ink.opacity(0.08))
                 TextEditor(text: $studio.text)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: 13))
                     .foregroundStyle(NotchPalette.text)
                     .scrollContentBackground(.hidden)
                     .padding(12)
                 if studio.text.isEmpty {
                     Text("Paste or type your script, or drop a file here: text, Markdown, Word, RTF, a web page or a PDF.\n\n# Headings, “Intro:” lines and --- dividers become cues.")
-                        .font(.system(size: 12.5)).foregroundStyle(NotchPalette.secondary)
+                        .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
                         .padding(16).allowsHitTesting(false)
+                    Button("Use the Deckhand pitch") { studio.usePitch() }
+                        .buttonStyle(PaperButtonStyle())
+                        .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 }
             }
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(targeted ? NotchPalette.highlight : Color.white.opacity(0.08), lineWidth: targeted ? 1.5 : 1))
+                .stroke(targeted ? NotchPalette.highlight : Paper.ink.opacity(0.08), lineWidth: targeted ? 1.5 : 1))
             .frame(width: 420, height: 236)
             // A click makes the notch key, so the script can be typed in.
             .simultaneousGesture(TapGesture().onEnded { ShelfDrop.focusNotch() })
@@ -452,9 +425,9 @@ private struct PrompterDesk: View {
 
     private var controls: some View {
             VStack(alignment: .leading, spacing: 8) {
-                Text(studio.name).font(.system(size: 12, weight: .semibold)).foregroundStyle(NotchPalette.text).lineLimit(2)
+                Text(studio.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(NotchPalette.text).lineLimit(2)
                 Text(studio.script.cues.isEmpty ? "No cues yet" : "\(studio.script.cues.count) cues")
-                    .font(.system(size: 11)).foregroundStyle(NotchPalette.secondary)
+                    .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
                 Menu {
                     ForEach(studio.script.cues) { cue in Button(cue.title) { studio.goTo(cue) } }
                 } label: {
@@ -462,7 +435,7 @@ private struct PrompterDesk: View {
                 }
                 .menuStyle(.button).disabled(studio.script.cues.isEmpty).fixedSize()
                 Button { picking.toggle() } label: { Label(picking ? "Back to the script" : "Open a script…", systemImage: "doc") }
-                    .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(NotchPalette.highlight)
+                    .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(NotchPalette.highlight)
                 // The local brain: rewrite it the way people talk (and make cues), or only add cues.
                 HStack(spacing: 12) {
                     Button { studio.rewrite(.speakable) } label: { Label("Make it speakable", systemImage: "waveform.and.mic") }
@@ -470,32 +443,28 @@ private struct PrompterDesk: View {
                     Button { studio.rewrite(.cuesOnly) } label: { Label("Add cues", systemImage: "list.bullet") }
                         .help("The local brain sorts your sentences into sections by topic and names them — your words stay as they are")
                 }
-                .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(NotchPalette.highlight)
+                .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(NotchPalette.highlight)
                 .disabled(studio.rewriting != nil || studio.text.isEmpty)
                 if let job = studio.rewriting {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.mini)
                         Text(job == .speakable ? "Rewriting…" : "Sorting into cues…")
                     }
-                    .font(.system(size: 11)).foregroundStyle(NotchPalette.secondary)
+                    .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
                 } else if studio.undoText != nil {
                     Button("Undo the rewrite") { studio.undoRewrite() }
-                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(NotchPalette.secondary)
+                        .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(NotchPalette.secondary)
                 }
                 Spacer(minLength: 0)
                 if let problem = studio.problem {
-                    Text(problem).font(.system(size: 11)).foregroundStyle(CompanionTone.problem).fixedSize(horizontal: false, vertical: true)
+                    Text(problem).font(.system(size: 13)).foregroundStyle(CompanionTone.problem).fixedSize(horizontal: false, vertical: true)
                 }
                 Button(studio.prompting ? "Stop prompter" : "Start prompter") {
                     if studio.prompting { studio.stopPrompting() } else { studio.startPrompting() }
                 }
-                .buttonStyle(.plain)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color.black)
-                .padding(.horizontal, 16).frame(height: 28)
-                .background(studio.prompting ? Color.white.opacity(0.7) : Color.white, in: Capsule())
+                .buttonStyle(PaperButtonStyle(selected: !studio.prompting))
                 Text("Hangs under the camera. Invisible when you share your screen.")
-                    .font(.system(size: 10)).foregroundStyle(NotchPalette.tertiary).fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 12)).foregroundStyle(NotchPalette.tertiary).fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: 236)
@@ -514,8 +483,7 @@ struct StudioSwitch: View {
             option("Prompter", .prompter)
         }
         .padding(4)
-        .background(Capsule().fill(NotchPalette.ink))
-        .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 1))
+        .overlay(Capsule().strokeBorder(Paper.ink.opacity(0.45), lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Studio mode")
     }
@@ -525,16 +493,12 @@ struct StudioSwitch: View {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { mode = value }
         } label: {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(mode == value ? NotchPalette.pillText : NotchPalette.secondary)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(mode == value ? NotchPalette.well : NotchPalette.secondary)
                 .padding(.horizontal, 12).frame(height: 22)
                 .background {
                     if mode == value {
-                        ZStack {
-                            Capsule().fill(.white.opacity(0.55))
-                            Capsule().fill(NotchPalette.windowsBlue.opacity(0.5))
-                            Capsule().fill(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center))
-                        }
+                        Capsule().fill(Paper.pen)
                         .matchedGeometryEffect(id: "chosen", in: pill)
                     }
                 }

@@ -7,7 +7,7 @@ a small triangle that follows the pointer. Hold **Control+Option**, ask out loud
 your screen, answers, **points at exactly what to click**, or walks you through a task step by step.
 
 - **Private.** Answers come from a local model through [Ollama](https://ollama.com); speech is
-  recognised on your Mac (WhisperKit). No account, no server, no telemetry, no API keys. Screenshots
+  recognised on your Mac (Parakeet or Whisper). No account, no server, no telemetry, no API keys. Screenshots
   and audio never leave your Mac and are never saved. The optional Internet Mode sends only short
   search words, and only when you ask.
 - **Free, for good.** Nothing to sign up for or pay for. Once the models are downloaded it works offline.

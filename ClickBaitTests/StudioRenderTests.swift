@@ -30,6 +30,22 @@ struct StudioRenderTests {
         }
     }
 
+    @Test func theDefaultScriptIsAOneMinutePitch() throws {
+        let studio = StudioModel.shared, saved = (studio.text, studio.name, studio.mode), (notch, _) = try NotchDeckTests().makeNotch()
+        defer { (studio.text, studio.name, studio.mode) = saved }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-studio")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        studio.mode = .prompter
+        studio.text = ""
+        try #require(notch.snapshot(.expanded, tab: .mirror, tool: .main)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "script-empty.png"))
+        studio.usePitch()
+        try #require(notch.snapshot(.expanded, tab: .mirror, tool: .main)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "script-pitch.png"))
+        #expect(studio.script.cues.map(\.title) == ["The problem", "Meet Deckhand", "What it does", "For presenting", "Private", "The close"])
+        // 2.5 words a second, the prompter's own pace.
+        let seconds = Double(studio.script.readable.split(whereSeparator: \.isWhitespace).count) / 2.5
+        #expect((50...70).contains(seconds), "\(seconds) s")
+    }
+
     @Test func switchDraws() throws {
         let row = HStack(spacing: 20) {
             StudioSwitch(mode: .constant(.mirror))

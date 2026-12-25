@@ -327,19 +327,19 @@ struct ArchiveBrowserView: View {
     var body: some View {
         VStack(spacing: 0) {
             toolbar
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider().overlay(Paper.ink.opacity(0.08))
             ZStack {
                 table
                 if model.loading { ProgressView().controlSize(.small) }
                 if let problem = model.problem {
-                    Text("couldn't look inside: \(problem)").font(.system(size: 12)).foregroundStyle(NotchPalette.secondary)
+                    Text("couldn't look inside: \(problem)").font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
                 }
             }
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider().overlay(Paper.ink.opacity(0.08))
             footer
         }
-        .background(Color(hex: 0x141518), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+        .background(Paper.sheet, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Paper.ink.opacity(0.08)))
         .environment(\.colorScheme, .dark)
         .quickLookPreview($model.preview)
         .onExitCommand { model.query.isEmpty ? model.close() : (model.query = "") }
@@ -356,17 +356,17 @@ struct ArchiveBrowserView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     ForEach(Array(model.crumbs.enumerated()), id: \.offset) { index, crumb in
-                        if index > 0 { Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(NotchPalette.tertiary) }
+                        if index > 0 { Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(NotchPalette.tertiary) }
                         Button(crumb.title) { model.go(depth: crumb.depth, folder: crumb.folder) }
-                            .font(.system(size: 12, weight: index == model.crumbs.count - 1 ? .semibold : .regular))
+                            .font(.system(size: 13, weight: index == model.crumbs.count - 1 ? .semibold : .regular))
                             .foregroundStyle(index == model.crumbs.count - 1 ? NotchPalette.text : NotchPalette.secondary)
                     }
                 }
             }
             TextField("search", text: $model.query)
-                .textFieldStyle(.plain).font(.system(size: 12))
+                .textFieldStyle(.plain).font(.system(size: 13))
                 .padding(.horizontal, 8).frame(width: 160, height: 24)
-                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+                .background(Paper.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
                 .focused($searching)
             Button { searching = true } label: { EmptyView() }.keyboardShortcut("f").hidden().frame(width: 0)
             Button { model.close() } label: { Image(systemName: "xmark") }.help("Close (Esc)")
@@ -384,7 +384,7 @@ struct ArchiveBrowserView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(row.name).lineLimit(1)
                         if !model.query.isEmpty, row.item.path.contains("/") {
-                            Text(row.item.path).font(.system(size: 10)).foregroundStyle(NotchPalette.tertiary).lineLimit(1)
+                            Text(row.item.path).font(.system(size: 12)).foregroundStyle(NotchPalette.tertiary).lineLimit(1)
                         }
                     }
                 }
@@ -403,7 +403,7 @@ struct ArchiveBrowserView: View {
                 TableRow(row).itemProvider { model.provider(for: row.item) }
             }
         }
-        .font(.system(size: 12))
+        .font(.system(size: 13))
         .scrollContentBackground(.hidden)
         .contextMenu(forSelectionType: String.self) { ids in
             let picked = rows.filter { ids.contains($0.id) }.map(\.item)
@@ -423,16 +423,16 @@ struct ArchiveBrowserView: View {
         HStack(spacing: 12) {
             let files = model.level.entries.filter { !$0.isFolder }
             Text(model.note ?? "\(files.count == 1 ? "1 file" : "\(files.count) files"), \(ByteCountFormatter.string(fromByteCount: files.reduce(0) { $0 + $1.bytes }, countStyle: .file)) · drag files out to take just those")
-                .font(.system(size: 11)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
+                .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
             Spacer()
             if !chosen.isEmpty {
                 Button("extract \(chosen.count)") { model.extract(chosen) }
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 12).padding(.vertical, 4)
-                    .background(Color.white.opacity(0.1), in: Capsule())
+                    .background(Paper.ink.opacity(0.1), in: Capsule())
             }
             Button("extract all") { model.extract([]) }
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12).padding(.vertical, 4)
                 .background(CompanionTone.action.color, in: Capsule())

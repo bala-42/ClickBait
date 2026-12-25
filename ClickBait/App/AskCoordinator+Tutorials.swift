@@ -101,13 +101,7 @@ extension AskCoordinator {
     /// and offers "show me!".
     func finishWalkthroughInDock(_ jobID: UUID, pending: PendingWalkthrough) {
         guard let backgroundJobs else { return }
-        let text: String
-        if let plan = pending.plan, !plan.steps.isEmpty {
-            let place = pending.app.map { "In \($0):" } ?? ""
-            text = [plan.intro, place, plan.checklist(done: 0)].filter { !$0.isEmpty }.joined(separator: "\n")
-        } else if let app = pending.app {
-            text = "Ready to walk you through it in \(app). \"show me!\" opens \(app) and starts."
-        } else {
+        guard let text = pending.words else {
             backgroundJobs.fail(jobID, reason: "Couldn't work out the steps.")
             return
         }
@@ -117,6 +111,51 @@ extension AskCoordinator {
         backgroundJobs.complete(jobID, answer: text, conversation: conversation ?? Conversation())
         // Its "show me!" is the card's main button (`AgentDoneCard.goLabel`), not a suggestion.
         Log.ask.notice("Walkthrough hold: ready in the dock (\(pending.app == nil ? "steps planned" : "needs its app", privacy: .public))")
+    }
+
+    /// A how-to typed into Lookup (user's ask, 2026-12-25): its steps, with nothing opened or pointed at
+    /// until "Show me" (`resumeWalkthrough`). Nil: it's a question for words, or can't be shown here.
+    func planForLookup(_ question: String) async -> PendingWalkthrough? {
+        guard TutorialQuestion.asksForTutorial(question), !TutorialQuestion.asksWhere(question), tutorial != nil, !isBusy,
+              CGPreflightScreenCaptureAccess() else { return nil }
+        let front = NSWorkspace.shared.frontmostApplication
+        guard !settings.blocklist.isBlocked(bundleID: front?.bundleIdentifier) else { return nil }
+        let provider = settings.makeProvider(), apps = AppLocator.installed()
+        let installedName = { (name: String) in apps.keys.first { $0.caseInsensitiveCompare(name) == .orderedSame } }
+        func pending(_ plan: TutorialPlan?, in app: String?, continues: Bool = true) -> PendingWalkthrough {
+            PendingWalkthrough(plan: plan, app: app, question: question, display: question, continues: continues, inLookup: true)
+        }
+        tutorialPlanningShown = false
+        defer {
+            onTutorialPlanning?(false)
+            tutorialPlanningShown = false
+        }
+        let here = front?.localizedName
+        let taskApp = TutorialQuestion.taskApp(in: question, apps: Array(apps.keys))
+        if taskApp == "System Settings", here?.caseInsensitiveCompare("System Settings") != .orderedSame {
+            let plan = TutorialPlan.systemSettingsByAppleMenu(from: here, route: SystemSettingsMap.route(for: question) ?? [])
+            return pending(plan, in: nil, continues: !TutorialQuestion.onlyOpens(question, app: "System Settings"))
+        }
+        if let taskApp, taskApp.caseInsensitiveCompare(here ?? "") != .orderedSame {
+            showTutorialPlanning()
+            return pending(await planElsewhere(taskApp, question: question, provider: provider, isInstalledApp: { installedName($0) != nil }), in: taskApp)
+        }
+        (self.provider, frontmostPID, frontmostBundleID) = (provider, front?.processIdentifier, front?.bundleIdentifier)
+        context = ScreenContext(appName: here)
+        guard let capture = try? await capturer.captureDisplayUnderCursor(excluding: settings.blocklist, ignoreClickBait: true),
+              let screenshot = try? await ScreenshotEncoder.encodeInBackground(capture.image) else { return nil }
+        let elements = await Self.elements(in: capture, frontmostPID: front?.processIdentifier)
+        let plan = await planTutorial(question, capture: capture, screenshot: screenshot, elements: elements, provider: provider)?
+            .separatingSetup(frontmostApp: here, isInstalledApp: { installedName($0) != nil })
+        guard !Task.isCancelled, let plan else { return nil }
+        if let other = plan.app.flatMap(installedName) {
+            return pending(await planElsewhere(other, question: question, provider: provider, isInstalledApp: { installedName($0) != nil }), in: other)
+        }
+        guard let first = plan.steps.first else { return nil }
+        // Its first click must be findable, unless it's in another app.
+        if first.app.map({ $0.caseInsensitiveCompare(here ?? "") == .orderedSame }) ?? true,
+           !(await Self.canFind(first, in: elements, pid: front?.processIdentifier)) { return nil }
+        return pending(plan, in: here.flatMap(installedName))  // back to this app, if another is in front by then
     }
 
     /// "show me!" on a walkthrough's card, once "go there!" has brought its window back: the
@@ -158,13 +197,13 @@ extension AskCoordinator {
                 }
                 _ = await beginTutorial(plan, question: pending.question, startedIn: frontmost, speak: false,
                                         display: pending.display, installedName: installedName, apps: apps,
-                                        provider: provider, tutorial: tutorial, continues: pending.continues)
+                                        provider: provider, tutorial: tutorial, continues: pending.continues, inLookup: pending.inLookup)
                 return
             }
             guard let plan, !plan.steps.isEmpty else { return }
             _ = await beginTutorial(plan, question: pending.question, startedIn: frontmost, speak: false,
                                     display: pending.display, installedName: installedName, apps: apps,
-                                    provider: provider, tutorial: tutorial, continues: pending.continues)
+                                    provider: provider, tutorial: tutorial, continues: pending.continues, inLookup: pending.inLookup)
         }
     }
 
@@ -687,7 +726,7 @@ extension AskCoordinator {
     /// Shows the plan in the chat and starts walking it.
     func beginTutorial(_ plan: TutorialPlan, question: String, startedIn: NSRunningApplication?, speak: Bool,
                                display: String, installedName: @escaping (String) -> String?, apps: [String: URL],
-                               provider: any LLMProvider, tutorial: TutorialController, continues: Bool = true) async -> Bool {
+                               provider: any LLMProvider, tutorial: TutorialController, continues: Bool = true, inLookup: Bool = false) async -> Bool {
         currentFlow?.walkthrough = true
         if let startedIn, startedIn.processIdentifier != frontmostPID {
             tutorialReturnApp = startedIn
@@ -698,15 +737,18 @@ extension AskCoordinator {
         }
         onSetupFinished?()
 
-        if conversation == nil || !chatShown {
-            conversation = Conversation()
-            snipMemory = nil
-            chatShown = true
-            onChatOpen?(display)
-        } else {
-            onChatUserMessage?(display)
+        walkthroughInLookup = inLookup
+        if !inLookup {
+            if conversation == nil || !chatShown {
+                conversation = Conversation()
+                snipMemory = nil
+                chatShown = true
+                onChatOpen?(display)
+            } else {
+                onChatUserMessage?(display)
+            }
+            conversation?.append(user: question, assistantSpeech: plan.intro + "\n" + plan.checklist(done: 0))
         }
-        conversation?.append(user: question, assistantSpeech: plan.intro + "\n" + plan.checklist(done: 0))
         if state == .thinking { state = .idle }
         if speak, !plan.intro.isEmpty { speaker.speak(plan.intro) }
         tutorial.isInstalledApp = { installedName($0) != nil }

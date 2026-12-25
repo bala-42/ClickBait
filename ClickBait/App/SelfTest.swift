@@ -38,7 +38,7 @@ enum SelfTest: String, CaseIterable {
         case .chatBench: "stream a canned answer into an open chat, no model"
         case .dockBench: "the background dock with no model: tiles, a streaming card, then peels"
         case .cardVoice: "a done card's voice button: records ~1.5 s, then pressed twice fast (no model)"
-        case .testDrive: "all, or handle,tabs,bean,keys,voice,stutter,dock,walkthroughs,safari: ClickBait tries itself out with real clicks and keys (CLICKBAIT_TEST_DRIVE_OUT folder gets report.md and screenshots)"
+        case .testDrive: "all, or handle,tabs,keys,voice,stutter,dock,walkthroughs,safari: ClickBait tries itself out with real clicks and keys (CLICKBAIT_TEST_DRIVE_OUT folder gets report.md and screenshots)"
         case .routeBench: "the local model sorts every labelled question (RoutingCases); logs accuracy and misses (uses the model)"
         case .notchVoice: "the notch Ask card's voice: start, stop, dictation taking over, Esc; logs PASS/FAIL (no model)"
         case .goThere: "Chrome pid: \"go there!\" to a hidden tab, then checks it is focused and showing"

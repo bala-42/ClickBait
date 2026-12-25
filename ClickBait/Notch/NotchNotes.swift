@@ -1,0 +1,427 @@
+import ClickBaitCore
+import SwiftUI
+
+/// Toolbox's white paper notes, after the suggestions in HeyClicky's 1.1.7 video (user's ask,
+/// 2026-12-25): thrown out of the notch one after another, spinning as they grow, into a crooked
+/// row where each one's drawing draws itself. Pointed at, one straightens, the others make room
+/// and a lined yellow page slides out from behind it.
+enum NoteLayout {
+    static let size = CGSize(width: 270, height: 164)
+    static let plan = CGSize(width: 218, height: 190)
+    /// How much of the yellow page shows, and how far each side moves for it.
+    static let reach: CGFloat = 192, room: CGFloat = 95
+
+    typealias Place = (x: CGFloat, y: CGFloat, tilt: Double, turn: Double, scale: CGFloat)
+
+    /// Up to four notes in a row; more go in rows of three, a little smaller.
+    static func across(_ count: Int) -> Int { count > 4 ? 3 : count }
+
+    /// A note's place among `count`: from the middle, its top edge at full size, its tilt, its turn to
+    /// be thrown (the last, the first, then the ones between), and its size.
+    static func place(_ index: Int, of count: Int) -> Place {
+        let turn = index == count - 1 ? 0 : index == 0 ? 1 : Double(count - index), last = index == count - 1
+        let across = across(count), column = CGFloat(index % across) - CGFloat(across - 1) / 2
+        guard count > across else {
+            let spots: [(CGFloat, Double)] = [(136, 3), (156, 5), (142, -3), (150, -4)], spot = last ? spots[3] : spots[index]
+            return (column * 300, spot.0, spot.1, turn, 1)
+        }
+        let spots: [(CGFloat, Double)] = [(80, 3), (86, -2.5), (78, 3.5), (236, -3), (232, 3), (238, -4)], spot = spots[index]
+        return (column * 288, spot.0, spot.1, turn, 0.86)
+    }
+
+    static func place(_ card: ToolCard) -> Place {
+        let tools = card.group.tools
+        return place(tools.firstIndex(of: card) ?? 0, of: tools.count)
+    }
+}
+
+extension ToolCard {
+    /// A note's words: the headline, the handwriting under it, and the yellow page's steps and result.
+    var paper: (headline: String, hand: String, steps: [String], get: String, more: String) {
+        switch self {
+        case .screenshot: ("Take a picture of the screen", "any size you like", ["Drag across what you want", "Or press space for a window"],
+                           "A picture, saved", "On the Desktop, or your screenshot folder")
+        case .recording: ("Record what's on screen", "with its sound", ["Click, and it starts", "Come back here to stop it"],
+                          "A video, saved", "On the Desktop")
+        case .text: ("Copy words you can't select", "QR codes too", ["Drag a box round the words", "Photos and videos work too"],
+                     "The words, copied", "Paste them anywhere")
+        case .colour: ("Pick a colour off the screen", "any pixel", ["Point at the colour", "Click to take it"],
+                       "Its HEX code, copied", "Like #2F56C8")
+        case .brightness: ("Turn the lights up or down", "keyboard too", ["Slide the screen's light", "Slide the keyboard's light"],
+                           "Light that suits the room", "Screen and keyboard")
+        case .volume: ("Set how loud each app is", "and this Mac", ["Slide the Mac's volume", "Give an app its own", "Pick where it plays"],
+                       "Every app at its level", "Music down, calls up")
+        case .mic: ("Switch the microphone off", "for every app", ["Click to mute", "Click again to talk"],
+                    "A mic nobody hears", "In calls and everywhere else")
+        case .cleaning: ("Lock the keys and wipe them", "no stray typing", ["The keys and clicks lock", "Wipe everything down", "Click Done in the notch"],
+                         "A clean Mac", "And nothing typed by accident")
+        case .uninstall: ("Remove an app properly", "leftovers too", ["Choose the app", "See what it left behind", "Say yes to move it all"],
+                          "All of it in the Trash", "Put it back if you change your mind")
+        case .clipboard: ("Find something you copied", "pictures too", ["Type a word to search", "Click one to copy it again"],
+                          "It's ready to paste", "Pin the ones you reuse")
+        case .note: ("Keep a note over any app", "it stays on top", ["Write whatever you like", "Put it where you want", "Click here again to hide it"],
+                     "A note always in sight", "The same one as Inventory's")
+        case .timer: ("Count down to a ring", "up to 3 hours", ["Slide to the minutes", "Press Start"],
+                     "A ring when it's up", "Until you press Stop")
+        case .pomodoro: ("Work in short sprints", "with breaks", ["Work for 25 minutes", "Rest for 5", "Rest longer after four"],
+                         "A chime at each change", "Press Start for the next one")
+        case .stopwatch: ("See how long it takes", "to the millisecond", ["Press Start", "Pause, and go on any time"],
+                          "The time it took", "Reset to go again")
+        case .agents: ("See what your agents are doing", "and the cost", ["What's running now", "How much limit is left", "What it has cost"],
+                      "It all on one page", "Claude Code and Codex")
+        case .undo: ("Bring back what you closed", "files as well", ["Turn it on once", "Pick an app or a file"],
+                     "It's back where it was", "Goes back one day")
+        case .devices: ("Connect your headphones", "batteries too", ["Say yes to Bluetooth once", "Click one to connect it"],
+                        "Connected, in one click", "With its battery beside it")
+        }
+    }
+}
+
+/// Every tile's notes; those not out are tucked in the notch.
+struct ToolFan: View {
+    let model: NotchController.Model
+    /// Where the open card starts.
+    let top: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            ForEach(ToolGroup.allCases) { group in
+                ForEach(Array(group.tools.enumerated()), id: \.element) { index, card in
+                    note(card, index: index, group: group)
+                }
+            }
+        }
+        .frame(width: DeckLayout.size.width, height: DeckLayout.size.height, alignment: .top)
+        .allowsHitTesting(model.fan != nil)
+        .accessibilityHidden(model.fan == nil)
+        .onAppear { model.micMuted = SystemAudio.inputMuted }
+        .onDisappear { model.picked = nil }
+    }
+
+    private func note(_ card: ToolCard, index: Int, group: ToolGroup) -> some View {
+        let there = model.fan == group && model.state == .expanded, grown = model.openTool == card, picked = there && model.picked == .tool(card)
+        let place = NoteLayout.place(card), full = ToolGrowth.full(NoteLayout.size)
+        // The others in its row make room for the picked one's yellow page.
+        let across = NoteLayout.across(group.tools.count)
+        let front = there ? group.tools.firstIndex { model.picked == .tool($0) }.flatMap { $0 / across == index / across ? $0 : nil } : nil
+        let aside = front.map { (index < $0 ? -NoteLayout.room : NoteLayout.room) * place.scale } ?? 0
+        let spin = Double(place.x > 0 ? -1 : 1) * (abs(place.x) > 300 ? 42 : 30)
+        return PaperNote(card: card, state: card.state(micMuted: model.micMuted),
+                         picked: picked, blank: grown, drawn: there || grown, wait: 0.38 + place.turn * 0.08) { model.use(card) }
+            .onHover { inside in
+                if inside { model.picked = .tool(card) } else if model.picked == .tool(card) { model.picked = nil }
+            }
+            // Over the card it becomes, gone as that one takes over.
+            .opacity(there ? 1 : 0)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : grown ? .easeOut(duration: 0.16).delay(0.2) : .easeOut(duration: 0.08), value: grown)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : there ? .easeOut(duration: 0.12).delay(place.turn * 0.08) : .easeIn(duration: 0.1).delay(0.1), value: there)
+            .scaleEffect(grown ? full : there || reduceMotion ? CGSize(width: place.scale, height: place.scale) : CGSize(width: 0.2, height: 0.2))
+            .rotationEffect(.degrees(grown ? 0 : there || reduceMotion ? place.tilt * (picked ? 0.4 : 1) : spin))
+            .offset(x: grown ? 0 : there || reduceMotion ? place.x + aside : place.x * 0.12,
+                    y: grown ? ToolGrowth.middle(top, NoteLayout.size) : there || reduceMotion ? place.y : -70)
+            .zIndex(grown ? 2 : picked ? 1 : 0)
+            .animation(reduceMotion ? nil : Look.Motion.grow, value: grown)
+            .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: model.picked)
+            .animation(reduceMotion ? nil : there ? .spring(response: 0.46, dampingFraction: 0.74).delay(place.turn * 0.08) : .easeIn(duration: 0.2), value: there)
+            .allowsHitTesting(there)
+            .accessibilityHidden(!there)
+    }
+}
+
+/// The open card on its way out of its note, or back to it: the same size, tilt and spot as the
+/// note over it, on the same spring, so the two read as one.
+struct ToolGrowth: ViewModifier {
+    let card: ToolCard
+    let top: CGFloat
+    /// At the note's end of it.
+    let small: Bool
+
+    /// A small card's size at the middle, as a scale.
+    static func full(_ size: CGSize) -> CGSize { CGSize(width: DeckLayout.card.width / size.width, height: DeckLayout.card.height / size.height) }
+    /// A small card's offset at the middle: centred on the open card.
+    static func middle(_ top: CGFloat, _ size: CGSize) -> CGFloat { top + (DeckLayout.card.height - size.height) / 2 }
+
+    func body(content: Content) -> some View {
+        let place = NoteLayout.place(card), full = Self.full(NoteLayout.size)
+        content
+            .scaleEffect(small ? CGSize(width: place.scale / full.width, height: place.scale / full.height) : CGSize(width: 1, height: 1))
+            .rotationEffect(.degrees(small ? place.tilt : 0))
+            .offset(x: small ? place.x : 0, y: small ? place.y - Self.middle(top, NoteLayout.size) : 0)
+    }
+
+    static func transition(_ card: ToolCard, top: CGFloat) -> AnyTransition {
+        .modifier(active: ToolGrowth(card: card, top: top, small: true), identity: ToolGrowth(card: card, top: top, small: false))
+    }
+}
+
+private struct PaperNote: View {
+    static let blue = Color(hex: 0x2F56C8)
+    let card: ToolCard
+    let state: String?
+    let picked: Bool
+    /// Only its paper, turning into the open card's colour, while it's that size.
+    let blank: Bool
+    let drawn: Bool
+    /// Before its drawing starts: it has landed.
+    let wait: Double
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let words = card.paper
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 7) {
+                    Image(systemName: card.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Self.blue)
+                    Text(state ?? card.kind).font(.system(size: 12)).foregroundStyle(Paper.soft).lineLimit(1)
+                }
+                .padding(.horizontal, 15)
+                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34, alignment: .leading)
+                .background(Paper.stripColor)
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(words.headline).font(.system(size: 16, weight: .bold)).lineLimit(3)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                        HandText(text: words.hand, size: 14).foregroundStyle(Self.blue)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ToolSketch(card: card, drawn: drawn, wait: wait).padding(.top, 6)
+                }
+                .padding(EdgeInsets(top: 13, leading: 15, bottom: 0, trailing: 13))
+                Spacer(minLength: 0)
+            }
+            .opacity(blank ? 0 : 1)
+            // Away before it's large, back once it's small.
+            .animation(reduceMotion ? nil : blank ? .easeOut(duration: 0.08) : .easeIn(duration: 0.16).delay(0.16), value: blank)
+            .foregroundStyle(Paper.ink)
+            .frame(width: NoteLayout.size.width, height: NoteLayout.size.height)
+            .background { if blank { NotchController.Model.Tab.toolbox.note } else { PaperSheet() } }
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+            .background(alignment: .topLeading) {
+                PlanPage(steps: words.steps, get: words.get, more: words.more, out: picked)
+                    .opacity(picked ? 1 : 0)
+                    .animation(.easeOut(duration: 0.05).delay(picked ? 0 : 0.15), value: picked)
+                    .rotationEffect(.degrees(picked ? -2.5 : 0))
+                    .offset(x: picked ? -NoteLayout.reach : 20, y: -4)
+            }
+            // The pointer may be over the yellow page too: the note moved out from under it.
+            .padding(.leading, picked ? NoteLayout.reach : 0)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlayerPressStyle())
+        .padding(.leading, picked ? -NoteLayout.reach : 0)
+        .environment(\.colorScheme, .light)
+        .accessibilityLabel(state.map { "\(card.title), \($0)" } ?? card.title)
+        .accessibilityHint((words.steps + [words.get]).joined(separator: ". "))
+    }
+}
+
+/// The lined yellow page behind a note: what happens, and what comes of it, circled.
+private struct PlanPage: View {
+    let steps: [String]
+    let get: String
+    let more: String
+    let out: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            label("✦ WHAT HAPPENS")
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text("\(index + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(hex: 0x7A5A12))
+                        .frame(width: 17, height: 17).background(Color(hex: 0xFBE9A9), in: Circle())
+                    Text(step).font(.system(size: 11.5)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            label("YOU'LL GET").padding(.top, 3)
+            Text(get).font(.system(size: 12, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                .overlay {
+                    BrushStroke(base: HandRing(), width: 2.8, amount: out ? 1 : 0).fill(Color(hex: 0x2C8BE8))
+                        .padding(.horizontal, -8).padding(.vertical, -4)
+                        .animation(reduceMotion ? nil : out ? .easeInOut(duration: 0.45).delay(0.35) : nil, value: out)
+                }
+            Text(more).font(.system(size: 10.5)).foregroundStyle(Color(hex: 0x6B5B33)).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(LinedPage.ink)
+        .frame(maxWidth: NoteLayout.reach - 34, alignment: .leading)
+        .padding(EdgeInsets(top: 14, leading: 18, bottom: 0, trailing: 0))
+        .frame(width: NoteLayout.plan.width, height: NoteLayout.plan.height, alignment: .topLeading)
+        .background { LinedPage() }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .shadow(color: .black.opacity(0.28), radius: 8, y: 4)
+        .accessibilityHidden(true)
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text).font(.system(size: 9.5, weight: .bold)).tracking(1).foregroundStyle(Color(hex: 0x9A7414))
+    }
+}
+
+/// Over the notes: what they are, and ✕ back to the gallery.
+struct NotesHead: View {
+    static let size = CGSize(width: 360, height: 50)
+    let title: String
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Text(title).font(.system(size: 13.5, weight: .semibold))
+            Text("Point at one to see what it does. Click to use it.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+        }
+        .foregroundStyle(.white)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .overlay(alignment: .trailing) {
+            Button(action: onClose) {
+                Image(systemName: "arrow.left").font(.system(size: 11, weight: .bold)).frame(width: 22, height: 22)
+                    .background(.white.opacity(0.14), in: Circle()).frame(width: 30, height: 30).contentShape(Rectangle())
+            }
+            .buttonStyle(PlayerPressStyle())
+            .foregroundStyle(.white)
+            .padding(.trailing, 10)
+            .help("Back to Toolbox")
+            .accessibilityLabel("Back to Toolbox")
+        }
+    }
+}
+
+// MARK: Drawings
+
+/// A ring drawn round a word, not quite closing on itself.
+private struct HandRing: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX + rect.width * 0.2, y: rect.minY + 2))
+            path.addCurve(to: CGPoint(x: rect.maxX, y: rect.midY), control1: CGPoint(x: rect.midX, y: rect.minY - 3), control2: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addCurve(to: CGPoint(x: rect.midX, y: rect.maxY), control1: CGPoint(x: rect.maxX, y: rect.maxY - 1), control2: CGPoint(x: rect.maxX - rect.width * 0.2, y: rect.maxY))
+            path.addCurve(to: CGPoint(x: rect.minX, y: rect.midY), control1: CGPoint(x: rect.minX + rect.width * 0.2, y: rect.maxY + 1), control2: CGPoint(x: rect.minX, y: rect.maxY - 2))
+            path.addCurve(to: CGPoint(x: rect.minX + rect.width * 0.34, y: rect.minY - 1), control1: CGPoint(x: rect.minX, y: rect.minY + 3), control2: CGPoint(x: rect.minX + rect.width * 0.14, y: rect.minY))
+        }
+    }
+}
+
+/// A note's brush-pen drawing, in a 88 × 66 box: loose washes of colour under blue strokes that draw themselves.
+private struct ToolSketch: View {
+    let card: ToolCard
+    let drawn: Bool
+    let wait: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let art = Self.art(card)
+        ZStack {
+            ForEach(Array(art.washes.enumerated()), id: \.offset) { _, wash in
+                wash.0.fill(Color(hex: wash.1)).offset(x: 2.5, y: 2).opacity(drawn ? 1 : 0)  // never quite inside the lines
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.25).delay(drawn ? wait + 0.2 : 0), value: drawn)
+            }
+            BrushStroke(base: art.lines, amount: drawn ? 1 : 0).fill(PaperNote.blue)
+                .animation(reduceMotion ? nil : .easeInOut(duration: drawn ? 0.5 : 0.1).delay(drawn ? wait : 0), value: drawn)
+            BrushStroke(base: art.mark.0, width: 4.4, amount: drawn ? 1 : 0).fill(Color(hex: art.mark.1))
+                .animation(reduceMotion ? nil : .easeOut(duration: drawn ? 0.2 : 0.1).delay(drawn ? wait + 0.45 : 0), value: drawn)
+        }
+        .frame(width: 88, height: 66)
+        .accessibilityHidden(true)
+    }
+
+    private static let cream: UInt32 = 0xFFF0C9, pink: UInt32 = 0xFFD3D3, sky: UInt32 = 0xD5E7FB, red: UInt32 = 0xD94F4F, green: UInt32 = 0x23803D
+
+    private static func line(_ points: (CGFloat, CGFloat)..., closed: Bool = false) -> Path {
+        Path { path in
+            path.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
+            if closed { path.closeSubpath() }
+        }
+    }
+    private static func ring(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r)) }
+    private static func all(_ paths: Path...) -> Path { paths.reduce(into: Path()) { $0.addPath($1) } }
+
+    private static func art(_ card: ToolCard) -> (washes: [(Path, UInt32)], lines: Path, mark: (Path, UInt32)) {
+        switch card {
+        case .screenshot:
+            let hills = line((14, 50), (31, 28), (40, 38), (52, 21), (72, 50), closed: true)
+            return ([(hills, cream), (ring(68, 17, 6), pink)],
+                    all(line((4, 18), (4.5, 5), (19, 4)), line((69, 4.5), (84, 5), (83.5, 18)), line((84, 48), (83, 61), (69, 61.5)), line((18, 62), (4.5, 61), (4, 48)),
+                        hills, ring(68, 17, 6)), (Path(), red))
+        case .recording:
+            let screen = line((5, 7), (82, 5), (83, 48), (4.5, 49.5), closed: true)
+            return ([(screen, sky), (ring(43, 27, 11), pink)], all(screen, line((44, 49), (44, 60)), line((28, 61), (61, 60))), (ring(43, 27, 11), red))
+        case .text:
+            let page = line((14, 4), (73, 5.5), (72, 61), (13, 60), closed: true)
+            return ([(page, cream)], all(page, line((23, 17), (62, 17.5)), line((23, 28), (57, 28)), line((23, 50), (48, 50.5))), (line((23, 39), (63, 39.5)), green))
+        case .colour:
+            return ([(ring(30, 24, 17), pink), (ring(57, 24, 17), cream), (ring(43, 44, 17), sky)],
+                    all(ring(30, 24, 17), ring(57, 24, 17), ring(43, 44, 17)), (line((68, 62), (84, 46)), green))
+        case .brightness:
+            let rays = (0..<8).map { step -> Path in
+                let turn = Double(step) * .pi / 4 + 0.1
+                return line((44 + 21 * cos(turn), 33 + 21 * sin(turn)), (44 + 29 * cos(turn), 33 + 29 * sin(turn)))
+            }
+            return ([(ring(44, 33, 14), 0xFFE08A)], rays.reduce(into: ring(44, 33, 14)) { $0.addPath($1) }, (Path(), red))
+        case .volume:
+            let horn = line((8, 25), (20, 24.5), (36, 11), (36.5, 56), (20, 42), (8, 42), closed: true)
+            let waves = [(48, 11), (59, 18), (70, 25)].reduce(into: Path()) { path, wave in
+                let x = CGFloat(wave.0), high = CGFloat(wave.1)
+                path.move(to: CGPoint(x: x - 3, y: 33 - high))
+                path.addQuadCurve(to: CGPoint(x: x - 3, y: 33 + high), control: CGPoint(x: x + high * 0.55, y: 33))
+            }
+            return ([(horn, cream)], all(horn, waves), (Path(), red))
+        case .mic:
+            let head = Path(roundedRect: CGRect(x: 34, y: 4, width: 20, height: 33), cornerRadius: 10)
+            let cup = Path { path in
+                path.move(to: CGPoint(x: 25, y: 27))
+                path.addCurve(to: CGPoint(x: 63, y: 27), control1: CGPoint(x: 25, y: 53), control2: CGPoint(x: 63, y: 53))
+            }
+            return ([(head, sky)], all(head, cup, line((44, 47), (44, 60)), line((32, 61), (57, 60))), (line((16, 8), (73, 57)), red))
+        case .cleaning:
+            let board = line((4, 23), (83, 21), (84, 56), (5, 58), closed: true)
+            let keys = [(14, 32), (26, 32), (38, 31.5), (50, 31.5), (62, 31), (73, 31), (14, 40), (26, 40), (38, 40), (50, 39.5), (62, 39.5), (73, 39)]
+                .reduce(into: Path()) { $0.addPath(line(($1.0, $1.1), ($1.0 + 3, $1.1))) }
+            return ([(board, cream)], all(board, keys, line((27, 49.5), (61, 49))),
+                    (all(line((68, 2), (68, 16)), line((61, 9), (75, 9)), line((52, 9), (52, 15)), line((49, 12), (55, 12))), 0x2C8BE8))
+        case .uninstall:
+            let bin = line((25, 19), (30, 61), (59, 61), (64, 18.5), closed: true)
+            return ([(bin, pink)], all(bin, line((18, 18), (70, 17)), line((36, 16), (37, 8), (52, 7.5), (53, 16)), line((38, 28), (40, 52)), line((50.5, 28), (49.5, 52))), (Path(), red))
+        case .clipboard:
+            let board = line((17, 9), (70, 8), (71, 62), (16, 63), closed: true)
+            let clip = line((33, 3), (54, 3), (55, 14), (32, 14), closed: true)
+            return ([(board, cream), (clip, sky)], all(board, clip, line((26, 25), (60, 25)), line((26, 36), (54, 36)), line((26, 53), (47, 53))), (line((26, 45), (61, 45)), green))
+        case .note:
+            let sheet = line((15, 8), (72, 6), (73, 45), (57, 60), (16, 61), closed: true)
+            return ([(sheet, 0xFFE68A)], all(sheet, line((73, 45), (57, 46), (57, 60)), line((25, 26), (62, 25)), line((25, 37), (55, 36.5)), line((25, 48), (45, 48))), (ring(43, 7, 4), red))
+        case .timer:
+            let glass = line((24, 6), (64, 5), (63, 13), (48, 33), (64, 53), (65, 61), (23, 62), (25, 53), (40, 33), (24, 14), closed: true)
+            return ([(line((31, 20), (57, 20), (44, 34), closed: true), 0xFFE08A), (line((44, 44), (59, 60), (29, 60), closed: true), 0xFFE08A)],
+                    all(glass, line((18, 5.5), (70, 4.5)), line((17, 62.5), (71, 61.5))), (line((44, 37), (44, 50)), red))
+        case .pomodoro:
+            let leaves = line((44, 17), (33, 11), (38, 18), (30, 23), (43, 21), (55, 24), (50, 17), (57, 11), closed: true)
+            return ([(ring(44, 39, 23), pink)], all(ring(44, 39, 23), line((44, 39), (44, 29)), line((44, 39), (52, 43))), (all(leaves, line((44, 17), (47, 6))), green))
+        case .stopwatch:
+            return ([(ring(44, 37, 25), sky)], all(ring(44, 37, 25), line((44, 37), (55, 27)), line((44, 11), (44, 5)), line((37, 4), (51, 4)), line((64, 17), (68, 13))),
+                    (line((44, 37), (44, 20)), red))
+        case .agents:
+            let window = line((5, 7), (81, 6), (82, 58), (4, 59), closed: true)
+            return ([(window, sky)], all(window, line((5, 18), (81, 17.5)), line((15, 28), (24, 35), (15, 42)), line((30, 44), (44, 44))),
+                    (all(line((63, 25), (63, 41)), line((55, 33), (71, 33)), line((58, 28), (68, 38)), line((68, 28), (58, 38))), 0xD97757))
+        case .undo:
+            let page = line((36, 22), (66, 21), (67, 61), (35, 62), closed: true)
+            let back = Path { path in
+                path.move(to: CGPoint(x: 78, y: 32))
+                path.addCurve(to: CGPoint(x: 18, y: 26), control1: CGPoint(x: 74, y: -3), control2: CGPoint(x: 30, y: -4))
+                path.move(to: CGPoint(x: 15, y: 13))
+                path.addLine(to: CGPoint(x: 18, y: 26))
+                path.addLine(to: CGPoint(x: 31, y: 22))
+            }
+            return ([(page, cream)], all(page, line((43, 34), (59, 34)), line((43, 43), (59, 43)), line((43, 52), (53, 52))), (back, green))
+        case .devices:
+            let left = Path(roundedRect: CGRect(x: 14, y: 34, width: 14, height: 25), cornerRadius: 6)
+            let right = Path(roundedRect: CGRect(x: 60, y: 34, width: 14, height: 25), cornerRadius: 6)
+            let band = Path { path in
+                path.move(to: CGPoint(x: 17, y: 35))
+                path.addCurve(to: CGPoint(x: 71, y: 35), control1: CGPoint(x: 17, y: -6), control2: CGPoint(x: 71, y: -6))
+            }
+            return ([(left, pink), (right, pink)], all(band, left, right), (line((38, 45), (42, 50), (51, 38)), green))
+        }
+    }
+}

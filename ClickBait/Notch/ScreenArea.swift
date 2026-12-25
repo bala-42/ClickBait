@@ -35,7 +35,8 @@ enum WatchAreaPicker {
     private static var panels: [NSPanel] = []
     private static var done: ((CGRect?) -> Void)?
 
-    static func pick(_ completion: @escaping (CGRect?) -> Void) {
+    /// `hint`: what to do, near the top of each screen until the drag starts.
+    static func pick(hint: String? = nil, _ completion: @escaping (CGRect?) -> Void) {
         finish(nil)
         done = completion
         panels = NSScreen.screens.map { screen in
@@ -45,7 +46,7 @@ enum WatchAreaPicker {
             panel.level = .screenSaver
             panel.ignoresMouseEvents = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            panel.contentView = PickerView(frame: CGRect(origin: .zero, size: screen.frame.size), screenOrigin: screen.frame.origin)
+            panel.contentView = PickerView(frame: CGRect(origin: .zero, size: screen.frame.size), screenOrigin: screen.frame.origin, hint: hint)
             panel.orderFrontRegardless()
             panel.makeKey()
             return panel
@@ -69,11 +70,12 @@ enum WatchAreaPicker {
 
     private final class PickerView: NSView {
         let screenOrigin: CGPoint
+        let hint: String?
         private var start: CGPoint?
         private var current: CGPoint?
 
-        init(frame: CGRect, screenOrigin: CGPoint) {
-            self.screenOrigin = screenOrigin
+        init(frame: CGRect, screenOrigin: CGPoint, hint: String?) {
+            (self.screenOrigin, self.hint) = (screenOrigin, hint)
             super.init(frame: frame)
         }
         required init?(coder: NSCoder) { nil }
@@ -96,6 +98,13 @@ enum WatchAreaPicker {
         override func draw(_ dirtyRect: NSRect) {
             NSColor.black.withAlphaComponent(0.35).setFill()
             bounds.fill()
+            if box == nil, let hint {
+                let words = NSAttributedString(string: hint, attributes: [.font: NSFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: NSColor.white])
+                let size = words.size(), pill = CGRect(x: bounds.midX - size.width / 2 - 20, y: bounds.maxY - 140, width: size.width + 40, height: size.height + 20)
+                NSColor.black.withAlphaComponent(0.8).setFill()
+                NSBezierPath(roundedRect: pill, xRadius: pill.height / 2, yRadius: pill.height / 2).fill()
+                words.draw(at: CGPoint(x: pill.minX + 20, y: pill.minY + 10))
+            }
             guard let box else { return }
             NSColor.clear.setFill()
             box.fill(using: .copy)

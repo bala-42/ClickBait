@@ -18,12 +18,15 @@ public struct TutorialStep: Codable, Equatable, Sendable {
 
     /// What to type into `target` ("youtube.com"), for a typing step; nil for a click.
     public var typing: String?
+    /// `target` is a choice inside a pop-up button in the window ("Last Hour"): the pop-up is opened first.
+    public var inPopUp: Bool?
 
-    public init(target: String, instruction: String, app: String? = nil, typing: String? = nil) {
+    public init(target: String, instruction: String, app: String? = nil, typing: String? = nil, inPopUp: Bool? = nil) {
         self.target = target
         self.instruction = instruction
         self.app = app
         self.typing = typing
+        self.inPopUp = inPopUp
     }
 
     /// A keyboard shortcut to press ("⌘C", "Command+V") rather than something to click.

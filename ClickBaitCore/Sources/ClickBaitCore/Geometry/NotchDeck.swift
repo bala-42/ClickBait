@@ -1,7 +1,7 @@
 import Foundation
 
 /// The notch's cards in a row, Home in the middle (user's Deckhand notes): job cards, Studio,
-/// Inventory, Home, Lookup, Playback. TempBox (before Studio) and Monitor (last) join when built.
+/// Inventory, Home, Lookup, Playback. Toolbox (before Studio) and Monitor (last) join when built.
 public enum NotchDeck {
     /// The card `step` places along (−1 left, +1 right); nil past either end or off the deck.
     public static func card<Card: Equatable>(from card: Card, by step: Int, in deck: [Card]) -> Card? {

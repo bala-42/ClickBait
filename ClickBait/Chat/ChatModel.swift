@@ -20,6 +20,10 @@ final class ChatModel {
         var text: String
         /// Smart search's finds, shown as a results card under the text (`SearchResultsView`).
         var results: [SmartSearch.Item] = []
+        /// Files it's about, shown in the bubble (Lookup, from the drop ring).
+        var files: [URL] = []
+        /// Steps it can be walked through (Lookup's how-tos): shown with "Show me".
+        var walkthrough: PendingWalkthrough?
     }
 
     var messages: [Message] = []
@@ -46,9 +50,21 @@ final class ChatModel {
     var focusRequest = 0
 
     @ObservationIgnored var onSend: ((String) -> Void)?
-    /// The notch's chat: its 🗑 (set) and eye button (`offersLook`); the eye on means a
+    /// The notch's chat: its New chat (set) and eye button (`offersLook`); the eye on means a
     /// screenshot goes with the next message.
     @ObservationIgnored var onClear: (() -> Void)?
+    /// Lookup's kept chats, the latest first, and the one shown (it's among them once answered).
+    struct Kept: Identifiable, Equatable { let id: UUID; let title: String; var last = "" }
+    var chats: [Kept] = []
+    var chat: UUID?
+    /// Lookup's column: the kept chats, and the one shown before its first answer too.
+    var chatList: [Kept] {
+        guard let chat, !messages.isEmpty, !chats.contains(where: { $0.id == chat }) else { return chats }
+        return [Kept(id: chat, title: messages.first { $0.role == .user }?.text ?? "Chat", last: isBusy ? "Thinking…" : messages.last?.text ?? "")] + chats
+    }
+    @ObservationIgnored var onPick: ((UUID) -> Void)?
+    @ObservationIgnored var onDelete: ((UUID) -> Void)?
+    @ObservationIgnored var onRename: ((UUID, String) -> Void)?
     var offersLook = false
     var looksAtScreen = false
     @ObservationIgnored var onClose: (() -> Void)?
@@ -72,8 +88,8 @@ final class ChatModel {
         onSend?(text)
     }
 
-    func addUser(_ text: String) {
-        messages.append(Message(role: .user, text: text))
+    func addUser(_ text: String, files: [URL] = []) {
+        messages.append(Message(role: .user, text: text, files: files))
     }
 
     /// Updates the reply being streamed in, starting a new one if needed.
@@ -93,6 +109,10 @@ final class ChatModel {
     /// Puts smart search's finds under the latest reply.
     func setResults(_ items: [SmartSearch.Item]) {
         if let last = messages.indices.last(where: { messages[$0].role == .assistant }) { messages[last].results = items }
+    }
+
+    func setWalkthrough(_ steps: PendingWalkthrough) {
+        if let last = messages.indices.last(where: { messages[$0].role == .assistant }) { messages[last].walkthrough = steps }
     }
 
     /// Rewrites the latest reply (a tutorial's checklist ticking along).

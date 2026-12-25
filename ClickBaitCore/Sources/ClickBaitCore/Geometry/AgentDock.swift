@@ -5,7 +5,7 @@ import Foundation
 /// points; frames are AppKit's (y up). Pure: the app draws it.
 public enum AgentDock {
     // MARK: Tiles (video 104 s and 140 s)
-    /// 44 pt (was HeyClicky's 33): room for the bean's face (user's ask, 2026-10-23).
+    /// 44 pt (was HeyClicky's 33): room for the mark (user's ask, 2026-10-23).
     public static let tileSize = 44.0
     public static let tileCorner = 13.0
     /// Top to top: 44 pt tiles with a 10 pt gap.
@@ -14,8 +14,8 @@ public enum AgentDock {
     public static let rightInset = 27.0
     public static let topInset = 32.0
     public static let triangleSize = 14.0
-    /// The tile's bean (the triangle lands, then the bean shows in its place).
-    public static let beanSize = 27.0
+    /// The tile's mark (the flying triangle lands in its place).
+    public static let markSize = 27.0
     public static let dotDiameter = 7.0
     /// The status dot's centre, in from the tile's top and right edges.
     public static let dotInset = 5.5
@@ -113,6 +113,25 @@ public enum AgentDock {
                           angle: restingAngle * (1 - landing),
                           tileOpacity: tile, swell: arc.swell * sin(.pi * progress),
                           freshScale: FlightArc.smoothstep(fresh), docked: progress >= 1)
+    }
+
+    /// How long a job's companion takes from the cursor to off the top of the screen.
+    public static let launchTime = 0.7
+
+    /// A job sent away (user's ask, 2026-12-25): the companion's copy grows at the cursor, curves in
+    /// under the notch's handle and goes straight up past it, gathering speed, pointing where it flies.
+    public static func launch(at elapsed: Double, from cursor: Point, to exit: Point) -> (center: Point, scale: Double, angle: Double) {
+        if elapsed < growTime {
+            return (cursor, 1 + (grownScale - 1) * FlightArc.smoothstep(elapsed / growTime), restingAngle)
+        }
+        let part = min((elapsed - growTime) / launchTime, 1), t = part * part * (3 - part) / 2, left = 1 - t
+        // Straight below the handle: that makes the end of the curve vertical.
+        let bend = Point(x: exit.x, y: cursor.y + (exit.y - cursor.y) * 0.3)
+        func along(_ a: Double, _ b: Double, _ c: Double) -> Double { left * left * a + 2 * left * t * b + t * t * c }
+        let dx = left * (bend.x - cursor.x) + t * (exit.x - bend.x), dy = left * (bend.y - cursor.y) + t * (exit.y - bend.y)
+        let heading = atan2(dx, dy) * 180 / .pi, turned = FlightArc.smoothstep(part / 0.3)
+        return (Point(x: along(cursor.x, bend.x, exit.x), y: along(cursor.y, bend.y, exit.y)),
+                grownScale + (1.2 - grownScale) * t, restingAngle + (heading - restingAngle) * turned)
     }
 
     /// The flying copy stays fully visible up to this share of the spawn, then fades into its

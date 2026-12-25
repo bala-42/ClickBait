@@ -23,14 +23,16 @@ struct SpeechModelSection: View {
                 status
                 Spacer()
                 if needsDownload {
-                    if settings.speechModel != .apple { Button("Import from a file…") { chooseFile() } }
+                    if SpeechModel.whisper.contains(settings.speechModel) { Button("Import from a file…") { chooseFile() } }
                     Button("Download") { speech.download() }
                 }
             }
 
             Text(settings.speechModel == .apple
                  ? "Speech is recognized on your Mac by Apple's on-device model. macOS downloads it once from Apple when you click Download; your speech never leaves your Mac."
-                 : "Speech is recognized on your Mac. The model is downloaded once from Hugging Face when you click Download — nothing else ever leaves your Mac for this. No internet? Import the SpeechModels folder (or a .zip of it) from a Mac that has it: ~/Library/Application Support/ClickBait/SpeechModels.")
+                 : (settings.speechModel == .pair ? "Parakeet answers almost at once; Whisper takes over for other languages and unusual names. " : "")
+                    + "Speech is recognized on your Mac. The model is downloaded once from Hugging Face when you click Download — nothing else ever leaves your Mac for this."
+                    + (!SpeechModel.whisper.contains(settings.speechModel) ? "" : " No internet? Import the SpeechModels folder (or a .zip of it) from a Mac that has it: ~/Library/Application Support/ClickBait/SpeechModels."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

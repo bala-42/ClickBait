@@ -18,6 +18,8 @@ import ClickBaitCore
 final class TutorialController {
     /// The chat's reply, rewritten as steps tick off.
     var onChecklist: ((String) -> Void)?
+    /// The steps under the notch (`StepTracker`); nil once it's over.
+    var onSteps: ((StepTracker.Steps?) -> Void)?
     /// Finished (`message` for the user, nil when stopped by them).
     var onFinished: ((String?) -> Void)?
     var speak: ((String) -> Void)?
@@ -114,6 +116,7 @@ final class TutorialController {
         pendingClick = nil
         currentFrame = nil
         targetMissingSince = nil
+        (missedAt, toldMissed) = (nil, false)
         lastSample = nil
         screenChangedAt = nil
         menuPaths = [:]
@@ -126,8 +129,8 @@ final class TutorialController {
         continuations = continues ? 0 : Self.maxContinuations
         isActive = true
         overlay.setTutoring(true)
-        Log.ask.notice("Tutorial started: \(plan.steps.count, privacy: .public) steps")
-        onChecklist?(checklistText)
+        Log.ask.notice("Tutorial started: \(plan.steps.count, privacy: .public) steps: \(plan.steps.map(\.target).joined(separator: " → "), privacy: .private)")
+        tell()
         loop = Task { [weak self] in await self?.run() }
     }
 
@@ -138,6 +141,7 @@ final class TutorialController {
         loop?.cancel()
         loop = nil
         overlay.setTutoring(false)
+        onSteps?(nil)
         Log.ask.notice("Tutorial ended at step \(self.index + 1, privacy: .public) of \(self.plan.steps.count, privacy: .public)")
         onFinished?(message)
     }
@@ -150,6 +154,24 @@ final class TutorialController {
         pendingClick = (Point(x: point.x, y: primaryHeight - point.y), Date())
     }
 
+    /// A click that missed what the companion points at. "Not quite" waits a moment (the click may have
+    /// done the step another way) and never does the step for them (idea: Narayan's Clicky study).
+    private var missedAt: Date?
+    private var toldMissed = false
+    static func showsMiss(_ missedAt: Date?, now: Date = Date()) -> Bool {
+        missedAt.map { (0.8..<3.6).contains(now.timeIntervalSince($0)) } ?? false
+    }
+
+    private func tell() {
+        onChecklist?(checklistText)
+        tellSteps()
+    }
+
+    private func tellSteps() {
+        guard isActive else { return }
+        onSteps?(.init(titles: plan.steps.map(\.instruction), index: index, missed: toldMissed, target: currentFrame))
+    }
+
     private var checklistText: String {
         let intro = plan.intro.isEmpty ? "" : plan.intro + "\n\n"
         return intro + plan.checklist(done: index)
@@ -158,7 +180,7 @@ final class TutorialController {
     private var instruction: String {
         var text = plan.steps[index].instruction.lowercased()
         while text.hasSuffix(".") { text.removeLast() }
-        return text
+        return toldMissed ? "not quite, " + text : text
     }
 
     // MARK: - Watching
@@ -185,6 +207,11 @@ final class TutorialController {
             return
         }
 
+        if Self.showsMiss(missedAt) != toldMissed {
+            toldMissed.toggle()
+            tellSteps()
+        }
+
         // A click on what the companion points at: the step is done (or the menu that
         // hides it is now open). Checked after a moment, once the click has landed.
         var refreshNow = false
@@ -203,6 +230,7 @@ final class TutorialController {
             if let frame = currentFrame {
                 let dx = max(frame.minX - click.point.x, 0, click.point.x - frame.maxX)
                 let dy = max(frame.minY - click.point.y, 0, click.point.y - frame.maxY)
+                if max(dx, dy) > 10 { missedAt = click.at }
                 Log.ask.notice("""
                     Tutorial: click \(Int((dx * dx + dy * dy).squareRoot()), privacy: .public) pt from the target\(self.pointingAtMenu ? " (a menu to open)" : "", privacy: .public) \
                     — click \(Int(click.point.x), privacy: .public),\(Int(click.point.y), privacy: .public), target \
@@ -270,6 +298,12 @@ final class TutorialController {
             AXInspector.visibleElements(frontmostPID: pid, display: display)
         }.value
         guard isActive else { return }
+
+        // A choice in a pop-up button: the choice itself once the pop-up is open, else the pop-up.
+        if step.inPopUp == true {
+            await pointInPopUp(step, elements: elements)
+            return
+        }
 
         // Typing a web address: the address bar, found by its shape.
         if step.typedHost != nil, let bar = await Task.detached(priority: .userInitiated, operation: {
@@ -425,14 +459,41 @@ final class TutorialController {
         }
     }
 
+    /// "Last Hour" in the "Clear" pop-up: opening it doesn't finish the step, choosing does.
+    private func pointInPopUp(_ step: TutorialStep, elements: [ScreenElement]) async {
+        var item = StepMatcher.find(step.target, in: elements.filter { $0.role == "AXMenuItem" }, minimum: 0.85)?.frame
+        if item == nil, menuOpened { item = await fallbackFrame(for: step.target) }  // open, but Accessibility doesn't list it
+        guard isActive else { return }
+        let popUps = elements.filter { $0.role == "AXPopUpButton" }
+        if item == nil, !menuOpened, StepMatcher.find(step.target, in: popUps, minimum: 0.85) != nil {
+            advance(to: index + 1, reason: "already set")
+            return
+        }
+        guard let frame = item ?? popUps.first?.frame else {
+            if targetMissingSince == nil { targetMissingSince = Date() }
+            if let since = targetMissingSince, Date().timeIntervalSince(since) >= Self.missingGrace { overlay.tutorialHint(instruction) }
+            return
+        }
+        if loggedTarget != index {
+            loggedTarget = index
+            Log.ask.notice("Tutorial: step \(self.index + 1, privacy: .public) is in a pop-up (\(popUps.count, privacy: .public) in the window)")
+        }
+        point(at: frame, label: item == nil ? "open this, then choose \(step.target.lowercased())" : "choose \(step.target.lowercased())", menu: item == nil)
+    }
+
     private func point(at frame: Rect, label: String, menu: Bool, keepMissing: Bool = false) {
-        if frame != currentFrame { currentRole = nil }  // set again by the caller when known
+        let moved = frame != currentFrame
+        if moved { currentRole = nil }  // set again by the caller when known
         currentFrame = frame
+        if moved { tellSteps() }
         pointingAtMenu = menu
         if !keepMissing { targetMissingSince = nil }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         let center = Point(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)
-        overlay.tutorialPoint(at: ScreenPointer(label: label, appKit: Point(x: center.x, y: primaryHeight - center.y), quartz: center))
+        // A wide thing (a menu item, a row, a button): the tip stops beside it, never over its words.
+        let beside = frame.width > 2.5 * frame.height && frame.width < 900 && frame.y > 40
+        overlay.tutorialPoint(at: ScreenPointer(label: label, appKit: Point(x: center.x, y: primaryHeight - center.y), quartz: center,
+                                                outline: beside ? PartOutline(width: frame.width, height: frame.height) : nil))
     }
 
     /// A menu item an earlier step already chose isn't where this step is (a dialog's
@@ -461,7 +522,7 @@ final class TutorialController {
         menuSearched = Set(menuSearched.map { $0 >= index ? $0 + steps.count : $0 })
         loggedTarget = nil
         Log.ask.notice("Tutorial: added \(steps.count, privacy: .public) menu step(s) before step \(self.index + steps.count + 1, privacy: .public)")
-        onChecklist?(checklistText)
+        tell()
         if speakSteps { speak?(plan.steps[index].instruction) }
         return true
     }
@@ -472,6 +533,7 @@ final class TutorialController {
         openedMenu = reason == "clicked" && index < plan.steps.count ? plan.steps[index].target : nil
         index = min(next, plan.steps.count)
         clickedSinceStep = false
+        (missedAt, toldMissed) = (nil, false)
         lastProgress = Date()
         currentFrame = nil
         pointingAtMenu = false
@@ -479,12 +541,20 @@ final class TutorialController {
         targetMissingSince = nil
         Log.ask.notice("Tutorial: step \(self.index + 1, privacy: .public) of \(self.plan.steps.count, privacy: .public) (\(reason, privacy: .public))")
         clickedStepAt = reason == "clicked" ? Date() : nil
-        onChecklist?(checklistText)
+        tell()
         if index >= plan.steps.count {
             needsContinuation = true  // check it's really done; plan the rest if not
         } else if speakSteps {
             speak?(plan.steps[index].instruction)
         }
+    }
+
+    /// Choosing `target` is all that was asked: nothing of the request is left over ("the last hour"
+    /// after Show All History was, and it said "done": user's report, 2026-12-26).
+    private func isWholeTask(_ target: String) -> Bool {
+        let app = plan.steps.last?.app ?? ""
+        return MacGuide.plan(for: goal, app: app)?.steps.last?.target == target
+            || MacGuide.leftOver(goal, beyond: plan.steps.map(\.target) + [app, "menu"]).isEmpty
     }
 
     /// All planned steps are done. The model's plans are often short ("click Share" for
@@ -502,7 +572,7 @@ final class TutorialController {
         let lastIndex = plan.steps.count - 1
         if let clicked = lastClicked, lastIndex >= 0,
            clicked.role == "AXMenuItem" || menuPaths[lastIndex] != nil,
-           !clicked.target.hasSuffix("…"), !clicked.target.hasSuffix("...") {
+           !clicked.target.hasSuffix("…"), !clicked.target.hasSuffix("..."), isWholeTask(clicked.target) {
             Log.ask.notice("Tutorial: the last step was a menu item that acts at once; finished")
             finish()
             return
@@ -514,7 +584,7 @@ final class TutorialController {
             Log.ask.notice("Tutorial: the dialog's own button is the last step; no model")
             plan.steps.append(TutorialStep(target: button, instruction: "Click \(button)", app: plan.steps.last?.app))
             continuations = Self.maxContinuations  // that button finishes it
-            onChecklist?(checklistText)
+            tell()
             return
         }
         // The companion stays where it is while ClickBait looks (no flying back and forth).
@@ -592,7 +662,7 @@ final class TutorialController {
         lastProgress = Date()
         menuSearched = []
         Log.ask.notice("Tutorial: planned \(min(rest.count, room), privacy: .public) more step(s)")
-        onChecklist?(checklistText)
+        tell()
         if speakSteps { speak?(plan.steps[index].instruction) }
     }
 
@@ -628,7 +698,7 @@ final class TutorialController {
         let room = TutorialPlan.maxSteps - (plan.steps.count - (segmentEnd - index))
         plan.steps.replaceSubrange(index..<segmentEnd, with: here.prefix(max(room, 1)))
         Log.ask.notice("Tutorial: planned \(min(here.count, max(room, 1)), privacy: .public) step(s) in the new app")
-        onChecklist?(checklistText)
+        tell()
     }
 
     /// Plans from the frontmost app's menus and elements (text only, ~1–2 s).
@@ -672,6 +742,9 @@ final class TutorialController {
 
     private func finish() {
         guard isActive else { return }  // stopped by the user: never "finish" afterwards
+        index = plan.steps.count
+        currentFrame = nil
+        tellSteps()
         isActive = false
         loop?.cancel()
         loop = nil
@@ -683,6 +756,7 @@ final class TutorialController {
             try? await Task.sleep(for: .seconds(2))
             guard let self, !isActive else { return }
             overlay.setTutoring(false)
+            onSteps?(nil)
         }
     }
 

@@ -7,7 +7,7 @@ struct NotchTimerView: View {
     @Bindable var clock = NotchTimerClock.shared
     /// False only to draw it to an image (AppKit input can't be drawn there).
     var interactive = true
-    private let cream = MoodyLook.cream
+    private let cream = Paper.pen
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -16,8 +16,8 @@ struct NotchTimerView: View {
                     Button { clock.choose(mode) } label: {
                         VStack(spacing: 4) {
                             Text(mode.rawValue.capitalized)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(clock.mode == mode ? NotchPalette.text : NotchPalette.tertiary)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(clock.mode == mode ? NotchPalette.text : NotchPalette.secondary)
                             Capsule().fill(clock.mode == mode ? cream : .clear).frame(height: 2)
                         }
                         .fixedSize()
@@ -28,7 +28,7 @@ struct NotchTimerView: View {
                 if clock.running || clock.leftWhenPaused != nil || clock.elapsedBefore > 0 {
                     Button("Reset") { clock.reset() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(NotchPalette.secondary)
                 }
                 if clock.ringing {
@@ -44,39 +44,35 @@ struct NotchTimerView: View {
                 }
                 Button { clock.startOrPause() } label: {
                     Text(clock.running ? "Pause" : clock.leftWhenPaused != nil || clock.elapsedBefore > 0 ? "Resume" : "Start")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(cream)
-                        .padding(.horizontal, 20).padding(.vertical, 8)
-                        .background(cream.opacity(0.16), in: Capsule())
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(NotchPalette.well)
+                        .padding(.horizontal, 28).padding(.vertical, 11)
+                        .background(cream, in: Capsule())
                 }
                 .buttonStyle(.plain)
             }
-            if clock.mode == .stopwatch {
-                // Centred, to the millisecond, redrawn every frame while running (user's ask, 2026-11-02).
-                TimelineView(.animation(paused: !clock.running)) { context in
-                    Text(NotchTimer.preciseReadout(clock.shown(at: context.date)))
-                        .font(.system(size: 36, weight: .light).monospacedDigit())
-                        .foregroundStyle(cream)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-            HStack(alignment: .bottom, spacing: 16) {
-                Group {
-                    switch clock.mode {
-                    case .timer: MinuteRuler(minutes: $clock.minutes, cream: cream, interactive: interactive).disabled(clock.running || clock.leftWhenPaused != nil)
-                    case .pomodoro: PomodoroDots(done: clock.pomodorosDone, phase: clock.phase, cream: cream)
-                    case .stopwatch: EmptyView()
+            Spacer(minLength: 0)
+            Group {
+                if clock.mode == .stopwatch {
+                    // To the millisecond, redrawn every frame while running (user's ask, 2026-11-02).
+                    TimelineView(.animation(paused: !clock.running)) { context in
+                        Text(NotchTimer.preciseReadout(clock.shown(at: context.date)))
+                    }
+                } else {
+                    TimelineView(.periodic(from: .now, by: clock.running ? 0.25 : 60)) { context in
+                        Text(NotchTimer.readout(clock.shown(at: context.date))).contentTransition(.numericText())
                     }
                 }
-                .frame(maxWidth: .infinity)
-                TimelineView(.periodic(from: .now, by: clock.running ? 0.25 : 60)) { context in
-                    Text(NotchTimer.readout(clock.shown(at: context.date)))
-                        .font(.system(size: 30, weight: .light).monospacedDigit())
-                        .foregroundStyle(cream)
-                        .contentTransition(.numericText())
-                }
-                .frame(minWidth: 96, alignment: .trailing)
             }
+            .font(.system(size: 88, weight: .light).monospacedDigit())
+            .foregroundStyle(cream)
+            .lineLimit(1).minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity)
+            Spacer(minLength: 0)
+            switch clock.mode {
+            case .timer: MinuteRuler(minutes: $clock.minutes, cream: cream, interactive: interactive).disabled(clock.running || clock.leftWhenPaused != nil)
+            case .pomodoro: PomodoroDots(done: clock.pomodorosDone, phase: clock.phase, cream: cream)
+            case .stopwatch: EmptyView()
             }
         }
         .padding(.horizontal, 16)
@@ -102,27 +98,27 @@ private struct MinuteRuler: View {
                         let near = abs(x - middle) / middle
                         VStack(spacing: 4) {
                             Text(NotchTimer.label(forMinute: minute) ?? " ")
-                                .font(.system(size: 11, weight: .medium).monospacedDigit())
+                                .font(.system(size: 13, weight: .medium).monospacedDigit())
                                 .foregroundStyle(cream.opacity(minute <= minutes ? 0.9 : 0.35))
                                 .fixedSize()
                             Capsule()
                                 .fill(cream.opacity(minute <= minutes ? 0.9 : 0.22))
-                                .frame(width: 2.5, height: 26)
+                                .frame(width: 3, height: 42)
                         }
                         .opacity(1 - Double(near) * 0.55)
-                        .position(x: x, y: 24)
+                        .position(x: x, y: 32)
                     }
                 }
                 Image(systemName: "arrowtriangle.up.fill")
-                    .font(.system(size: 8))
+                    .font(.system(size: 13))
                     .foregroundStyle(cream)
-                    .position(x: middle, y: 51)
+                    .position(x: middle, y: 70)
             }
             .overlay(interactive ? RulerInput(pitch: pitch) { step in
                 minutes = min(max(minutes + step, NotchTimer.minutes.lowerBound), NotchTimer.minutes.upperBound)
             } : nil)
         }
-        .frame(height: 56)
+        .frame(height: 78)
         .clipped()
         .accessibilityElement()
         .accessibilityLabel("Timer length")
@@ -143,18 +139,18 @@ private struct PomodoroDots: View {
     private var workDone: Int { min(4, (done % 8 + 1) / 2) }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 16) {
             ForEach(0..<4, id: \.self) { index in
                 Circle()
                     .fill(cream.opacity(index < workDone ? 0.9 : 0.18))
-                    .frame(width: 10, height: 10)
+                    .frame(width: 20, height: 20)
             }
             Text(phase == .work ? "work · 25 min" : phase == .shortBreak ? "break · 5 min" : "long break · 15 min")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(NotchPalette.secondary)
-            Spacer()
+                .padding(.leading, 6)
         }
-        .frame(height: 52)
+        .frame(maxWidth: .infinity).frame(height: 56)
     }
 }
 

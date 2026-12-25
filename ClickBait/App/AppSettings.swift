@@ -9,6 +9,7 @@ final class AppSettings {
     private enum Key {
         static let notchPanel = "settings.notchPanel"
         static let notchNote = "settings.notchNote"
+        static let userName = "settings.userName"
         static let notchDeckSeen = "settings.notchDeckSeen"
         static let notchVolumeHUD = "settings.notchVolumeHUD"
         static let notchBrightnessHUD = "settings.notchBrightnessHUD"
@@ -138,7 +139,7 @@ final class AppSettings {
     var healthAlerts: Bool {
         didSet { defaults.set(healthAlerts, forKey: Key.healthAlerts) }
     }
-    /// ⌥⇥ window switching (`WindowSwitcher`); on unless turned off.
+    /// ⌘⇥ window switching (`WindowSwitcher`); on unless turned off.
     var windowSwitcher: Bool {
         didSet { defaults.set(windowSwitcher, forKey: Key.windowSwitcher) }
     }
@@ -239,11 +240,25 @@ final class AppSettings {
         didSet { defaults.set(notchNote, forKey: Key.notchNote) }
     }
 
+    /// What Deckhand calls you; empty: the first name on this Mac's account.
+    var userName: String {
+        didSet { defaults.set(userName, forKey: Key.userName) }
+    }
+
+    static func callsYou(_ defaults: UserDefaults = .standard) -> String? {
+        let typed = (defaults.string(forKey: Key.userName) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty ? macName : typed
+    }
+
+    static var macName: String? { NSFullUserName().split(separator: " ").first.map(String.init) }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         blocklist = Self.load(AppBlocklist.self, from: defaults, forKey: Key.blocklist) ?? .defaults
         keepDebugCaptures = defaults.bool(forKey: Key.keepDebugCaptures)
-        speechModel = defaults.string(forKey: Key.speechModel).flatMap(SpeechModel.init(rawValue:)) ?? .default
+        speechModel = defaults.string(forKey: Key.speechModel).flatMap(SpeechModel.init(rawValue:))
+            // Never chosen: whoever already has Base (the default before 2026-12-26) keeps it.
+            ?? (defaults.string(forKey: Key.speechModelFolder(.baseEnglish)) != nil ? .baseEnglish : .default)
         fillerWords = defaults.string(forKey: Key.fillerWords) ?? ""
         // A new install starts on the brain that suits this Mac; a chosen model is kept.
         ollamaModel = Self.nonEmpty(defaults.string(forKey: Key.ollamaModel)) ?? Brain.recommended(macMemoryGB: MachineFacts.memoryGB).model
@@ -257,6 +272,7 @@ final class AppSettings {
         notchPanelEnabled = defaults.object(forKey: Key.notchPanel) as? Bool ?? true
         ignoreNotchInCaptures = defaults.object(forKey: Key.ignoreNotchInCaptures) as? Bool ?? true
         notchNote = defaults.string(forKey: Key.notchNote) ?? ""
+        userName = defaults.string(forKey: Key.userName) ?? ""
         notchDeckSeen = defaults.bool(forKey: Key.notchDeckSeen)
         notchVolumeHUD = defaults.object(forKey: Key.notchVolumeHUD) as? Bool ?? true
         notchBrightnessHUD = defaults.object(forKey: Key.notchBrightnessHUD) as? Bool ?? true

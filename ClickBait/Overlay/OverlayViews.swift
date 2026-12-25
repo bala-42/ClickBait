@@ -512,6 +512,29 @@ struct ListeningWaveform: View {
     }
 }
 
+/// The companion while the pointer rests on the notch's handle: a circle that fills once over
+/// `NotchPanel.openDwell`. It shows how long is left, so Reduce Motion keeps it.
+struct HoldRing: View {
+    let start: Date
+    let tone: CompanionTone
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let done = min(max(context.date.timeIntervalSince(start) / NotchPanel.openDwell, 0), 1)
+            ZStack {
+                Circle().stroke(tone.color.opacity(0.25), lineWidth: 3)
+                Circle().trim(from: 0, to: done)
+                    .stroke(tone.color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .frame(width: 18, height: 18)
+            .shadow(color: tone.color.opacity(0.6), radius: 5)
+        }
+        .frame(width: CompanionTriangle.size * 1.7, height: CompanionTriangle.size * 1.7)
+        .accessibilityLabel("Opening the notch")
+    }
+}
+
 /// The companion's triangle, reading its angle and swell itself: they change every frame
 /// while turning or flying, and only this small view should redraw then — read in the
 /// companion's own body, each change re-ran the whole companion (card, layout, measuring),
@@ -549,6 +572,9 @@ struct CompanionBubbleView: View {
                 if model.bubble == .listening {
                     ListeningWaveform(level: model.waveLevel, tone: model.tone)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
+                } else if let start = model.holdStart, !model.isGuiding {
+                    HoldRing(start: start, tone: model.tone)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                 } else {
                     LiveCompanionTriangle(model: model)
                         .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -573,6 +599,7 @@ struct CompanionBubbleView: View {
         .padding([.top, .leading], Self.canvasMargin)
         .frame(width: OverlayModel.bubbleCanvas.width, height: OverlayModel.bubbleCanvas.height, alignment: .topLeading)
         .animation(reduceMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.8), value: model.bubble)
+        .animation(.easeOut(duration: 0.12), value: model.holdStart)
         .onChange(of: model.companionPop) { _, _ in animatePop() }
         .accessibilityElement(children: .combine)
     }

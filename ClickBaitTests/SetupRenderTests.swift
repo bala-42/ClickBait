@@ -21,7 +21,7 @@ struct SetupRenderTests {
             host.frame = CGRect(origin: .zero, size: OnboardingView.size)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.contentView = host
-            window.appearance = NSAppearance(named: .darkAqua)
+            window.appearance = NSAppearance(named: .aqua)
             host.layoutSubtreeIfNeeded()
             let rep = try #require(host.sharpRep())
             try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "\(index + 1)-\(step).png"))

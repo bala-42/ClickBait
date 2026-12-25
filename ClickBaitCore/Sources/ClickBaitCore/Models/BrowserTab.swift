@@ -98,6 +98,16 @@ public struct BrowserTab: Equatable, Sendable {
         return tabs.first
     }
 
+    /// The tab playing what macOS calls `title` ("Song" in "(2) Song - YouTube"): the same name first,
+    /// else one with it inside. Names under 4 characters must match exactly.
+    public static func playing(_ title: String, in tabs: [BrowserTab]) -> BrowserTab? {
+        func plain(_ text: String) -> String { text.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased() }
+        let wanted = plain(title)
+        guard !wanted.isEmpty else { return nil }
+        return tabs.first { plain(YouTubeVideo.cleaned($0.title)) == wanted }
+            ?? (wanted.count < 4 ? nil : tabs.first { plain($0.title).contains(wanted) })
+    }
+
     /// The site, for finding the tab again after its address changed: a YouTube playlist moves
     /// on (`&index=41`) or a timestamp is added, so the exact address no longer matches
     /// (user's report, 2026-11-01: clicking the notch's cover did nothing). nil: none.
