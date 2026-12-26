@@ -17,7 +17,29 @@ struct DictationWritingTests {
         #expect(plan("type make it shorter", selection: true) == .type("make it shorter"))
     }
 
-    @Test func anythingSaidOverASelectionReworksIt() {
+    /// Said to Claude in VS Code, or simply a sentence: typed (2026-12-26, they went to the writing model).
+    @Test func sentencesThatStartLikeRequestsAreTyped() {
+        for said in ["answer is five I think", "write that down and call me later", "give it to him tomorrow", "fix this bug in the login page",
+                     "that formal dinner is at eight"] {
+            #expect(plan(said, field: true) == .type(said))
+        }
+        for said in ["write a test for this", "make it shorter and change the colour", "rewrite the login page"] {
+            #expect(DictationWriting.plan(heard: said, hasSelection: false, hasLastResult: false, fieldHasText: true, toAssistant: true) == .type(said))
+        }
+    }
+
+    @Test func wordsOverASelectionReplaceIt() {
+        #expect(plan("see you at three tomorrow", selection: true) == .type("see you at three tomorrow"))
+        #expect(plan("can you fix the grammar", selection: true) == .write(instruction: "can you fix the grammar", subject: .selection))
+    }
+
+    @Test func theScreenIsWhatsNearTheCursor() {
+        let parts = (0..<100).map { "mail \($0)" } + ["the open message"]
+        #expect(DictationWriting.screen(parts, cursorAt: 101, limit: 40).hasSuffix("the open message"))
+        #expect(DictationWriting.screen(parts, cursorAt: nil, limit: 6) == "mail 0")
+    }
+
+    @Test func aRequestOverASelectionReworksIt() {
         #expect(plan("make this punchier", selection: true) == .write(instruction: "make this punchier", subject: .selection))
         #expect(plan("in spanish please", selection: true) == .write(instruction: "in spanish please", subject: .selection))
     }

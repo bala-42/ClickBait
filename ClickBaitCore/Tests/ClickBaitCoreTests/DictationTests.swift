@@ -33,7 +33,7 @@ struct DictationTests {
     @Test func hintsKeepNamesAndCaretText() {
         let hints = Dictation.hints(windowTitle: "Atlas launch – Mail", labels: ["Send", "Reply All", "qwen3.5"],
                                     textBeforeCaret: "Hi Priya,")
-        #expect(hints.hasPrefix("Atlas, Mail, qwen3.5, Priya."))
+        #expect(hints.hasPrefix("Atlas, Mail, Priya, qwen3.5."))
         #expect(hints.hasSuffix("Hi Priya,"))
         #expect(!hints.contains("Send"))
     }
@@ -43,6 +43,38 @@ struct DictationTests {
         let hints = Dictation.hints(windowTitle: nil, labels: labels, textBeforeCaret: String(repeating: "word ", count: 100))
         #expect(hints.count <= Dictation.maxHintCharacters)
         #expect(Dictation.hints(windowTitle: nil, labels: [], textBeforeCaret: nil) == "")
+    }
+
+    /// Names in the window's text help; the capital every sentence starts with doesn't.
+    @Test func hintsTakeNamesFromTheWindowsText() {
+        #expect(Dictation.glossary(windowTitle: nil, labels: [], textBeforeCaret: nil,
+                                   windowText: "Thanks for this. When can Siobhan Keogh call?") == ["Siobhan", "Keogh"])
+    }
+
+    @Test func dictationCarriesOnMidSentence() {
+        #expect(Dictation.joined("Move it to Friday.", after: "I think we should") == " move it to Friday.")
+        #expect(Dictation.joined("Priya wants it.", after: "The launch is Friday, but ") == "Priya wants it.")
+        #expect(Dictation.joined("The end.", after: "Done. ") == "The end.")
+        #expect(Dictation.joined("The end.", after: "Hi Sam,\n\n") == "The end.")
+    }
+
+    @Test func whatsAlreadyTypedIsntTypedAgain() {
+        #expect(Dictation.withoutRepeat("Hi Siobhan, Thanks for it.", of: "Hi Siobhan,\n\n", heard: "thanks for it") == "Thanks for it.")
+        #expect(Dictation.withoutRepeat("I think we should move it.", of: "Hello. I think we should ", heard: "Move it.") == "move it.")
+        #expect(Dictation.withoutRepeat("very very good", of: "it is very very", heard: "very very good") == "very very good")
+        #expect(Dictation.withoutRepeat("Thanks.", of: nil, heard: "thanks") == "Thanks.")
+    }
+
+    @Test func aSentenceInAnEditorIsASentence() {
+        #expect(Dictation.Style(app: "Code", heard: "can you check why it is slow") == .plain)
+        #expect(Dictation.Style(app: "Code", heard: "git commit all of the changes") == .code)
+        #expect(Dictation.Style(app: "Terminal", heard: "list files") == .code)
+    }
+
+    @Test func promptsToAnAssistantAreKnown() {
+        #expect(Dictation.talksToAssistant(app: "Code", windowTitle: nil))
+        #expect(Dictation.talksToAssistant(app: "Google Chrome", windowTitle: "New chat - Claude"))
+        #expect(!Dictation.talksToAssistant(app: "Mail", windowTitle: "Re: Invoice"))
     }
 
     // MARK: Style and tidy-up

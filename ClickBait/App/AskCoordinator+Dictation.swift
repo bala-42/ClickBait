@@ -56,11 +56,12 @@ extension AskCoordinator {
         return DictationWriting.parse(await Self.reply(from: settings.makeProvider(), to: ask, within: .seconds(30)))
     }
 
-    func tidyDictation(_ heard: String, app: String?, screenWords: String) async -> String? {
+    func tidyDictation(_ heard: String, app: String?, screenWords: String, before: String?) async -> String? {
         var ask = AskRequest(question: "", screenshotJPEG: Data(), screenshotWidth: 0, screenshotHeight: 0,
                              context: ScreenContext(appName: app), selectedText: nil)
         ask.dictation = heard
         ask.screenWords = screenWords.isEmpty ? nil : screenWords
+        ask.dictationBefore = before.map { String($0.suffix(160)) }.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
         return await Self.reply(from: settings.makeProvider(), to: ask, within: Dictation.tidyLimit(for: heard))
     }
 

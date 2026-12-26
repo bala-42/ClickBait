@@ -314,9 +314,10 @@ public enum Prompt {
                 .compactMap { $0 }.joined(separator: "\n\n")
         }
         if let heard = request.dictation {
-            let style = Dictation.Style(app: request.context.appName)
+            let style = Dictation.Style(app: request.context.appName, heard: heard)
             return ["App: \(request.context.appName ?? "unknown")", "Style: \(style.instruction)",
-                    request.screenWords.map { "Screen words: \($0)" }, "Dictated: \(heard)"]
+                    request.screenWords.map { "Screen words: \($0)" },
+                    request.dictationBefore.map { "Already typed before it: …\($0.replacingOccurrences(of: "\n", with: " "))" }, "Dictated: \(heard)"]
                 .compactMap { $0 }.joined(separator: "\n")
         }
         if let answer = request.suggestNextAfter {
@@ -516,7 +517,10 @@ public enum Prompt {
         they add nothing), false starts and repeated words.
         - Spoken punctuation becomes the mark: "comma", "full stop" or "period", "question mark", \
         "new line", "new paragraph".
-        - When a word sounds like one in "Screen words", spell it that way.
+        - When a word, or a few words together, sound like one in "Screen words", write it exactly \
+        as it is there ("note list dot swift" → "NoteList.swift").
+        - "Already typed before it" is only for context: never repeat any of it. When it stops \
+        mid-sentence, carry on from there without a capital letter.
         - Write in the style given. Add nothing else.
         """
 

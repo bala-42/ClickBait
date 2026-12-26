@@ -92,6 +92,8 @@ public struct AskRequest: Sendable {
     /// fn+⌃ dictation's tidy-up (`Prompt.dictationSystem`, text only): what Whisper heard.
     /// `screenWords` holds the spelling hints, `context.appName` the app it's for.
     public var dictation: String?
+    /// The field's text just before it, so it carries on from there.
+    public var dictationBefore: String?
     /// fn+⌃ writing (`DictationWriting`, `Prompt.writingSystem`): the request as said, the text
     /// it works on (a selection, the draft, the last result) and the window's text for context.
     public var writeInstruction: String?

@@ -851,8 +851,9 @@ extension AXInspector {
         let app = element(appElement(pid))
         let window = app.element(kAXFocusedWindowAttribute)
         target.windowTitle = window?.string(kAXTitleAttribute)
-        if let focused = element(AXUIElementCreateSystemWide()).element(kAXFocusedUIElementAttribute)
-            ?? app.element(kAXFocusedUIElementAttribute) {
+        let focused = element(AXUIElementCreateSystemWide()).element(kAXFocusedUIElementAttribute)
+            ?? app.element(kAXFocusedUIElementAttribute)
+        if let focused {
             target.role = focused.string(kAXRoleAttribute)
             target.subrole = focused.string(kAXSubroleAttribute)
             var settable = DarwinBoolean(false)
@@ -878,20 +879,23 @@ extension AXInspector {
         if let frame = window?.frame {
             target.labels = visibleElements(frontmostPID: pid, display: frame, budget: 0.25, limit: 80).map(\.label)
         }
-        if let window { target.windowText = windowText(window) }
+        if let window { target.windowText = windowText(window, focused: focused) }
         return target
     }
 
     /// The window's words, in reading order as far as Accessibility gives them (static text and
-    /// text areas), capped; a short time budget so the press never waits on a huge page.
-    private static func windowText(_ window: AXElement, budget: TimeInterval = 0.35) -> String {
+    /// text areas), those nearest the cursor when there are many (a mail app's list comes first, the open
+    /// message last); a short time budget so the press never waits on a huge page.
+    private static func windowText(_ window: AXElement, focused: AXElement?, budget: TimeInterval = 0.35) -> String {
         let deadline = Date().addingTimeInterval(budget)
         var parts: [String] = []
         var total = 0
-        var stack = [window]
-        while let element = stack.popLast(), Date() < deadline, total < DictationWriting.maxScreen {
+        var stack = [window], cursorAt: Int?
+        while let element = stack.popLast(), Date() < deadline, total < 10 * DictationWriting.maxScreen {
             let role = element.string(kAXRoleAttribute) ?? ""
             if role == "AXSecureTextField" { continue }
+            // The field itself is sent on its own.
+            if let focused, CFEqual(element.ref, focused.ref) { cursorAt = parts.count; continue }
             if ["AXStaticText", "AXTextArea", "AXTextField", "AXHeading", "AXLink"].contains(role),
                let value = (element.attribute(kAXValueAttribute) as? String) ?? element.string(kAXTitleAttribute),
                !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -900,7 +904,7 @@ extension AXInspector {
             }
             stack.append(contentsOf: element.children(kAXChildrenAttribute).reversed())
         }
-        return String(parts.joined(separator: "\n").prefix(DictationWriting.maxScreen))
+        return DictationWriting.screen(parts, cursorAt: cursorAt)
     }
 
     /// Selects `text` in the focused field (its last occurrence; the whole field when nil), so

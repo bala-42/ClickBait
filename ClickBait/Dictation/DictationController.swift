@@ -67,7 +67,8 @@ final class DictationController {
 
     private func write(started: ContinuousClock.Instant) async {
         let target = await targetTask?.value ?? DictationTarget()
-        let hints = Dictation.hints(windowTitle: target.windowTitle, labels: target.labels, textBeforeCaret: target.textBeforeCaret)
+        let hints = Dictation.hints(windowTitle: target.windowTitle, labels: target.labels, textBeforeCaret: target.textBeforeCaret,
+                                    windowText: target.windowText)
         let heard: String
         switch await coordinator.finishDictation(prompt: hints) {
         case .success(let text): heard = text
@@ -80,8 +81,8 @@ final class DictationController {
             Log.ask.notice("Dictation: nothing heard")
             return
         }
-        // A request ("reply to this email", "give it to me in point form", anything said over a
-        // selection) is written by the model; anything else is typed, as before.
+        // A request ("reply to this email", "give it to me in point form", "make this shorter"
+        // over a selection) is written by the model; anything else is typed, as before.
         let pid = app?.processIdentifier
         let recent = lastWritten.flatMap { last -> String? in
             guard last.pid == pid, Date().timeIntervalSince(last.at) < 300,
@@ -89,7 +90,8 @@ final class DictationController {
             return last.text
         }
         let plan = DictationWriting.plan(heard: heard, hasSelection: target.selectedText != nil, hasLastResult: recent != nil,
-                                         fieldHasText: !(target.fieldText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                         fieldHasText: !(target.fieldText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                                         toAssistant: Dictation.talksToAssistant(app: app?.localizedName, windowTitle: target.windowTitle))
         let note = noteTarget()
         if note == nil, case .write(let instruction, let subject) = plan {
             await writeForUser(instruction, subject: subject, target: target, recent: recent, started: started)
@@ -101,7 +103,10 @@ final class DictationController {
         let own = coordinator.settings.fillerWords.split(separator: ",").map(String.init)
         if case .type(let words) = plan { spoken = words } else { spoken = Dictation.withoutFillers(heard, extra: own) }
         let heardAt = ContinuousClock.now
-        let tidied = await coordinator.tidyDictation(spoken, app: app?.localizedName, screenWords: hints)
+        let names = Dictation.glossary(windowTitle: target.windowTitle, labels: target.labels, textBeforeCaret: target.textBeforeCaret,
+                                       windowText: target.windowText)
+        let tidied = await coordinator.tidyDictation(spoken, app: app?.localizedName, screenWords: names.joined(separator: ", "),
+                                                     before: note == nil ? target.textBeforeCaret : nil)
         if let note {
             overlay.setDictating(false)
             let before = (note.string as NSString).substring(to: min(note.selectedRange().location, (note.string as NSString).length))
@@ -109,7 +114,8 @@ final class DictationController {
             Log.ask.notice("Dictation: typed into the shelf note")
             return
         }
-        let text = Dictation.joined(Dictation.parseTidy(tidied, raw: spoken), after: target.textBeforeCaret)
+        let clean = Dictation.withoutRepeat(Dictation.parseTidy(tidied, raw: spoken), of: target.textBeforeCaret, heard: spoken)
+        let text = Dictation.joined(clean, after: target.textBeforeCaret)
         let sameApp = app != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == app?.processIdentifier
         let delivery = Dictation.delivery(role: target.role, subrole: target.subrole, editable: target.editable, sameApp: sameApp)
         overlay.setDictating(false)
