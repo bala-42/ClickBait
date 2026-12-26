@@ -554,6 +554,7 @@ struct JobFront: View {
                             .id(index)
                         }
                         if entry.job.isWorking { working }
+                        if isDone, !entry.madeFiles.isEmpty { made }
                         if isDone, takesFollowUps { suggestions }
                     }
                     .padding(.horizontal, 26)
@@ -585,6 +586,19 @@ struct JobFront: View {
                 Text(line).lineLimit(3)
                 CapsuleProgressBar(progress: entry.progress, tone: tone).frame(width: 260)
                 Text("You can keep working while this runs.").font(.system(size: 12)).foregroundStyle(Paper.soft)
+            }
+        }
+    }
+
+    /// A file job's new files (user's ask, 2026-12-26); past the first few, "Show me" has them all.
+    private var made: some View {
+        let shown = entry.madeFiles.prefix(6)
+        return JobBubble(mine: false, tone: tone) {
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(shown, id: \.self) { MadeFile(url: $0) }
+                if entry.madeFiles.count > shown.count {
+                    Text("and \(entry.madeFiles.count - shown.count) more").foregroundStyle(Paper.soft)
+                }
             }
         }
     }
@@ -654,6 +668,32 @@ extension BackgroundJobs.Entry {
         default: if all.last?.role != .error { all.append(.init(role: .error, text: end)) }
         }
         return all
+    }
+}
+
+/// A file a job made: what it looks like, its name, kind and size, the folder it's in and its path.
+struct MadeFile: View {
+    let url: URL
+
+    /// "JPEG image · 1.9 MB"; a folder has no size of its own.
+    static func about(_ url: URL) -> String {
+        guard let values = try? url.resourceValues(forKeys: [.localizedTypeDescriptionKey, .fileSizeKey]) else { return "moved or deleted" }
+        return [values.localizedTypeDescription, values.fileSize.map { FileSize.label(Int64($0)) }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            FileThumbnail(url: url).frame(width: 64, height: 64).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(url.lastPathComponent).fontWeight(.semibold).lineLimit(2).truncationMode(.middle)
+                Text(Self.about(url))
+                Label(FileManager.default.displayName(atPath: url.deletingLastPathComponent().path), systemImage: "folder")
+                Text((url.path as NSString).abbreviatingWithTildeInPath).font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Paper.soft).textSelection(.enabled)
+            }
+            .font(.system(size: 14))
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

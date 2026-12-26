@@ -754,11 +754,19 @@ struct NotchDeckTests {
         walk.walkthrough = PendingWalkthrough(plan: TutorialPlan(intro: "Here's how.", steps: [TutorialStep(target: "File", instruction: "Open the File menu"), TutorialStep(target: "Export", instruction: "Choose Export as PDF…")]), app: "Preview", question: "q", display: "How do I export a PDF?")
         walk.job.complete(answer: "Steps", conversation: Conversation())
 
-        let (notch, _) = try makeNotch()
-        notch.jobsChanged([job, failed, walk])
         let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for (name, entry) in [("chat", job), ("failed", failed), ("walk", walk)] {
+        var shrunk = entry("Shrinking the picture", .files)
+        let file = folder.appending(path: "Holiday in Penang (small).jpg")
+        try Data(count: 1_900_000).write(to: file)
+        shrunk.madeFiles = [file]
+        shrunk.job.complete(answer: "Shrunk it to 1.9 MB", conversation: Conversation())
+        #expect(MadeFile.about(file).hasSuffix("· 1.9 MB") && MadeFile.about(folder.appending(path: "gone.jpg")) == "moved or deleted")
+        #expect(!MadeFile.about(folder).contains("·"))
+
+        let (notch, _) = try makeNotch()
+        notch.jobsChanged([job, failed, walk, shrunk])
+        for (name, entry) in [("chat", job), ("failed", failed), ("walk", walk), ("files", shrunk)] {
             try #require(notch.snapshot(.expanded, tab: .job(entry.id))).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "job-\(name).png"))
         }
     }
