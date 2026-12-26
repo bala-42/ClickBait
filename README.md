@@ -141,7 +141,7 @@ sky that moves from night to noon; both can be switched off in **Settings → No
 
 ```bash
 swift test --package-path ClickBaitCore                                          # unit tests
-xcodebuild -scheme ClickBait -destination 'platform=macOS' test -only-testing:ClickBaitTests  # renders the notch
+xcodebuild -scheme ClickBait -destination 'platform=macOS' test -only-testing:ClickBaitTests TEST_COPY=.tests  # renders the notch; its own ID keeps it out of your app's permissions
 ```
 
 `RoutingCasesTests` measures how ClickBait's rules sort a labelled set of questions

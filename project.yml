@@ -93,7 +93,9 @@ targets:
       Release: Config/Signing.xcconfig
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: org.clickbait.ClickBait
+        # Tests are run with TEST_COPY=.tests: a copy with the app's own ID takes over its permissions, and
+        # each closes the other.
+        PRODUCT_BUNDLE_IDENTIFIER: org.clickbait.ClickBait$(TEST_COPY)
         PRODUCT_NAME: ClickBait
         GENERATE_INFOPLIST_FILE: NO
         COMBINE_HIDPI_IMAGES: YES
