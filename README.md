@@ -20,7 +20,7 @@ your screen, answers, **points at exactly what to click**, or walks you through 
 ## Requirements
 
 - macOS 15 or later on Apple Silicon; 16 GB of memory (24 GB recommended), about 10 GB free
-- Xcode 26 or later (the newest is safest) and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (to build)
+- Xcode 27 or later (built with 27.3; 26.3 can't compile it) and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (to build)
 - [Ollama](https://ollama.com/download) with `qwen3.5:9b`
 
 ## Setup
