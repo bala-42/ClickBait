@@ -3,12 +3,10 @@ import SwiftUI
 
 extension NotchController.Model {
     /// The cards, left to right (`NotchDeck`): the seven, Home in the middle, and jobs at either
-    /// end while they last, the newest nearest the seven (user's ask, 2026-12-25). Monitor is the seven's last, or right after Home while it's live.
+    /// end while they last, the newest nearest the seven (user's ask, 2026-12-25).
     var deck: [Tab] {
-        var cards = Tab.cards
-        if MonitorModel.shared.live { cards.insert(cards.removeLast(), at: 4) }
         let left = jobs.reversed().filter { !rightJobs.contains($0.id) }, right = jobs.filter { rightJobs.contains($0.id) }
-        return left.map { .job($0.id) } + cards + right.map { .job($0.id) }
+        return left.map { .job($0.id) } + Tab.cards + right.map { .job($0.id) }
     }
 
     /// A card is up, with its neighbours beside it (not the morning or the prompter).

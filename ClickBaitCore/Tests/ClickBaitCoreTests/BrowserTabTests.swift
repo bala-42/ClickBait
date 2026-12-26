@@ -2,6 +2,17 @@ import Testing
 @testable import ClickBaitCore
 
 struct BrowserTabTests {
+    @Test func aTabStaysItselfWhenItsPageChanges() {
+        func tab(_ browser: BrowserTab.Browser, window: Int = 1, _ id: Int, _ url: String) -> BrowserTab {
+            BrowserTab(browser: browser, windowID: window, tab: id, title: "", url: url)
+        }
+        #expect(tab(.chrome, 7, "a").isSame(as: tab(.chrome, 7, "b")))
+        #expect(!tab(.chrome, 7, "a").isSame(as: tab(.chrome, 8, "a")))  // the same page in another tab
+        #expect(!tab(.chrome, 7, "a").isSame(as: tab(.chrome, window: 2, 7, "a")))
+        #expect(tab(.safari, 3, "a").isSame(as: tab(.safari, 2, "a")))  // one before it was closed
+        #expect(tab(.safari, 3, "a").isSame(as: tab(.safari, 3, "b")) && !tab(.safari, 3, "a").isSame(as: tab(.safari, 1, "b")))
+    }
+
     private let sep = BrowserTab.separator
 
     @Test func onlyChromeAndSafari() {

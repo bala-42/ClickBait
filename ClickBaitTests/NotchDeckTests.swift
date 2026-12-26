@@ -320,6 +320,52 @@ struct NotchDeckTests {
         #expect(MonitorModel.part(of: window, under: CGRect(x: 1097, y: 60, width: 200, height: 200)) == nil)
     }
 
+    /// Another tab in front never shows: the watched one's picture stays, and carries on when it's back.
+    @Test func watchStaysOnItsTab() async throws {
+        func frame() throws -> CVPixelBuffer {
+            var made: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 8, 8, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &made)
+            return try #require(made)
+        }
+        let monitor = MonitorModel()
+        func shows(_ frame: CVPixelBuffer) -> Bool {
+            guard let shown = monitor.layer.contents, let surface = CVPixelBufferGetIOSurface(frame)?.takeUnretainedValue() else { return false }
+            return (shown as AnyObject) === surface
+        }
+        var front = true, title = "Mine"
+        monitor.pinned(to: .init(inFront: { front }, title: { title }))
+        let mine = try frame(), early = try frame(), other = try frame(), back = try frame()
+        monitor.take(mine)
+        #expect(monitor.layer.contents == nil)  // not before the browser has said
+        await monitor.ask()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(shows(mine) && !monitor.waiting)
+        monitor.take(early)  // the other tab's, before the title changed
+        (front, title) = (false, "Other")
+        monitor.take(other)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(shows(mine) && monitor.waiting)
+        (front, title) = (true, "Mine, changed")
+        monitor.take(back)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(shows(back) && !monitor.waiting)
+
+        // With a video in it, that plays on while its tab is behind another, whole.
+        let video = try #require(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage())
+        var letGo = false
+        monitor.pinned(to: .init(inFront: { front }, title: { title }, video: { $0 ? video : nil }, letGo: { letGo = true }))
+        front = false
+        await monitor.ask()
+        #expect(monitor.borrowed && !monitor.waiting && (monitor.layer.contents as AnyObject) === video)
+        front = true
+        monitor.take(back)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(shows(back) && !monitor.borrowed)
+        monitor.pinned(to: nil)
+        #expect(letGo)
+    }
+
     @Test func everyToolIsUnderOneTile() {
         let shown = ToolGroup.allCases.flatMap(\.tools)
         #expect(shown.count == ToolCard.allCases.count && Set(shown) == Set(ToolCard.allCases))

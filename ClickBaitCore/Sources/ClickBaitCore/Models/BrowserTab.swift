@@ -91,6 +91,23 @@ public struct BrowserTab: Equatable, Sendable {
         }
     }
 
+    /// Safari: the showing tab of one window, as a line for `parse`.
+    public static func safariShowingScript(windowID: Int) -> String {
+        """
+        tell application id "\(Browser.safari.rawValue)"
+            set t to current tab of window id \(windowID)
+            return "\(windowID)" & (character id 31) & (index of t as text) & (character id 31) & (name of t) & (character id 31) & (URL of t)
+        end tell
+        """
+    }
+
+    /// Whether `other`, showing in this one's window, is this tab. Chrome's ids never change; Safari has
+    /// only a place in the row and an address, and one of the two stays when the other changes.
+    public func isSame(as other: BrowserTab) -> Bool {
+        guard browser == other.browser, windowID == other.windowID else { return false }
+        return tab == other.tab || (browser == .safari && url == other.url)
+    }
+
     /// The one that was snipped: the front window under the circle whose page has the title
     /// accessibility saw there (windows on other desktops can share its spot), else the front one.
     public static func pick(_ tabs: [BrowserTab], title: String?) -> BrowserTab? {

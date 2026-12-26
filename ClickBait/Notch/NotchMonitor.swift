@@ -8,7 +8,7 @@ import SwiftUI
 @MainActor @Observable
 final class MonitorModel: NSObject {
     static let shared = MonitorModel()
-    /// A window is chosen: the card sits beside Home until Stop.
+    /// A window is chosen, until Stop.
     private(set) var live = false
     private(set) var paused = false
     private(set) var problem: String?
@@ -18,6 +18,30 @@ final class MonitorModel: NSObject {
     @ObservationIgnored private var filter: SCContentFilter?
     @ObservationIgnored private var stream: SCStream?
     @ObservationIgnored private var showing = false
+
+    /// The browser tab it was chosen on (user's ask, 2026-12-26: "stay on the exact window/tab"). A browser
+    /// draws only the tab in front, and nothing of a covered window; then the tab's own video plays here instead
+    /// (user's ask, 2026-12-26: "it must"). Without one, its last picture stays (`waiting`).
+    struct Pin {
+        /// Whether its tab is the one showing; nil when the browser doesn't answer.
+        let inFront: () async -> Bool?
+        /// The window's title, cheap to read: a change of tab changes it.
+        let title: () -> String?
+        /// The tab's video as it is now, while the browser isn't drawing it (`behind`: its tab isn't the one showing).
+        var video: (_ behind: Bool) async -> CGImage? = { _ in nil }
+        var letGo: () -> Void = {}
+    }
+    /// The picture is the tab's own video, not the window.
+    @ObservationIgnored private(set) var borrowed = false
+    private(set) var waiting = false
+    @ObservationIgnored private var pin: Pin?
+    /// The title its tab was last seen in front with; nil: not known, so ask.
+    @ObservationIgnored private var sureTitle: String?
+    /// The newest frame, and the last one known to be its tab's.
+    @ObservationIgnored private var latest: CVPixelBuffer?
+    @ObservationIgnored private var sure: CVPixelBuffer?
+    @ObservationIgnored private var asking = false
+    @ObservationIgnored private var watch: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -51,13 +75,15 @@ final class MonitorModel: NSObject {
         show(part: nil)
         (live, paused, filter, self.problem) = (false, false, nil, problem)
         layer.contents = nil
+        pinned(to: nil)
         SCContentSharingPicker.shared.isActive = false
     }
 
-    private func picked(_ filter: SCContentFilter, part: CGRect? = nil) {
+    private func picked(_ filter: SCContentFilter, part: CGRect? = nil, pin: Pin? = nil) {
         halt()
         (self.filter, live, paused, problem) = (filter, true, false, nil)
         layer.contents = nil  // the last window's
+        pinned(to: pin)
         show(part: part)
         start()
     }
@@ -70,8 +96,100 @@ final class MonitorModel: NSObject {
         guard let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true),
               let window = content.windows.first(where: { $0.windowID == id }) else { return "couldn't show that window" }
         guard !blocklist.isBlocked(bundleID: window.owningApplication?.bundleIdentifier) else { return "that app is on your blocked list" }
-        picked(SCContentFilter(desktopIndependentWindow: window), part: part)
+        picked(SCContentFilter(desktopIndependentWindow: window), part: part, pin: await Self.pin(window))
         return nil
+    }
+
+    /// For a Chrome or Safari window, the tab showing in it now.
+    private static func pin(_ window: SCWindow) async -> Pin? {
+        guard let app = window.owningApplication, let browser = BrowserTab.browser(for: app.bundleIdentifier) else { return nil }
+        let pid = app.processID, middle = Point(x: window.frame.midX, y: window.frame.midY), id = window.windowID
+        let tabs: [BrowserTab] = switch browser {
+        case .chrome: await Task.detached { ChromeTabs.read(pid: pid, at: middle) }.value
+        case .safari: BrowserTab.parse((try? await AppleScriptRunner.run(BrowserTab.safariCaptureScript(at: middle), app: browser.name)) ?? "", browser: browser)
+        }
+        guard let tab = BrowserTab.pick(tabs, title: window.title) else {
+            Log.app.notice("Monitor: \(browser.name, privacy: .public) didn't say which tab")
+            return nil
+        }
+        Log.app.notice("Monitor: on one tab of \(browser.name, privacy: .public)")
+        return Pin(inFront: {
+            let now: BrowserTab? = switch browser {
+            case .chrome: await Task.detached { ChromeTabs.showing(windowID: tab.windowID, pid: pid) }.value
+            case .safari: BrowserTab.parse((try? await AppleScriptRunner.run(BrowserTab.safariShowingScript(windowID: tab.windowID), app: browser.name)) ?? "", browser: browser).first
+            }
+            return now.map(tab.isSame)
+        }, title: {
+            let list = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]]
+            return list?.first?[kCGWindowName as String] as? String
+        }, video: { behind in
+            guard let answer = await run(YouTubeControl.watched(behind: behind), in: tab, pid: pid), let data = YouTubeControl.picture(answer),
+                  let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }, letGo: { Task { _ = await run(YouTubeControl.unwatched, in: tab, pid: pid) } })
+    }
+
+    private static func run(_ javascript: String, in tab: BrowserTab, pid: pid_t) async -> String? {
+        switch tab.browser {
+        case .chrome: await Task.detached(priority: .userInitiated) { ChromeTabs.execute(javascript, in: tab, pid: pid) }.value
+        case .safari: try? await AppleScriptRunner.run(YouTubeControl.appleScript(javascript, in: tab), app: tab.browser.name)
+        }
+    }
+
+    func pinned(to pin: Pin?) {
+        self.pin?.letGo()
+        borrowed = false
+        (self.pin, waiting, sureTitle, latest, sure) = (pin, false, nil, nil, nil)
+    }
+
+    /// A frame of the window. On a tab, it's shown while the title is the one that tab had when last
+    /// asked; otherwise the browser is asked first.
+    func take(_ frame: CVPixelBuffer) {
+        latest = frame
+        guard let pin else { return draw(frame) }
+        if !waiting, let sureTitle, sureTitle == pin.title() { draw(frame) } else { Task { await ask() } }
+    }
+
+    func ask() async {
+        guard let pin, !asking else { return }
+        asking = true
+        defer { asking = false }
+        let title = pin.title(), session = watch
+        guard let inFront = await pin.inFront(), session == watch else { return }
+        let video = await pin.video(!inFront)
+        guard session == watch else { return }
+        if let video {
+            (borrowed, waiting, sureTitle) = (true, false, nil)
+            put(video, part: nil)
+        } else if inFront {
+            // Just back: the newest frame may still be the other tab's.
+            if waiting || borrowed || sure == nil { try? await Task.sleep(for: .milliseconds(250)) }
+            guard session == watch, title == pin.title() else { return }
+            (waiting, borrowed, sureTitle, sure) = (false, false, title ?? "", latest)
+            if let latest { draw(latest) }
+        } else {
+            // A frame can arrive before the title changes: back to the last one that's surely its own.
+            (waiting, borrowed, sureTitle) = (true, false, nil)
+            if let sure { draw(sure) }
+        }
+    }
+
+    private func draw(_ frame: CVPixelBuffer) {
+        guard let surface = CVPixelBufferGetIOSurface(frame)?.takeUnretainedValue() else { return }
+        put(surface, part: part)
+    }
+
+    private func put(_ picture: Any, part: CGRect?) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.contents = picture
+        layer.contentsRect = Self.rect(of: part)
+        CATransaction.commit()
+    }
+
+    /// The layer counts from the bottom.
+    private static func rect(of part: CGRect?) -> CGRect {
+        part.map { CGRect(x: $0.minX, y: 1 - $0.maxY, width: $0.width, height: $0.height) } ?? CGRect(x: 0, y: 0, width: 1, height: 1)
     }
 
     /// The front window at a point (Quartz) and its frame, not one of Deckhand's.
@@ -107,8 +225,7 @@ final class MonitorModel: NSObject {
         self.part = part
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        // The layer counts from the bottom.
-        layer.contentsRect = part.map { CGRect(x: $0.minX, y: 1 - $0.maxY, width: $0.width, height: $0.height) } ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        layer.contentsRect = Self.rect(of: part)
         CATransaction.commit()
     }
 
@@ -122,8 +239,16 @@ final class MonitorModel: NSObject {
         configuration.height = max(2, Int(size.height * scale))
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: 10)
         configuration.showsCursor = false
+        configuration.queueDepth = 6  // two are kept back for a tab (`latest`, `sure`)
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         self.stream = stream
+        if pin != nil {
+            sureTitle = nil
+            watch = Task { [weak self] in
+                // Two tabs can have the same title, and a still page sends no frames.
+                while !Task.isCancelled { await self?.ask(); try? await Task.sleep(for: .milliseconds(self?.borrowed == true ? 60 : 1000)) }
+            }
+        }
         Task {
             do {
                 try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: .main)
@@ -138,6 +263,8 @@ final class MonitorModel: NSObject {
     }
 
     private func halt() {
+        watch?.cancel()
+        watch = nil
         guard let stream else { return }
         self.stream = nil
         Task { try? await stream.stopCapture() }
@@ -147,7 +274,10 @@ final class MonitorModel: NSObject {
 extension MonitorModel: SCContentSharingPickerObserver, SCStreamOutput, SCStreamDelegate {
     nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
         nonisolated(unsafe) let filter = filter
-        Task { @MainActor in self.picked(filter) }
+        Task { @MainActor in
+            // Which window it was, macOS says from 15.2 on.
+            if #available(macOS 15.2, *), let window = filter.includedWindows.first { self.picked(filter, pin: await Self.pin(window)) } else { self.picked(filter) }
+        }
     }
 
     nonisolated func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
@@ -160,15 +290,12 @@ extension MonitorModel: SCContentSharingPickerObserver, SCStreamOutput, SCStream
     }
 
     nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-        guard let surface = sampleBuffer.imageBuffer.flatMap({ CVPixelBufferGetIOSurface($0)?.takeUnretainedValue() }) else { return }
-        nonisolated(unsafe) let frame = surface
+        guard let buffer = sampleBuffer.imageBuffer else { return }
+        nonisolated(unsafe) let frame = buffer
         let id = ObjectIdentifier(stream)
         MainActor.assumeIsolated {  // delivered on the main queue (`addStreamOutput`)
             guard let current = self.stream, ObjectIdentifier(current) == id else { return }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            layer.contents = frame
-            CATransaction.commit()
+            take(frame)
         }
     }
 
@@ -194,8 +321,9 @@ struct MonitorCard: View {
                         .clipShape(RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous))
                         .accessibilityLabel(monitor.part == nil ? "Live view of the window you chose" : "Live view of a part of the window you chose")
                     HStack(spacing: 8) {
-                        Circle().fill(monitor.paused ? NotchPalette.secondary : .red).frame(width: 8, height: 8)
-                        Text(monitor.paused ? "Paused" : "Live").font(.system(size: 13, weight: .semibold))
+                        Circle().fill(monitor.paused || monitor.waiting ? NotchPalette.secondary : .red).frame(width: 8, height: 8)
+                        Text(monitor.paused ? "Paused" : monitor.waiting ? "Its tab is behind another" : "Live").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            .help(monitor.waiting ? "The browser draws only the tab in front. A video keeps playing here if the browser allows JavaScript from Apple Events (Settings); anything else carries on when its tab is back." : "")
                         Spacer()
                         NotchTextButton("Snip a part") { ToolHooks.snipWatch() }
                         if monitor.part != nil, !monitor.paused { NotchTextButton("Whole window") { monitor.showWhole() } }

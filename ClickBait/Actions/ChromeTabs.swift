@@ -27,6 +27,13 @@ enum ChromeTabs {
         return found
     }
 
+    /// The tab showing in one window, asked for alone: quick enough to ask again and again.
+    static func showing(windowID: Int, pid: pid_t) -> BrowserTab? {
+        guard let window = (chrome(pid)?.value(forKey: "windows") as? SBElementArray)?.object(withID: windowID) as? SBObject,
+              let tab = window.value(forKey: "activeTab") as? SBObject, let id = number(tab.value(forKey: "id")) else { return nil }
+        return BrowserTab(browser: .chrome, windowID: windowID, tab: id, title: "", url: "")
+    }
+
     /// Every tab of every window, front window first, each window's showing tab before its others.
     static func readAll(pid: pid_t) -> [BrowserTab] {
         guard let app = chrome(pid) else { return [] }
@@ -77,6 +84,14 @@ enum ChromeTabs {
             }
         }
         return nil
+    }
+
+    /// The same, straight to a tab whose window is known: quick enough for a moving picture.
+    static func execute(_ javascript: String, in tab: BrowserTab, pid: pid_t) -> String? {
+        if let window = (chrome(pid)?.value(forKey: "windows") as? SBElementArray)?.object(withID: tab.windowID) as? SBObject,
+           let found = (window.value(forKey: "tabs") as? SBElementArray)?.object(withID: tab.tab) as? SBObject,
+           let output = string(found.perform(NSSelectorFromString("executeJavascript:"), with: javascript)?.takeUnretainedValue()) { return output }
+        return execute(javascript, tabID: tab.tab, pid: pid)
     }
 
     /// Selects the tab (wherever it is now), brings its window to the front and Chrome

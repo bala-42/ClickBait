@@ -23,7 +23,22 @@ public enum YouTubeControl {
         const d=x.getImageData(0,0,c.width,c.height).data;let s=0,n=0;for(let i=0;i<d.length;i+=4000){s+=d[i-i%4]+d[i-i%4+1]+d[i-i%4+2];n+=3}\
         return s/n<14?'':c.toDataURL('image/jpeg',0.88)}catch(e){return ''}})()
         """
-    /// The picture in what `still` answered.
+    /// Any page's largest video as it is now, for Watch; empty while the browser draws the page itself (unless
+    /// `behind`: its tab isn't the window's) or without one. Chrome stops drawing a hidden tab's video after 10 s
+    /// unless something captured it from before (measured 2026-12-26), so a stream is kept on it.
+    public static func watched(behind: Bool) -> String {
+        """
+        (()=>{try{const v=[...document.querySelectorAll('video')].sort((a,b)=>b.offsetWidth*b.offsetHeight-a.offsetWidth*a.offsetHeight)[0];if(!v||!v.videoWidth)return '';\
+        let k=window.__deckhand;if(!k||k.v!==v||k.s!==v.currentSrc){const t=v.captureStream?v.captureStream():null;if(k&&k.t)k.t.getTracks().forEach(x=>x.stop());\
+        k=window.__deckhand={v,s:v.currentSrc,t,c:document.createElement('canvas')}}\
+        if(!\(behind)&&document.visibilityState==='visible')return '';\
+        const c=k.c;c.width=Math.min(960,v.videoWidth);c.height=Math.round(c.width*v.videoHeight/v.videoWidth);c.getContext('2d').drawImage(v,0,0,c.width,c.height);\
+        return c.toDataURL('image/jpeg',0.75)}catch(e){return ''}})()
+        """
+    }
+    /// Lets go of what `watched` kept.
+    public static let unwatched = "(()=>{const k=window.__deckhand;if(k&&k.t)k.t.getTracks().forEach(x=>x.stop());delete window.__deckhand;return 'ok'})()"
+    /// The picture in what `still` or `watched` answered.
     public static func picture(_ answer: String) -> Data? {
         guard answer.hasPrefix("data:image/"), let comma = answer.firstIndex(of: ",") else { return nil }
         return Data(base64Encoded: String(answer[answer.index(after: comma)...]))
