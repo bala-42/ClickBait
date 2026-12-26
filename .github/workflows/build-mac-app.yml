@@ -9,26 +9,29 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15       # Apple Silicon runner; the app is arm64-only
+    runs-on: xcode-27       # Apple Silicon runner; the app is arm64-only
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      # MLXUtilsLibrary needs Swift 6.2, so Xcode 26 or later. Use the newest installed.
+      # Xcode 26.3 can't compile the app (type-checking gives up). Use the newest installed.
       - name: Use the newest Xcode
         run: |
           ls -d /Applications/Xcode*.app
           XCODE=$(ls -d /Applications/Xcode_[0-9]*.app | sort -V | tail -1)
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
-          # Xcode 26 ships the Metal compiler separately; MLX needs it.
+          # Xcode ships the Metal compiler separately; MLX needs it.
           xcodebuild -downloadComponent MetalToolchain
 
       - name: Install XcodeGen
         run: brew install xcodegen
 
+      # Ad-hoc signed, the app is closed by macOS as it opens under the hardened runtime (README, step 2).
       - name: Generate the Xcode project
-        run: xcodegen generate
+        run: |
+          printf 'ENABLE_HARDENED_RUNTIME = NO\nOTHER_CODE_SIGN_FLAGS =\n' > Config/Local.xcconfig
+          xcodegen generate
 
       - name: Build (Release, ad-hoc signed)
         run: |
@@ -44,6 +47,13 @@ jobs:
             build
         # ARCHS on the command line reaches the Swift packages too; without it a Release
         # build also compiles them for Intel, where Float16 (VisionMemory.swift) doesn't exist.
+
+      - name: It opens and stays open
+        run: |
+          build/Build/Products/Release/ClickBait.app/Contents/MacOS/ClickBait &
+          sleep 20
+          kill -0 $!   # fails if it has closed
+          kill $!
 
       - name: Package as a DMG
         run: |
