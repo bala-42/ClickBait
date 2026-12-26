@@ -53,7 +53,10 @@ final class StallTrap: @unchecked Sendable {
             } else if since > threshold, !reported {
                 reported = true
                 let frames = mainStack()
-                Log.app.notice("Stall trap: main thread stuck \(Int(since * 1000), privacy: .public) ms at: \(frames.joined(separator: " | "), privacy: .public)")
+                // A few frames a line: a log line is cut at about 1 KB.
+                for start in stride(from: 0, to: frames.count, by: 8) {
+                    Log.app.notice("Stall trap: main thread stuck \(Int(since * 1000), privacy: .public) ms at \(start, privacy: .public): \(frames[start..<min(start + 8, frames.count)].joined(separator: " | "), privacy: .public)")
+                }
             }
         }
     }
