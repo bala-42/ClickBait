@@ -530,10 +530,18 @@ final class OverlayController {
     /// Where the companion's fade is heading (the panel's own alpha lags while animating).
     private var companionAlpha: CGFloat = 1
 
-    /// The drop ring draws the companion in its middle.
+    /// The drop ring draws the companion in its middle. When it closes, this one is there at once
+    /// (`middle`, on the screen) and flies back to the pointer, as it does after pointing.
     private var ringOpen = false
-    func setRingOpen(_ open: Bool) {
+    func setRingOpen(_ open: Bool, from middle: CGPoint? = nil) {
         ringOpen = open
+        if !open, let middle, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let start = CGPoint(x: middle.x - Self.triangleOffset.width, y: middle.y + Self.triangleOffset.height)
+            (anchor, returnVelocity, followVelocity) = (start, .zero, .zero)
+            moveBubble(to: start)
+            companionAlpha = 1
+            NSAnimationContext.runAnimationGroup { $0.duration = 0; bubblePanel?.animator().alphaValue = 1 }
+        }
         updateVisibility()
     }
 

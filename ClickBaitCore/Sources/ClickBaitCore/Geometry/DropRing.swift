@@ -1,7 +1,7 @@
 import Foundation
 
 /// The drop ring (user's ask, 2026-12-26, after Radial and Dropover): shake while dragging and the
-/// companion opens into as many options as suit what's dragged, Ask always at the top. Where
+/// companion opens into as many options as suit what's dragged, Ask at the top when it can be asked about. Where
 /// each is, what suits which files. Points are from the ring's centre, y up.
 public enum DropRing {
     public static let centre = 48.0, edge = 138.0
@@ -10,11 +10,13 @@ public enum DropRing {
     /// The arc of choices outside an option that has some (Move to, Convert).
     public static let choicesFrom = 143.0, choicesTo = 219.0, choiceSpan = 32.0
     /// Farther than the dock's: a drag wobbles more than a bare pointer.
-    public static let shakeLeg = 26.0
+    static let shakeLeg = 18.0
+    /// One way, side to side or up and down. A hand holding a file is slower than a bare pointer.
+    public static let shake = ShakeDetector(leg: shakeLeg, window: 1)
 
     /// Clockwise from the top; the ones that suit share the circle evenly.
     public enum Option: Int, CaseIterable, Sendable {
-        /// Always at the top, the Shelf on its right and AirDrop on its left (user's ask, 2026-12-26).
+        /// At the top, the Shelf on its right and AirDrop on its left (user's ask, 2026-12-26).
         case ask
         /// Inventory's Shelf: the default, what the centre does.
         case shelf
@@ -22,7 +24,9 @@ public enum DropRing {
     }
 
     public enum Kind: Equatable, Sendable {
-        case image, video, pdf, archive, other
+        case image, video, pdf, archive, folder, other
+        /// Nothing to read or see: sound, disk images, programs, fonts.
+        case wordless
         /// Words or a link, from any app.
         case text
 
@@ -47,39 +51,58 @@ public enum DropRing {
         }
     }
 
-    /// `kinds`: the dragged files'; empty when the app only says what they are at the drop.
-    public static func suits(_ option: Option, _ kinds: [Kind]) -> Bool {
-        switch option {
-        case .shelf, .airDrop, .copy, .moveTo, .ask: true
-        case .zip: kinds != [.text]
-        case .shrink: !kinds.isEmpty && kinds.allSatisfy { [.image, .video, .pdf].contains($0) }
-        case .convert: !formats(for: kinds).isEmpty
-        case .copyText: !kinds.isEmpty && kinds.allSatisfy { $0 == .image || $0 == .pdf }  // words: Copy does it
+    /// What's being dragged. `kinds`: one per item; empty when the app only says at the drop.
+    public struct Drag: Equatable, Sendable {
+        public var kinds: [Kind]
+        /// The files' extensions; empty when they aren't written yet.
+        public var extensions: [String]
+        /// The largest file's bytes; nil when it isn't written yet.
+        public var largest: Int64?
+
+        public init(_ kinds: [Kind] = [], extensions: [String] = [], largest: Int64? = nil) {
+            (self.kinds, self.extensions, self.largest) = (kinds, extensions, largest)
         }
     }
 
-    public static func options(for kinds: [Kind]) -> [Option] { Option.allCases.filter { suits($0, kinds) } }
+    /// Only what there's a point in (user's ask, 2026-12-26: "no need for zip when it is one single file").
+    public static func suits(_ option: Option, _ drag: Drag) -> Bool {
+        let kinds = drag.kinds
+        func all(_ these: Kind...) -> Bool { !kinds.isEmpty && kinds.allSatisfy(these.contains) }
+        return switch option {
+        case .shelf, .airDrop, .copy: true
+        case .ask: kinds.isEmpty || kinds.contains { $0 != .folder && $0 != .wordless }
+        case .moveTo: !all(.text)
+        case .zip: all(.archive) || !kinds.contains(.text) && (kinds.count > 1 || kinds == [.folder])  // archives: Extract
+        case .shrink: all(.image, .video, .pdf) && drag.largest ?? .max > 1_000_000
+        case .convert: !formats(for: drag).isEmpty
+        case .copyText: all(.image, .pdf)  // words: Copy does it
+        }
+    }
+
+    public static func options(for drag: Drag) -> [Option] { Option.allCases.filter { suits($0, drag) } }
 
     /// The middle of an option's segment, clockwise from the top.
     public static func degrees(_ option: Option, in options: [Option]) -> Double {
         Double(options.firstIndex(of: option) ?? 0) * 360 / Double(max(options.count, 1))
     }
 
-    public static func formats(for kinds: [Kind]) -> [FileFormat] {
-        guard let kind = kinds.first, kinds.allSatisfy({ $0 == kind }) else { return [] }
-        switch kind {
-        case .image: return [.jpeg, .png, .pdf]
-        case .video: return [.mp4, .mov, .gif]
-        case .pdf: return [.jpeg, .png]
-        case .archive, .other, .text: return []
+    /// What they can become, without the format they all have already.
+    public static func formats(for drag: Drag) -> [FileFormat] {
+        guard let kind = drag.kinds.first, drag.kinds.allSatisfy({ $0 == kind }) else { return [] }
+        let offered: [FileFormat] = switch kind {
+        case .image: [.jpeg, .png, .pdf]
+        case .video: [.mp4, .mov, .gif]
+        case .pdf: [.jpeg, .png]
+        default: []
         }
+        return offered.filter { format in drag.extensions.isEmpty || !drag.extensions.allSatisfy { FileFormat.named($0) == format } }
     }
 
-    /// Shrink's sizes in MB: the ones under the largest file's `bytes` (nil: not known yet). Only for
+    /// Shrink's sizes in MB: the ones under the largest file's own. Only for
     /// pictures and videos, which can be made to fit one; a PDF is just made smaller.
-    public static func sizes(for kinds: [Kind], largest bytes: Int64?) -> [Int] {
-        guard !kinds.isEmpty, kinds.allSatisfy({ $0 == .image || $0 == .video }) else { return [] }
-        return [1, 2, 5, 10].filter { Int64($0) * 1_000_000 < bytes ?? .max }
+    public static func sizes(for drag: Drag) -> [Int] {
+        guard !drag.kinds.isEmpty, drag.kinds.allSatisfy({ $0 == .image || $0 == .video }) else { return [] }
+        return [1, 2, 5, 10].filter { Int64($0) * 1_000_000 < drag.largest ?? .max }
     }
 
     /// What's under the pointer; nil lets go of it all. `open`: the option whose choices show.
@@ -95,7 +118,7 @@ public enum DropRing {
         var off = angle - degrees(open, in: options)
         if off > 180 { off -= 360 } else if off < -180 { off += 360 }
         let index = Int((off / choiceSpan + Double(choices) / 2).rounded(.down))
-        return (0..<choices).contains(index) ? .choice(open, index) : .option(open)
+        return (0..<choices).contains(index) ? .choice(open, index) : nil  // past the ring: nothing
     }
 
     /// Degrees of a choice's middle.

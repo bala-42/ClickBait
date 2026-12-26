@@ -3,24 +3,37 @@ import Testing
 @testable import ClickBaitCore
 
 struct DropRingTests {
-    /// Six for a plain file: Ask 0°, Shelf 60°, Copy 120°, Move to 180°, Zip 240°, AirDrop 300°.
-    private let file = DropRing.options(for: [.other])
+    /// Five for a plain file: Ask 0°, Shelf 72°, Copy 144°, Move to 216°, AirDrop 288°.
+    private let file = DropRing.options(for: .init([.other]))
 
     private func at(_ degrees: Double, _ reach: Double, _ options: [DropRing.Option], open: DropRing.Option? = nil, choices: Int = 0) -> DropRing.Target? {
         DropRing.target(x: sin(degrees * .pi / 180) * reach, y: cos(degrees * .pi / 180) * reach, options: options, open: open, choices: choices)
     }
 
     @Test func asManySegmentsAsActionsThatSuit() {
-        #expect(file == [.ask, .shelf, .copy, .moveTo, .zip, .airDrop])
-        #expect(DropRing.options(for: [.image]) == DropRing.Option.allCases)
-        #expect(DropRing.options(for: [.text]) == [.ask, .shelf, .copy, .moveTo, .airDrop])
-        #expect(DropRing.options(for: []) == file && !DropRing.options(for: [.image, .video]).contains(.convert))
+        func options(_ kinds: DropRing.Kind...) -> [DropRing.Option] { DropRing.options(for: .init(kinds)) }
+        #expect(file == [.ask, .shelf, .copy, .moveTo, .airDrop] && options() == file)
+        #expect(options(.image, .image) == DropRing.Option.allCases)
+        #expect(options(.text) == [.ask, .shelf, .copy, .airDrop])
+        #expect(!options(.image, .video).contains(.convert))
+        // Zip: several, a folder, or an archive to extract; never one file.
+        #expect(!options(.image).contains(.zip) && !options(.pdf).contains(.zip) && options(.other, .pdf).contains(.zip) && options(.archive).contains(.zip))
+        // Nothing to ask about a folder or a song on its own.
+        #expect(options(.folder) == [.shelf, .copy, .moveTo, .zip, .airDrop] && options(.wordless) == [.shelf, .copy, .moveTo, .airDrop])
+        #expect(options(.folder, .pdf).contains(.ask))
         #expect(DropRing.Kind.of("/a/B.PDF", archives: ["zip"]) == .pdf && DropRing.Kind.of("/a/b.zip", archives: ["zip"]) == .archive)
     }
 
+    @Test func offersOnlyWhatWouldChangeTheFile() {
+        let small = DropRing.Drag([.image], extensions: ["jpg"], largest: 700_000), big = DropRing.Drag([.image], extensions: ["png"], largest: 6_200_000)
+        #expect(!DropRing.options(for: small).contains(.shrink) && DropRing.options(for: big).contains(.shrink))
+        #expect(DropRing.formats(for: small) == [.png, .pdf] && DropRing.formats(for: big) == [.jpeg, .pdf])
+        #expect(DropRing.formats(for: .init([.image, .image], extensions: ["jpg", "png"])) == [.jpeg, .png, .pdf])
+    }
+
     @Test func eachOptionIsWhereItsDrawn() {
-        for kinds in [[DropRing.Kind.other], [.image], [.pdf], [.text], [.archive]] {
-            let options = DropRing.options(for: kinds)
+        for kinds in [[DropRing.Kind.other], [.image], [.pdf], [.text], [.archive], [.folder], [.image, .image]] {
+            let options = DropRing.options(for: .init(kinds))
             for option in options { #expect(at(DropRing.degrees(option, in: options), DropRing.bubbles, options) == .option(option)) }
         }
         #expect(at(0, 0, file) == .option(.shelf) && at(355, 100, file) == .option(.ask))
@@ -31,12 +44,13 @@ struct DropRingTests {
         for index in 0..<4 {
             #expect(at(DropRing.degrees(.moveTo, in: file, choice: index, of: 4), 180, file, open: .moveTo, choices: 4) == .choice(.moveTo, index))
         }
-        #expect(at(0, 180, file, open: .moveTo, choices: 4) == .option(.moveTo))
+        // Out of the ring anywhere else is letting go of it all.
+        #expect(at(0, 180, file, open: .moveTo, choices: 4) == nil)
     }
 
     @Test func shrinkOffersTheSizesThatMakeItSmaller() {
-        #expect(DropRing.sizes(for: [.image], largest: 6_200_000) == [1, 2, 5] && DropRing.sizes(for: [.video], largest: nil) == [1, 2, 5, 10])
-        #expect(DropRing.sizes(for: [.image], largest: 900_000).isEmpty && DropRing.sizes(for: [.pdf], largest: 50_000_000).isEmpty)
+        #expect(DropRing.sizes(for: .init([.image], largest: 6_200_000)) == [1, 2, 5] && DropRing.sizes(for: .init([.video])) == [1, 2, 5, 10])
+        #expect(DropRing.sizes(for: .init([.image], largest: 900_000)).isEmpty && DropRing.sizes(for: .init([.pdf], largest: 50_000_000)).isEmpty)
     }
 
     @Test func staysOnScreen() {
@@ -48,8 +62,10 @@ struct DropRingTests {
 
 struct FirmShakeTests {
     @Test func aDragNeedsAFirmerShake() {
-        var soft = ShakeDetector(leg: DropRing.shakeLeg), firm = soft
-        #expect(![0, 20, 0, 20, 0].enumerated().contains { soft.add(x: $1, at: Double($0) * 0.05) })
+        var soft = DropRing.shake, firm = soft, slow = soft, crawl = soft
+        #expect(![0, 14, 0, 14, 0].enumerated().contains { soft.add(x: $1, at: Double($0) * 0.05) })
         #expect([0, 40, 0, 40, 0].enumerated().contains { firm.add(x: $1, at: Double($0) * 0.05) })
+        #expect([0, 40, 0, 40, 0].enumerated().contains { slow.add(x: $1, at: Double($0) * 0.3) })
+        #expect(![0, 40, 0, 40, 0].enumerated().contains { crawl.add(x: $1, at: Double($0) * 0.5) })
     }
 }

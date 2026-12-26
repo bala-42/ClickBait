@@ -73,10 +73,10 @@ public struct ShakeDetector: Sendable {
     /// When each leg began, within `window`: the first leg, then each turn.
     private var turns: [Double] = []
 
-    private let leg: Double
+    private let leg: Double, window: Double
 
-    /// `leg`: how far each way counts.
-    public init(leg: Double = Self.minLeg) { self.leg = leg }
+    /// `leg`: how far each way counts; `window`: how long the whole shake may take.
+    public init(leg: Double = Self.minLeg, window: Double = Self.window) { (self.leg, self.window) = (leg, window) }
 
     public mutating func reset() {
         anchorX = nil
@@ -86,7 +86,7 @@ public struct ShakeDetector: Sendable {
 
     /// One pointer position at `time` (seconds). True when it completes a shake.
     public mutating func add(x: Double, at time: Double) -> Bool {
-        turns.removeAll { time - $0 > Self.window }
+        turns.removeAll { time - $0 > window }
         guard let anchor = anchorX else {
             anchorX = x
             return false

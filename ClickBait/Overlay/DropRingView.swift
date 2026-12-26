@@ -37,7 +37,7 @@ struct DropRingView: View {
         }
         .scaleEffect(model.open ? 1 : 0.08)
         .opacity(model.open ? 1 : 0)
-        .offset(model.open ? offset(DropRing.degrees(option, in: model.options), DropRing.bubbles) : .zero)
+        .offset(model.open ? offset(DropRing.degrees(option, in: model.options), DropRing.bubbles) : model.origin)
     }
 
     private func choice(_ index: Int, _ name: String) -> some View {
@@ -76,36 +76,36 @@ struct DropRingView: View {
         .scaleEffect(aimed ? 1.08 : 1)
     }
 
-    /// The companion and its pill, clear of the pointer's file at the bubbles.
+    /// The companion itself, gliding here from where it was, and its own pill under it. Closing, the real
+    /// one takes over on the spot and flies home (`OverlayController.setRingOpen`).
     private var middle: some View {
-        VStack(spacing: 7) {
-            CompanionTriangle(tone: tone, pulsing: false, glowRadius: 5).frame(width: 20, height: 20)
-            Text(words).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                .padding(.horizontal, 10).padding(.vertical, 5)
-                .modifier(ToneFill(fill: tone.color, glow: tone.color, shape: Capsule()))
-                .frame(maxWidth: 2 * (DropRing.bubbles - 33))
-        }
-        .scaleEffect(model.open ? 1 : 0.08)
-        .opacity(model.open ? 1 : 0)
+        CompanionTriangle(tone: tone, pulsing: false)
+            .overlay {
+                TinyPill(text: words, tone: tone, singleLine: true).fixedSize().offset(y: 27)
+                    .scaleEffect(model.open ? 1 : 0.3)
+                    .opacity(model.open ? 1 : 0)
+            }
+            .animation(nil) { $0.opacity(model.open ? 1 : 0) }
+            .offset(model.open ? .zero : model.origin)
     }
 
     /// "Zip 3 files": what letting go here does.
     private var words: String {
         let what = model.count == 1 ? "" : " \(model.count) files"
         switch model.target {
-        case nil: return "Pick one"
+        case nil: return "Let go to cancel"  // outside the ring
         case .option(.shelf): return model.count == 1 ? "Inventory" : "\(model.count) files to Inventory"
         case .option(.ask): return "Ask in Lookup"
         case .option(.moveTo): return "Move\(what) to…"
         case .choice(.shrink, let index): return "Shrink to \(model.choices.indices.contains(index) ? model.choices[index] : "")"
         case .option(.convert): return "Convert to \(model.choices.first ?? "")"
         case .option(let option): return name(option) + what
-        case .choice(.moveTo, let index): return index < DropRingController.places.count ? "Move to \(model.choices[index])" : "Choose a folder"
+        case .choice(.moveTo, let index): return index < model.places.count ? "To \(model.choices[index])" : "Choose a folder"
         case .choice(let option, let index): return "\(name(option)) to \(model.choices.indices.contains(index) ? model.choices[index] : "")"
         }
     }
 
-    private var isArchive: Bool { !model.kinds.isEmpty && model.kinds.allSatisfy { $0 == .archive } }
+    private var isArchive: Bool { !model.drag.kinds.isEmpty && model.drag.kinds.allSatisfy { $0 == .archive } }
 
     private func name(_ option: DropRing.Option) -> String {
         switch option {

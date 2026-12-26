@@ -656,11 +656,10 @@ struct NotchDeckTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (name, kinds, target) in [("rest", [DropRing.Kind.image], DropRing.Target?.none), ("shrink", [.image], .choice(.shrink, 1)),
-                                      ("convert", [.image], .choice(.convert, 1)), ("move", [.archive], .option(.moveTo)), ("ask", [.pdf], .option(.ask)), ("keep", [.text], .option(.shelf)),
+                                      ("convert", [.image], .choice(.convert, 1)), ("move", [.archive], .option(.moveTo)), ("folder", [.folder], .option(.zip)), ("outside", [.other], nil), ("ask", [.pdf], .option(.ask)), ("keep", [.text], .option(.shelf)),
                                       ("many", Array(repeating: .image, count: 12), .choice(.moveTo, 1))] {
             let model = DropRingController.Model()
-            (model.kinds, model.count, model.target, model.open) = (kinds, kinds.count, target, true)
-            model.largest = 24_000_000
+            (model.drag, model.count, model.target, model.open) = (.init(kinds, largest: 24_000_000), kinds.count, target, true)
             // Half on white, half on black: it lies over anything.
             let view = NSHostingView(rootView: DropRingView(model: model).background(HStack(spacing: 0) { Color.white; Color.black }))
             view.frame = CGRect(x: 0, y: 0, width: 468, height: 468)
@@ -678,6 +677,9 @@ struct NotchDeckTests {
         #expect(DropRingController.kind(of: item(["public.utf8-plain-text": "hello"])) == .text)
         #expect(DropRingController.kind(of: item(["public.url": "https://example.com", "public.tiff": "x"])) == .image)
         #expect(DropRingController.kind(of: item(["com.apple.pasteboard.promised-file-content-type": "public.mpeg-4", "public.url": "x"])) == .video)
+        // Files, by what they are and not only their names.
+        #expect(DropRingController.kind(of: URL(filePath: "/System/Library")) == .folder && DropRingController.kind(of: URL(filePath: "/System/Applications/Notes.app")) == .folder)
+        #expect(DropRingController.kind(of: URL(filePath: "/System/Library/Sounds/Ping.aiff")) == .wordless && DropRingController.kind(of: URL(filePath: "/etc/hosts")) == .other)
         // The file being dragged is drawn over the ring, and the ring is over everything else.
         #expect(WindowLayers.dropRing.rawValue < Int(CGWindowLevelForKey(.draggingWindow)) && WindowLayers.dropRing.rawValue > WindowLayers.dock.rawValue)
     }

@@ -12,22 +12,24 @@ import UniformTypeIdentifiers
 final class DropRingController {
     @MainActor @Observable
     final class Model {
-        var kinds: [DropRing.Kind] = []
+        var drag = DropRing.Drag()
         var count = 1
-        /// The largest file's size; nil when the app hasn't written it yet.
-        var largest: Int64?
+        /// Move to's folders, without the one they're all in already.
+        var places = DropRingController.places
         var target: DropRing.Target?
         var open = false
         /// Dropped: the chosen bubble pulses.
         var dropped = false
+        /// Where the companion was when it opened, from the ring's middle (y down): it all comes out of there.
+        var origin = CGSize.zero
 
-        var options: [DropRing.Option] { DropRing.options(for: kinds) }
+        var options: [DropRing.Option] { DropRing.options(for: drag) }
         var choices: [String] { (target?.option).map(choices) ?? [] }
         func choices(of option: DropRing.Option) -> [String] {
             switch option {
-            case .moveTo: DropRingController.places.map(\.name) + ["Choose…"]
-            case .convert: DropRing.formats(for: kinds).map { $0.rawValue.uppercased() }
-            case .shrink: DropRing.sizes(for: kinds, largest: largest).map { "\($0) MB" }
+            case .moveTo: places.map(\.name) + ["Choose…"]
+            case .convert: DropRing.formats(for: drag).map { $0.rawValue.uppercased() }
+            case .shrink: DropRing.sizes(for: drag).map { "\($0) MB" }
             default: []
             }
         }
@@ -42,76 +44,91 @@ final class DropRingController {
     private let confirm: ConfirmController
     /// Lookup, with these files to ask about.
     private let ask: ([URL]) -> Void
-    /// Not while the notch is open: Inventory is right there.
-    private let allowed: () -> Bool
     private var panel: NSPanel?
     private lazy var veil = Self.makeVeil(model)
     private var monitors: [Any] = []
-    private var shake = ShakeDetector(leg: DropRing.shakeLeg)
+    /// Side to side, or up and down.
+    private static let still = (x: DropRing.shake, y: DropRing.shake)
+    private var shakes = still
     /// The drag pasteboard as it was at the press: a new count means something is being dragged.
     private var atPress = NSPasteboard(name: .drag).changeCount
     private var watch: Task<Void, Never>?
 
-    init(shelf: ShelfStore, overlay: OverlayController, confirm: ConfirmController, allowed: @escaping () -> Bool, ask: @escaping ([URL]) -> Void) {
-        (self.shelf, self.overlay, self.confirm, self.allowed, self.ask) = (shelf, overlay, confirm, allowed, ask)
+    init(shelf: ShelfStore, overlay: OverlayController, confirm: ConfirmController, ask: @escaping ([URL]) -> Void) {
+        (self.shelf, self.overlay, self.confirm, self.ask) = (shelf, overlay, confirm, ask)
     }
 
     func start() {
         guard monitors.isEmpty else { return }
-        let seen: (NSEvent) -> Void = { [weak self] event in MainActor.assumeIsolated { self?.seen(event) } }
-        let events: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseDragged]
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: events, handler: seen) { monitors.append(global) }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: events, handler: { seen($0); return $0 }) { monitors.append(local) }
+        let pressed: (NSEvent) -> Void = { [weak self] _ in MainActor.assumeIsolated { self?.pressed() } }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: pressed) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { pressed($0); return $0 }) { monitors.append(local) }
     }
 
-    private func seen(_ event: NSEvent) {
-        if event.type == .leftMouseDown {
-            atPress = NSPasteboard(name: .drag).changeCount
-            shake.reset()
-        } else if model.open {
-            // Where the pointer is, whether or not the drag has reached the ring.
-            guard let frame = panel?.frame else { return }
-            let pointer = NSEvent.mouseLocation
-            _ = move(to: CGPoint(x: pointer.x - frame.minX, y: pointer.y - frame.minY))
-        } else if shake.add(x: NSEvent.mouseLocation.x, at: event.timestamp) {
-            guard NSPasteboard(name: .drag).changeCount != atPress else { return Log.app.notice("Drop ring: a shake with nothing dragged") }
-            if allowed() { show() }
+    /// Follows the pointer itself until the button comes up: drag events don't come from every app, nor
+    /// from Deckhand's own drags (user's ask, 2026-12-26: "should work no matter what").
+    private func pressed() {
+        close()  // still folding up from the last one
+        atPress = NSPasteboard(name: .drag).changeCount
+        shakes = Self.still
+        watch?.cancel()
+        watch = Task { [weak self] in
+            repeat {
+                try? await Task.sleep(for: .milliseconds(12))
+                guard !Task.isCancelled, let self else { return }
+                await follow()
+            } while NSEvent.pressedMouseButtons & 1 != 0
+            guard let self, model.open else { return }
+            if model.target != nil { try? await Task.sleep(for: .milliseconds(250)) }  // a drop here comes first
+            guard !Task.isCancelled, !model.dropped else { return }
+            if let target = model.target { Log.app.notice("Drop ring: let go on \(String(describing: target), privacy: .public), but no drop came") }
+            close()
         }
+    }
+
+    private func follow() async {
+        let pointer = NSEvent.mouseLocation, now = ProcessInfo.processInfo.systemUptime
+        if model.open {
+            guard let frame = panel?.frame else { return }
+            _ = move(to: CGPoint(x: pointer.x - frame.minX, y: pointer.y - frame.minY))
+            return
+        }
+        let across = shakes.x.add(x: pointer.x, at: now), upright = shakes.y.add(x: pointer.y, at: now)
+        guard across || upright, !CleaningMode.shared.on else { return }
+        guard NSPasteboard(name: .drag).changeCount != atPress else { return Log.app.notice("Drop ring: a shake with nothing dragged") }
+        await show()
     }
 
     // MARK: Showing
 
-    private func show() {
+    private func show() async {
         let pointer = NSEvent.mouseLocation
         guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) })?.visibleFrame else { return }
         let middle = DropRing.place(x: pointer.x, y: pointer.y, on: Rect(x: screen.minX, y: screen.minY, width: screen.width, height: screen.height))
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        (model.target, model.dropped, model.kinds, model.count) = (nil, false, [], 1)
-        model.largest = nil
+        (model.target, model.dropped) = (nil, false)
+        read(NSPasteboard(name: .drag))  // so the right circles come out from the start
+        let companion = overlay.companionTriangleCenter
+        model.origin = CGSize(width: companion.x - middle.x, height: middle.y - companion.y)
         panel.setFrameOrigin(CGPoint(x: middle.x - Self.side / 2, y: middle.y - Self.side / 2))
         panel.orderFrontRegardless()
         veil.setFrameOrigin(panel.frame.origin)
         veil.orderFrontRegardless()
+        // Drawn once folded up at the companion, or it would open from its own middle.
+        try? await Task.sleep(for: .milliseconds(30))
+        guard !Task.isCancelled else { return }
         overlay.setRingOpen(true)
         withAnimation(Self.motion) { model.open = true }
-        // A drag let go outside the ring tells it nothing: the button coming up does.
-        watch?.cancel()
-        watch = Task { [weak self] in
-            while !Task.isCancelled, NSEvent.pressedMouseButtons & 1 != 0 { try? await Task.sleep(for: .milliseconds(80)) }
-            try? await Task.sleep(for: .milliseconds(250))  // a drop here comes first
-            guard !Task.isCancelled, let self, !model.dropped else { return }
-            if let target = model.target { Log.app.notice("Drop ring: let go on \(String(describing: target), privacy: .public), but no drop came") }
-            close()
-        }
         Log.app.notice("Drop ring: open")
     }
 
     private func close() {
         guard model.open else { return }
-        watch?.cancel()
+        // The circles fold into the companion in the middle, which flies back to the pointer.
+        model.origin = .zero
         withAnimation(Self.motion) { model.open = false; model.target = nil }
-        overlay.setRingOpen(false)
+        overlay.setRingOpen(false, from: panel.map { CGPoint(x: $0.frame.midX, y: $0.frame.midY) })
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(NotchPanel.foldTime))
             guard let self, !model.open else { return }
@@ -150,14 +167,27 @@ final class DropRingController {
 
     private func read(_ board: NSPasteboard) {
         let files = Self.files(on: board)
-        model.largest = files.compactMap { (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }.max().map(Int64.init)
-        if files.isEmpty {
-            model.kinds = (board.pasteboardItems ?? []).compactMap(Self.kind)
-            model.count = max(board.pasteboardItems?.count ?? 1, 1)
-        } else {
-            (model.kinds, model.count) = (files.map { DropRing.Kind.of($0.path, archives: FileActions.archiveExtensions) }, files.count)
-        }
-        Log.app.notice("Drop ring: got the drag, \(self.model.count, privacy: .public) of \(String(describing: self.model.kinds), privacy: .public)")
+        let items = board.pasteboardItems ?? []
+        let drag = files.isEmpty ? DropRing.Drag(items.compactMap { Self.kind(of: $0) })
+            : DropRing.Drag(files.map { Self.kind(of: $0) }, extensions: files.map(\.pathExtension),
+                            largest: files.compactMap { (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }.max().map(Int64.init))
+        let folders = Set(files.map { $0.deletingLastPathComponent().standardizedFileURL.path })
+        let places = Self.places.filter { place in folders.count != 1 || (try? Places.url(for: place.place))?.standardizedFileURL.path != folders.first }
+        (model.count, model.places) = (max(files.isEmpty ? items.count : files.count, 1), places)
+        guard drag != model.drag else { return }
+        model.drag = drag
+        Log.app.notice("Drop ring: got the drag, \(self.model.count, privacy: .public) of \(String(describing: drag.kinds), privacy: .public)")
+    }
+
+    static func kind(of file: URL) -> DropRing.Kind {
+        let values = try? file.resourceValues(forKeys: [.isDirectoryKey, .contentTypeKey])
+        let type = values?.contentType
+        // A document that's a folder inside (Pages, RTFD) is still a document.
+        if values?.isDirectory == true { return type.map { $0.conforms(to: .package) && !$0.conforms(to: .application) } == true ? .other : .folder }
+        let kind = DropRing.Kind.of(file.path, archives: FileActions.archiveExtensions)
+        guard kind == .other, let type else { return kind }
+        // A script is a program too, but one with words in it.
+        return !type.conforms(to: .text) && [UTType.audio, .diskImage, .executable, .font].contains(where: type.conforms) ? .wordless : .other
     }
 
     /// What an app that drags no file has in hand: what it promises to write (Photos, Mail, a
@@ -190,10 +220,10 @@ final class DropRingController {
 
     private func drop(_ board: NSPasteboard) -> Bool {
         guard let target = model.target else { return false }
-        let formats = DropRing.formats(for: model.kinds), sizes = DropRing.sizes(for: model.kinds, largest: model.largest)
+        let formats = DropRing.formats(for: model.drag), sizes = DropRing.sizes(for: model.drag), places = model.places
         if target.option != .ask { overlay.showRingDone(for: .seconds(6)) }
         // Dragged words and links are copied as they are, not as a file made of them.
-        if model.kinds == [.text], target == .option(.copy),
+        if model.drag.kinds == [.text], target == .option(.copy),
            let words = board.string(forType: .string) ?? board.string(forType: .URL) {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(words, forType: .string)
@@ -204,8 +234,8 @@ final class DropRingController {
         let taken = ShelfDrop.drop(board, into: nil) { [weak self] files in
             guard let self, !files.isEmpty else { return }
             switch target {
-            case .option(let option): act(option, choice: nil, formats: formats, sizes: sizes, on: files)
-            case .choice(let option, let choice): act(option, choice: choice, formats: formats, sizes: sizes, on: files)
+            case .option(let option): act(option, choice: nil, formats: formats, sizes: sizes, places: places, on: files)
+            case .choice(let option, let choice): act(option, choice: choice, formats: formats, sizes: sizes, places: places, on: files)
             }
         }
         guard taken else { return false }
@@ -234,7 +264,7 @@ final class DropRingController {
 
     // MARK: The options
 
-    private func act(_ option: DropRing.Option, choice: Int?, formats: [FileFormat], sizes: [Int], on files: [URL]) {
+    private func act(_ option: DropRing.Option, choice: Int?, formats: [FileFormat], sizes: [Int], places: [(name: String, place: Place)], on files: [URL]) {
         Log.app.notice("Drop ring: \(String(describing: option), privacy: .public), \(files.count, privacy: .public) file(s)")
         switch option {
         case .shelf:
@@ -255,8 +285,8 @@ final class DropRingController {
         case .copyText: copyText(of: files)
         case .ask: ask(files)
         case .moveTo:
-            if let choice, Self.places.indices.contains(choice) {
-                guard let folder = try? Places.url(for: Self.places[choice].place) else { return overlay.showJobResult("couldn't find that folder", tone: .error, force: true) }
+            if let choice, places.indices.contains(choice) {
+                guard let folder = try? Places.url(for: places[choice].place) else { return overlay.showJobResult("couldn't find that folder", tone: .error, force: true) }
                 move(files, to: folder)
             } else {
                 let chooser = NSOpenPanel()

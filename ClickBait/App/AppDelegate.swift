@@ -49,7 +49,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let escape = InputInterceptor()
     /// Shake while dragging: the companion opens into the file options.
     private lazy var dropRing = DropRingController(shelf: notch.shelf, overlay: overlay, confirm: confirm,
-                                                   allowed: { [weak self] in self.map { $0.notch.model.state != .expanded && !CleaningMode.shared.on } ?? false },
                                                    ask: { [weak self] files in
                                                        guard let self else { return }
                                                        notchChat.ask(about: files)
