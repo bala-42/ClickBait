@@ -36,10 +36,10 @@ final class StagePanel {
     }
 
     /// Puts the content's bottom-left at `origin` (global AppKit), on the screen holding
-    /// `anchor` (the point the content belongs to: the cursor, a target).
+    /// `anchor` (the point the content belongs to: the cursor, a target); past every edge, where it was.
     func setOrigin(_ origin: CGPoint, anchor: CGPoint) {
         if !panel.frame.contains(anchor),
-           let screen = NSScreen.screens.first(where: { NSMouseInRect(anchor, $0.frame, false) }) ?? NSScreen.main {
+           let screen = NSScreen.screens.first(where: { NSMouseInRect(anchor, $0.frame, false) }) {
             panel.setFrame(screen.frame, display: false)
         }
         let local = CGPoint(x: origin.x - panel.frame.minX, y: origin.y - panel.frame.minY)

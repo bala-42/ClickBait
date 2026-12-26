@@ -363,11 +363,9 @@ final class OverlayController {
 
     // MARK: - Motion
 
-    /// Following the cursor: an underdamped spring, Clicky's feel (MIT) — SwiftUI's
-    /// `.spring(response: 0.2, dampingFraction: 0.6)`, whose stiffness (2π/response)² and
-    /// damping 2ζω are exactly `Spring(period: response, damping: ζ)`. It overshoots ~9%
-    /// of its lag when the mouse stops, then settles. Reduce Motion: critically damped
-    /// (no overshoot). (Was an exponential ease, 0.11 s.)
+    /// Following the cursor as its own arrow would (user's ask, 2026-12-26): close behind it, and it
+    /// stops when the cursor does, with no swing past. As far behind on the move (~38 ms) as the
+    /// bouncy spring before it (0.2 s, damping 0.6, Clicky's), which overshot by 9%.
     ///
     /// Motion is driven entirely by the display's refresh: every frame reads the cursor
     /// position. Mouse-moved events can't be used even to wake this up — macOS only
@@ -375,8 +373,8 @@ final class OverlayController {
     /// arrive late or in bursts, which made the follow feel different from the desktop.
     /// The display's refresh rate also varies (ProMotion drops it over static content
     /// like the desktop), so a steady rate is requested while the companion moves.
-    private static let followSpring = Spring(period: 0.2, damping: 0.6)
-    private static let calmFollowSpring = Spring(period: 0.2, damping: 1)
+    private static let followSpring = Spring(period: 0.12, damping: 1)
+    private static let nudgeSpring = Spring(period: 0.25, damping: 1)
     /// The follow's speed (points a second), carried from frame to frame.
     private var followVelocity = CGVector.zero
     /// The system-wide cursor check is a call into the window server; ~20 times a second
@@ -472,8 +470,9 @@ final class OverlayController {
         }
 
         let previous = anchor ?? mouse
-        // Still springing (an overshoot passes through the mouse's spot with speed left).
-        let springing = followVelocity != .zero || returnVelocity != nil
+        // Still on the way: catching up, coming home, or a pill moving clear of an edge.
+        let nudging = stepNudge(for: mouse, elapsed: elapsed)
+        let springing = followVelocity != .zero || returnVelocity != nil || nudging
         guard previous != mouse || springing else {
             // Settled: let the display relax its refresh rate again (unless the
             // triangle is turning or the waveform is moving).
@@ -497,11 +496,10 @@ final class OverlayController {
                 returnVelocity = nil
             }
         } else {
-            let spring = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? Self.calmFollowSpring : Self.followSpring
             var vx = Double(followVelocity.dx), vy = Double(followVelocity.dy)
             var x = Double(previous.x), y = Double(previous.y)
-            spring.step(&x, velocity: &vx, toward: mouse.x, dt: elapsed)
-            spring.step(&y, velocity: &vy, toward: mouse.y, dt: elapsed)
+            Self.followSpring.step(&x, velocity: &vx, toward: mouse.x, dt: elapsed)
+            Self.followSpring.step(&y, velocity: &vy, toward: mouse.y, dt: elapsed)
             next = CGPoint(x: x, y: y)
             followVelocity = CGVector(dx: vx, dy: vy)
             // Settled: within a quarter point and barely moving.
@@ -569,9 +567,8 @@ final class OverlayController {
         }
     }
 
-    /// Bottom-right of the cursor, kept on the cursor's screen. The panel is a fixed
-    /// canvas with the companion drawn at its top-left, so placement uses the
-    /// companion's real size and the rest of the canvas can hang off-screen harmlessly.
+    /// Bottom-right of the cursor. The panel is a fixed canvas with the companion drawn at its
+    /// top-left, so placement uses the companion's real size and the rest can hang off-screen harmlessly.
     private func moveBubble(to mouse: NSPoint) {
         guard let stage = bubbleStage else { return }
         let topLeft = restingTopLeft(for: mouse)
@@ -579,19 +576,40 @@ final class OverlayController {
         stage.setOrigin(NSPoint(x: topLeft.x - margin, y: topLeft.y + margin - OverlayModel.bubbleCanvas.height), anchor: mouse)
     }
 
-    /// Top-left corner of the companion beside `mouse`, in AppKit coordinates (y up): always
-    /// right of and below the cursor, and near a screen edge it stops there, kept on the
-    /// screen, as Clicky's does (user's rule, 2026-10-23; it used to flip to the other side).
+    /// Top-left corner of the companion beside `mouse`, in AppKit coordinates (y up): always right of and
+    /// below the cursor, off the screen's edge with it too (user's ask, 2026-12-26: "behave like the
+    /// cursor itself"; it used to stop there). `nudge` is what keeps words readable.
     private func restingTopLeft(for mouse: NSPoint) -> NSPoint {
-        let content = model.bubbleSize
-        let size = (Double(content.width), Double(content.height))
-        let bounds = (NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })?.visibleFrame)
-            .map { Rect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }
-        let offset = (Double(Self.triangleOffset.width), Double(Self.triangleOffset.height))
-        let point = Point(x: mouse.x, y: mouse.y)
-        let corner = CompanionPlacement.topLeft(mouse: point, content: size, bounds: bounds, offset: offset,
-                                                inContent: Double(Self.triangleInContent))
-        return NSPoint(x: corner.x, y: corner.y)
+        let free = corner(for: mouse, in: nil)
+        return NSPoint(x: free.x + nudge.dx, y: free.y + nudge.dy)
+    }
+
+    private func corner(for mouse: NSPoint, in bounds: Rect?) -> Point {
+        CompanionPlacement.topLeft(mouse: Point(x: mouse.x, y: mouse.y), content: (Double(model.bubbleSize.width), Double(model.bubbleSize.height)), bounds: bounds,
+                                   offset: (Double(Self.triangleOffset.width), Double(Self.triangleOffset.height)), inContent: Double(Self.triangleInContent))
+    }
+
+    /// How far a pill near an edge is moved to stay on the screen, eased in and out.
+    private var nudge = CGVector.zero
+    private var nudgeVelocity = CGVector.zero
+
+    private func wantedNudge(for mouse: NSPoint) -> CGVector {
+        guard model.bubble.hasWords, let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })?.visibleFrame else { return .zero }
+        let free = corner(for: mouse, in: nil)
+        let kept = corner(for: mouse, in: Rect(x: screen.minX, y: screen.minY, width: screen.width, height: screen.height))
+        return CGVector(dx: kept.x - free.x, dy: kept.y - free.y)
+    }
+
+    /// True while it's still on its way.
+    private func stepNudge(for mouse: NSPoint, elapsed: CFTimeInterval) -> Bool {
+        let wanted = wantedNudge(for: mouse)
+        guard nudge != wanted || nudgeVelocity != .zero else { return false }
+        var x = Double(nudge.dx), y = Double(nudge.dy), vx = Double(nudgeVelocity.dx), vy = Double(nudgeVelocity.dy)
+        Self.nudgeSpring.step(&x, velocity: &vx, toward: wanted.dx, dt: elapsed)
+        Self.nudgeSpring.step(&y, velocity: &vy, toward: wanted.dy, dt: elapsed)
+        let there = hypot(wanted.dx - x, wanted.dy - y) < 0.25 && hypot(vx, vy) < 3
+        (nudge, nudgeVelocity) = there ? (wanted, .zero) : (CGVector(dx: x, dy: y), CGVector(dx: vx, dy: vy))
+        return true
     }
 
     /// The snip is being worked out: red thinking until something else happens.
@@ -855,6 +873,7 @@ final class OverlayController {
         } else {
             // An arc to where the companion rests by the cursor now.
             let mouse = NSEvent.mouseLocation
+            (nudge, nudgeVelocity) = (wantedNudge(for: mouse), .zero)
             let rest = restingTopLeft(for: mouse)
             let end = CGPoint(x: rest.x + Self.triangleInContent, y: rest.y - Self.triangleInContent)
             homeFlight = HomeFlight(arc: FlightArc(from: Point(x: guide.center.x, y: guide.center.y), to: Point(x: end.x, y: end.y)),
