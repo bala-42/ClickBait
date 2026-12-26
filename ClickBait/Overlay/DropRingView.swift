@@ -1,89 +1,92 @@
 import ClickBaitCore
 import SwiftUI
 
-/// The ring's look (user's choice, 2026-12-26): the notch's dotted panel bent into a circle, one
-/// flat dark grey (no gradient), azure as the companion is; the option under the pointer fills with its action's
-/// colour, Shamrock for files, and the companion in the middle turns with it.
+/// The ring's look (user's choice, 2026-12-26, after Outpost): bubbles round an open middle, each the
+/// notch's flat dark grey dots with an azure rim and only a symbol. The one under the pointer fills
+/// with its action's colour, Shamrock for files and orange for Ask; the pill in the middle names it.
 struct DropRingView: View {
     let model: DropRingController.Model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var tone: CompanionTone { model.target == nil || model.target?.option == .ask ? .idle : .action }
-    /// Degrees each option has.
-    private var span: Double { 360 / Double(model.options.count) }
+    private var tone: CompanionTone { model.target.map { tone($0.option) } ?? .idle }
+    /// Ask is the orange of the thinking it starts (user's ask, 2026-12-26).
+    private func tone(_ option: DropRing.Option) -> CompanionTone { option == .ask ? .processing : .action }
     private var azure: Color { CompanionTone.idle.color }
 
     var body: some View {
-        let edge = DropRing.edge
         ZStack {
-            ZStack { Color(hex: 0x1B1C1F); DotGrid(color: .white.opacity(0.22)) }
-                .frame(width: edge * 2, height: edge * 2)
-                .clipShape(Circle())
-                .overlay(Circle().strokeBorder(azure.opacity(0.7), lineWidth: 1.5))
-                .shadow(color: tone.color.opacity(0.55), radius: 12)
-            Path { path in
-                for index in model.options.indices {
-                    let angle = Angle.degrees((Double(index) + 0.5) * span - 90).radians
-                    path.move(to: spot(angle, DropRing.centre))
-                    path.addLine(to: spot(angle, edge))
-                }
+            ForEach(Array(model.options.enumerated()), id: \.element) { index, option in
+                segment(option)
+                    // One after another out of the companion; all together back into it.
+                    .animation(reduceMotion ? nil : Look.Motion.open.delay(model.open ? Double(index) * 0.025 : 0), value: model.open)
             }
-            .stroke(azure.opacity(0.35), lineWidth: 1)
-            ForEach(model.options, id: \.rawValue, content: segment)
             ForEach(Array(model.choices.enumerated()), id: \.offset) { index, name in choice(index, name) }
             middle
-            Circle().trim(from: 0, to: model.dropped ? 1 : 0)
-                .stroke(tone.color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .frame(width: edge * 2, height: edge * 2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .scaleEffect(model.open ? 1 : 0.08)
-        .opacity(model.open ? 1 : 0)
+        .animation(reduceMotion ? nil : Look.Motion.open, value: model.options)
     }
 
     private func segment(_ option: DropRing.Option) -> some View {
-        let on = model.target?.option == option, degrees = DropRing.degrees(option, in: model.options)
-        let fill = option == .ask ? azure : CompanionTone.action.color
-        let ink: Color = on ? .black : azure
-        return ZStack {
-            Wedge(middle: degrees, span: span, from: DropRing.centre, to: DropRing.edge).fill(fill).opacity(on ? 1 : 0)
-            VStack(spacing: 4) {
-                Image(systemName: symbol(option)).font(.system(size: 21, weight: .semibold)).frame(height: 24)
-                Text(name(option)).font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? .black : .white)
-            }
-            .foregroundStyle(ink)
-            .offset(offset(degrees, 95))
+        let on = model.target?.option == option
+        return bubble(60, on: on, aimed: model.target == .option(option), fill: tone(option).color) {
+            Image(systemName: symbol(option)).font(.system(size: 25, weight: .semibold))
+                .foregroundStyle(on ? .black : azure)
+                .opacity(on || model.target == nil ? 1 : 0.6)
+                .accessibilityLabel(name(option))
         }
-        .offset(on ? offset(degrees, 4) : .zero)
+        .scaleEffect(model.open ? 1 : 0.08)
+        .opacity(model.open ? 1 : 0)
+        .offset(model.open ? offset(DropRing.degrees(option, in: model.options), DropRing.bubbles) : .zero)
     }
 
     private func choice(_ index: Int, _ name: String) -> some View {
-        let option = model.target?.option ?? .convert
-        let degrees = DropRing.degrees(option, in: model.options, choice: index, of: model.choices.count)
-        let on = model.target == .choice(option, index)
-        return ZStack {
-            Wedge(middle: degrees, span: DropRing.choiceSpan - 1, from: DropRing.choicesFrom, to: DropRing.choicesTo)
-                .fill(on ? CompanionTone.action.color : Color(hex: 0x1C1D20))
-                .overlay(Wedge(middle: degrees, span: DropRing.choiceSpan - 1, from: DropRing.choicesFrom, to: DropRing.choicesTo).stroke(azure.opacity(0.6), lineWidth: 1))
-            Text(name).font(.system(size: 13, weight: .semibold)).foregroundStyle(on ? .black : .white)
-                .offset(offset(degrees, (DropRing.choicesFrom + DropRing.choicesTo) / 2))
+        let option = model.target?.option ?? .convert, on = model.target == .choice(option, index)
+        return bubble(68, on: on, aimed: on, fill: CompanionTone.action.color) {
+            Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? .black : .white)
+                .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 3)
         }
-        .transition(.opacity)
+        .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
+        .offset(offset(DropRing.degrees(option, in: model.options, choice: index, of: model.choices.count), (DropRing.choicesFrom + DropRing.choicesTo) / 2))
     }
 
-    private var middle: some View {
+    /// `aimed`: letting go does this one. It grows inside a turning dashed ring, and pulses once dropped on.
+    private func bubble(_ size: CGFloat, on: Bool, aimed: Bool, fill: Color, @ViewBuilder label: () -> some View) -> some View {
         ZStack {
-            Circle().fill(Color(hex: 0x0B0B0D))
-            Circle().fill(CompanionTone.action.color).opacity(model.target?.option == .shelf ? 0.28 : 0)
-            Circle().strokeBorder(tone.color.opacity(0.8), lineWidth: 1.5)
-            VStack(spacing: 5) {
-                CompanionTriangle(tone: tone, pulsing: false, glowRadius: 5).frame(width: 20, height: 20)
-                Text(words).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
+            ZStack { Color(hex: 0x1B1C1F); DotGrid(color: .white.opacity(0.3)).frame(width: size * 2, height: size * 2).scaleEffect(0.5) }
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+                .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
+            Circle().fill(fill).opacity(on ? 1 : 0)
+            Circle().strokeBorder(on ? fill : azure.opacity(0.7), lineWidth: 1.5)
+            label()
+            if aimed {
+                // By the clock, so the ring and its see-through copy turn as one.
+                TimelineView(.animation(paused: reduceMotion)) { time in
+                    Circle().stroke(fill, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                        .rotationEffect(.degrees(reduceMotion ? 0 : (time.date.timeIntervalSinceReferenceDate * 30).truncatingRemainder(dividingBy: 360)))
+                }
+                .padding(-5)
+                Circle().stroke(fill, lineWidth: 3)
+                    .scaleEffect(model.dropped && !reduceMotion ? 1.4 : 1)
+                    .opacity(model.dropped ? 0 : 1)
             }
-            .padding(.horizontal, 7)
         }
-        .frame(width: DropRing.centre * 2 - 6, height: DropRing.centre * 2 - 6)
+        .frame(width: size, height: size)
+        .scaleEffect(aimed ? 1.08 : 1)
+    }
+
+    /// The companion and its pill, clear of the pointer's file at the bubbles.
+    private var middle: some View {
+        VStack(spacing: 7) {
+            CompanionTriangle(tone: tone, pulsing: false, glowRadius: 5).frame(width: 20, height: 20)
+            Text(words).font(.system(size: 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .modifier(ToneFill(fill: tone.color, glow: tone.color, shape: Capsule()))
+                .frame(maxWidth: 2 * (DropRing.bubbles - 33))
+        }
+        .scaleEffect(model.open ? 1 : 0.08)
+        .opacity(model.open ? 1 : 0)
     }
 
     /// "Zip 3 files": what letting go here does.
@@ -92,6 +95,7 @@ struct DropRingView: View {
         switch model.target {
         case nil: return "Pick one"
         case .option(.shelf): return model.count == 1 ? "Inventory" : "\(model.count) files to Inventory"
+        case .option(.ask): return "Ask in Lookup"
         case .option(.moveTo): return "Move\(what) to…"
         case .choice(.shrink, let index): return "Shrink to \(model.choices.indices.contains(index) ? model.choices[index] : "")"
         case .option(.convert): return "Convert to \(model.choices.first ?? "")"
@@ -133,25 +137,5 @@ struct DropRingView: View {
 
     private func offset(_ degrees: Double, _ reach: Double) -> CGSize {
         CGSize(width: sin(degrees * .pi / 180) * reach, height: -cos(degrees * .pi / 180) * reach)
-    }
-
-    private func spot(_ angle: Double, _ reach: Double) -> CGPoint {
-        let middle = DropRing.choicesTo + 15
-        return CGPoint(x: middle + cos(angle) * reach, y: middle + sin(angle) * reach)
-    }
-}
-
-/// A piece of a ring, `middle` degrees clockwise from the top.
-private struct Wedge: Shape {
-    let middle: Double, span: Double, from: Double, to: Double
-
-    func path(in rect: CGRect) -> Path {
-        let centre = CGPoint(x: rect.midX, y: rect.midY)
-        let start = Angle.degrees(middle - 90 - span / 2), end = Angle.degrees(middle - 90 + span / 2)
-        var path = Path()
-        path.addArc(center: centre, radius: to, startAngle: start, endAngle: end, clockwise: false)
-        path.addArc(center: centre, radius: from, startAngle: end, endAngle: start, clockwise: true)
-        path.closeSubpath()
-        return path
     }
 }

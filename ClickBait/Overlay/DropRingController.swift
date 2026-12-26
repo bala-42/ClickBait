@@ -18,7 +18,7 @@ final class DropRingController {
         var largest: Int64?
         var target: DropRing.Target?
         var open = false
-        /// Dropped: the colour runs once round the ring.
+        /// Dropped: the chosen bubble pulses.
         var dropped = false
 
         var options: [DropRing.Option] { DropRing.options(for: kinds) }
@@ -213,7 +213,7 @@ final class DropRingController {
         return true
     }
 
-    /// The colour runs round, then the ring closes into the companion.
+    /// The bubble pulses, then the ring closes into the companion.
     private func finish() {
         withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeInOut(duration: 0.35)) { model.dropped = true }
         Task { [weak self] in

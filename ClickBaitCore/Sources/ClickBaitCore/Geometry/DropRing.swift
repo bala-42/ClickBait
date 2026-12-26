@@ -5,6 +5,8 @@ import Foundation
 /// each is, what suits which files. Points are from the ring's centre, y up.
 public enum DropRing {
     public static let centre = 48.0, edge = 138.0
+    /// How far out the options' bubbles are.
+    public static let bubbles = 104.0
     /// The arc of choices outside an option that has some (Move to, Convert).
     public static let choicesFrom = 143.0, choicesTo = 219.0, choiceSpan = 32.0
     /// Farther than the dock's: a drag wobbles more than a bare pointer.

@@ -21,7 +21,7 @@ struct DropRingTests {
     @Test func eachOptionIsWhereItsDrawn() {
         for kinds in [[DropRing.Kind.other], [.image], [.pdf], [.text], [.archive]] {
             let options = DropRing.options(for: kinds)
-            for option in options { #expect(at(DropRing.degrees(option, in: options), 95, options) == .option(option)) }
+            for option in options { #expect(at(DropRing.degrees(option, in: options), DropRing.bubbles, options) == .option(option)) }
         }
         #expect(at(0, 0, file) == .option(.shelf) && at(355, 100, file) == .option(.ask))
         #expect(at(0, 230, file) == nil && at(0, 150, file) == nil)

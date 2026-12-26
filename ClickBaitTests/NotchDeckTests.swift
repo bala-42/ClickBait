@@ -610,11 +610,13 @@ struct NotchDeckTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (name, kinds, target) in [("rest", [DropRing.Kind.image], DropRing.Target?.none), ("shrink", [.image], .choice(.shrink, 1)),
-                                      ("convert", [.image], .choice(.convert, 1)), ("move", [.archive], .option(.moveTo)), ("ask", [.pdf], .option(.ask)), ("keep", [.text], .option(.shelf))] {
+                                      ("convert", [.image], .choice(.convert, 1)), ("move", [.archive], .option(.moveTo)), ("ask", [.pdf], .option(.ask)), ("keep", [.text], .option(.shelf)),
+                                      ("many", Array(repeating: .image, count: 12), .choice(.moveTo, 1))] {
             let model = DropRingController.Model()
             (model.kinds, model.count, model.target, model.open) = (kinds, kinds.count, target, true)
             model.largest = 24_000_000
-            let view = NSHostingView(rootView: DropRingView(model: model).background(Color(hex: 0x8FA3B8)))
+            // Half on white, half on black: it lies over anything.
+            let view = NSHostingView(rootView: DropRingView(model: model).background(HStack(spacing: 0) { Color.white; Color.black }))
             view.frame = CGRect(x: 0, y: 0, width: 468, height: 468)
             view.layoutSubtreeIfNeeded()
             try #require(view.sharpRep(scale: 2)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "ring-\(name).png"))
