@@ -212,9 +212,12 @@ struct NotchView: View {
         .frame(width: CGFloat(look.width) + 2 * ear, height: CGFloat(look.height), alignment: .top)
         .clipShape(shape)
         .contentShape(shape)
-        // Anything dropped anywhere on the notch goes on the shelf; dragged over the closed
-        // notch, it opens on the shelf (`ShelfDrop`).
-        .catchesDrops { if $0, !open { onDragIn() } } drop: { ShelfDrop.drop($0, into: shelf) }
+        // Anything dropped anywhere on the notch goes on the shelf, or with Lookup open is asked about
+        // there; dragged over the closed notch, it opens on the shelf (`ShelfDrop`).
+        .catchesDrops { over in
+            if over, !open { onDragIn() }
+            model.dropsToAsk = over && open && model.tab == .ask
+        } drop: { open && model.tab == .ask ? model.drop(toAsk: $0) : ShelfDrop.drop($0, into: shelf) }
         // The other cards, fanned out at the sides of the open one.
         .overlay(alignment: .top) {
             if isHere && model.onStage {
@@ -400,6 +403,25 @@ private struct OpenNotch: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if model.dropsToAsk, model.tab == .ask {
+                RoundedRectangle(cornerRadius: DeckLayout.corner, style: .continuous)
+                    .strokeBorder(model.tab.note, lineWidth: 3)
+                    .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: DeckLayout.corner, style: .continuous))
+                    .overlay {
+                        Label("Drop to ask about it", systemImage: "magnifyingglass")
+                            .font(.system(size: 15, weight: .bold)).foregroundStyle(Color(hex: 0x141518))
+                            .padding(.horizontal, 16).frame(height: 40)
+                            .background(model.tab.note, in: Capsule())
+                            .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
+                    }
+                    // The chat reaches lower than the card.
+                    .frame(width: DeckLayout.card.width, height: DeckLayout.card.height + (chatting ? 26 : 0))
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: model.dropsToAsk)
         .id(model.tab)
         .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.8)))
         .padding(.top, DeckLayout.cardTop(top))

@@ -48,7 +48,7 @@ public enum Brain: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .light: "quickest to fit. good for everyday questions."
         case .standard: "sees your screen well, answers in a few seconds."
-        case .big: "thinks things through. slower."
+        case .big: "thinks things through, and best at naming what's in a picture. slower."
         case .galaxy: "the most capable. for macs with 32 GB or more."
         }
     }
@@ -100,6 +100,14 @@ public enum Brain: String, CaseIterable, Sendable, Identifiable {
     public func isInstalled(in installed: [String]) -> Bool {
         let names = Set(installed.map { $0.lowercased() })
         return ([model] + aliases).contains { names.contains($0) }
+    }
+
+    /// The model that answers about a picture: Big when it's installed, else the chosen one (user's
+    /// report, 2026-12-26: "cannot even tell that said painting is the Mona Lisa"). Shown the Mona Lisa,
+    /// Girl with a Pearl Earring, the Merlion and a Shiba Inu, Big named all four; Standard, told to
+    /// name what it saw, made titles up.
+    public static func forPictures(chosen: String, installed: [String]) -> String {
+        installed.first { matching(model: $0) == .big } ?? chosen
     }
 
     /// How it fits this Mac, in a few words for its card; nil when it fits fine.

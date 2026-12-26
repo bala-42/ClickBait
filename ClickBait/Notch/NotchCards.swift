@@ -98,6 +98,19 @@ struct DeckFan: View {
                     // All at once, with the panel; closing, the same way back.
                     .animation(reduceMotion ? nil : Look.Motion.open, value: there)
             }
+            // A file dragged to the notch opens Inventory, so Lookup's card at the side takes it too. Its
+            // own upright area: a drag isn't found in a turned view.
+            if let index = deck.firstIndex(of: .ask), there, index != front {
+                let away = index - front, place = Self.place(away, out: true, four: (away < 0 ? front : deck.count - 1 - front) > 3)
+                if place.shown {
+                    Color.clear
+                        .frame(width: DeckLayout.tile.width * place.scale, height: DeckLayout.tile.height * place.scale)
+                        .catchesDrops { over in if over { model.hovered = .ask } else if model.hovered == .ask { model.hovered = nil } }
+                            drop: { model.drop(toAsk: $0) }
+                        .offset(x: place.x, y: place.y + DeckLayout.tile.height * (1 - place.scale) / 2)
+                        .accessibilityHidden(true)
+                }
+            }
             ForEach([-1, 1], id: \.self) { side in
                 let more = Self.more(side, front: front, count: deck.count), shown = there && more > 0
                 MorePill(count: more, side: side) {
@@ -590,7 +603,7 @@ struct JobFront: View {
         }
     }
 
-    /// A file job's new files (user's ask, 2026-12-26); past the first few, "Show me" has them all.
+    /// A file job's new files, or the ones it left as they were (user's asks, 2026-12-26); past the first few, "Show me" has them all.
     private var made: some View {
         let shown = entry.madeFiles.prefix(6)
         return JobBubble(mine: false, tone: tone) {

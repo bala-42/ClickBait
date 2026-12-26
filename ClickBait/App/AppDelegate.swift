@@ -247,6 +247,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The notch's Ask is its own conversation, kept like the shelf (`NotchChat`); the
         // overlay chats (⌃⌥, ⌥⌘) are separate and never touch it.
         notchChat.brain = { [weak self] in self?.settings.ollamaModel ?? "" }
+        notchChat.pictureBrain = { [weak self] in
+            guard let self, let installed = await OllamaSetup.installedModels() else { return nil }
+            return Brain.forPictures(chosen: settings.ollamaModel, installed: installed)
+        }
         notchChat.look = { [weak self] in
             guard let self, CGPreflightScreenCaptureAccess(),
                   let capture = try? await coordinator.capturer.captureDisplayUnderCursor(
@@ -272,6 +276,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             coordinator.resumeWalkthrough(steps)
         }
         notch.model.chat = notchChat.model
+        notch.model.askAbout = { [weak self] files in
+            guard let self else { return }
+            let here = notch.model.tab == .ask && notch.model.tool == .main
+            guard notchChat.ask(about: files, here: here) else {
+                ShelfDrop.say?("still answering: drop it again in a moment", .error)
+                return
+            }
+            if !here { notch.showLookup() }
+        }
         notch.start()
         coordinator.backgroundJobs = backgroundJobs
         backgroundJobs.onDone = { [weak self] _ in

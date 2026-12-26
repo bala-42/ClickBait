@@ -83,6 +83,13 @@ final class NotchController {
         var seenJob: @MainActor (UUID) -> Void = { _ in }
         /// "Show me" on a walkthrough planned in Lookup (set by the app delegate).
         var walk: @MainActor (PendingWalkthrough) -> Void = { _ in }
+        /// Files dropped on Lookup, asked about there (set by the app delegate).
+        var askAbout: @MainActor ([URL]) -> Void = { _ in }
+        /// Something's dragged over Lookup's open card.
+        var dropsToAsk = false
+        func drop(toAsk board: NSPasteboard) -> Bool {
+            ShelfDrop.drop(board, into: nil) { [weak self] files in if !files.isEmpty { self?.askAbout(files) } }
+        }
         /// Goes to a card from a swipe or a dot (set by the controller).
         var browse: @MainActor (Tab) -> Void = { _ in }
         /// Drawn already laid out (renders).

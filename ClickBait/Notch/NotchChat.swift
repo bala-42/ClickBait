@@ -12,6 +12,8 @@ final class NotchChat {
     let model = ChatModel()
     /// The brain's name (set by the app delegate).
     var brain: () -> String = { "" }
+    /// The brain for a chat with a picture in it, when another one sees better (set by the app delegate).
+    var pictureBrain: () async -> String? = { nil }
     /// A JPEG of the screen under the pointer, or nil (no permission, failed).
     var look: () async -> Data? = { nil }
     /// Smart search's settings (set by the app delegate): the notch's note, Vision Memory's
@@ -170,14 +172,21 @@ final class NotchChat {
         task = Task { await answer(text, looking: looking) }
     }
 
-    /// Files dropped on the ring's Ask, in a chat of their own: Deckhand looks at them straight away
-    /// and says what they are, and then it's your turn (user's report, 2026-12-26: "Ask is incomplete").
-    func ask(about files: [URL]) {
-        stop()
-        if !model.messages.isEmpty { startNew() }
+    /// Files dropped on the ring's Ask or on Lookup's card, in a chat of their own; on an open chat
+    /// (`here`), in that one. Deckhand looks at them straight away and says what they are, and then it's
+    /// your turn (user's report, 2026-12-26: "Ask is incomplete"). False: that chat is still answering.
+    @discardableResult
+    func ask(about files: [URL], here: Bool = false) -> Bool {
+        if here {
+            guard !model.isBusy else { return false }
+        } else {
+            stop()
+            if !model.messages.isEmpty { startNew() }
+        }
         model.addUser(files.map(\.lastPathComponent).joined(separator: ", "), files: files)
         model.isBusy = true
         task = Task { await look(at: files) }
+        return true
     }
 
     /// The most of the files' words sent (the model's context is small), and the most pictures.
@@ -257,9 +266,12 @@ final class NotchChat {
 
     private func reply(_ turn: Turn) async {
         turns.append(turn)
+        let said = Array(turns.suffix(Self.memory)), chosen = brain()
+        let seer = said.contains { $0.image != nil } ? await pictureBrain() ?? chosen : chosen
+        guard !Task.isCancelled else { return }
         var reply = ""
         do {
-            for try await chunk in Self.stream(Array(turns.suffix(Self.memory)), brain: brain()) {
+            for try await chunk in Self.stream(said, brain: seer, stays: seer == chosen) {
                 guard !Task.isCancelled else { return }
                 reply += chunk
                 model.setAssistant(reply)
@@ -283,8 +295,8 @@ final class NotchChat {
         """
 
     /// Ollama's chat, streamed: the system line, then the turns (a screenshot only on the turn
-    /// it was taken for).
-    nonisolated private static func stream(_ turns: [Turn], brain: String) -> AsyncThrowingStream<String, Error> {
+    /// it was taken for). Only the chosen brain `stays` in memory; another is let go after five minutes.
+    nonisolated private static func stream(_ turns: [Turn], brain: String, stays: Bool) -> AsyncThrowingStream<String, Error> {
         AsyncThrowingStream { continuation in
             let work = Task {
                 do {
@@ -300,7 +312,7 @@ final class NotchChat {
                     // The same context size as ClickBait's other asks, so Ollama doesn't reload the model.
                     request.httpBody = try JSONSerialization.data(withJSONObject: [
                         "model": brain, "messages": messages, "stream": true, "think": false,
-                        "keep_alive": OllamaProvider.keepAlive, "options": ["num_ctx": OllamaProvider.contextTokens],
+                        "keep_alive": stays ? OllamaProvider.keepAlive : 300, "options": ["num_ctx": OllamaProvider.contextTokens],
                     ] as [String: Any])
                     let (bytes, response) = try await URLSession.shared.bytes(for: request)
                     if let http = response as? HTTPURLResponse, http.statusCode != 200 {

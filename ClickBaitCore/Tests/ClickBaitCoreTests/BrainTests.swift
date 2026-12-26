@@ -23,6 +23,12 @@ struct BrainTests {
         #expect(!Brain.galaxy.isInstalled(in: ["gemma4:e4b"]))
     }
 
+    @Test func picturesGoToBigWhenItsInstalled() {
+        #expect(Brain.forPictures(chosen: "gemma4:e4b-mlx", installed: ["gemma4:e4b-mlx", "qwen3.5:9b"]) == "qwen3.5:9b")
+        #expect(Brain.forPictures(chosen: "gemma4:e4b-mlx", installed: ["gemma4:e4b-mlx"]) == "gemma4:e4b-mlx")
+        #expect(Brain.forPictures(chosen: "llava", installed: []) == "llava")
+    }
+
     @Test func saysWhenABrainIsTooBigForThisMac() {
         #expect(Brain.galaxy.fitNote(macMemoryGB: 24) == "this mac has 24 GB, it would be slow")
         #expect(Brain.galaxy.fitNote(macMemoryGB: 8) == "needs 32 GB · too big for this mac")

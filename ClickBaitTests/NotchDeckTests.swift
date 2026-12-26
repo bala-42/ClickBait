@@ -678,6 +678,7 @@ struct NotchDeckTests {
         try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
         let (notch, _) = try makeNotch(), chat = NotchChat(folder: kept)
         chat.brain = { ProcessInfo.processInfo.environment["CLICKBAIT_NOTCH_CHAT"] ?? "" }
+        chat.pictureBrain = { ProcessInfo.processInfo.environment["CLICKBAIT_PICTURE_BRAIN"] }
         notch.model.chat = chat.model
         chat.ask(about: [picture])
         (notch.model.tab, notch.model.tool) = (.ask, .main)
@@ -691,6 +692,42 @@ struct NotchDeckTests {
         try await settle()
         print("ASK then: \(chat.model.messages.last?.text ?? "-")")
         #expect(chat.model.messages.last?.text.contains("19.40") == true)
+    }
+
+    /// A real drop's pasteboard on Lookup: asked about, not put on the Shelf. The card says so under the drag.
+    @Test func lookupTakesDrops() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "dropped.txt")
+        try "Rent is due on 3 January.".write(to: file, atomically: true, encoding: .utf8)
+        let (notch, _) = try makeNotch(), board = NSPasteboard(name: .init("ClickBaitTests-\(UUID().uuidString)"))
+        defer { board.releaseGlobally() }
+        board.clearContents()
+        board.writeObjects([file as NSURL])
+        var asked: [URL] = []
+        notch.model.askAbout = { asked = $0 }
+        #expect(notch.model.drop(toAsk: board))
+        for _ in 0..<50 where asked.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(asked.map(\.lastPathComponent) == ["dropped.txt"] && !notch.shelf.files.contains(file))
+        notch.model.dropsToAsk = true
+        for (name, tool) in [("card", NotchController.Model.Tool?.none), ("chat", .main)] {
+            let chat = ChatModel()
+            if tool != nil { chat.messages = [.init(role: .user, text: "Which painting is this?"), .init(role: .assistant, text: "The Mona Lisa, by Leonardo da Vinci.")] }
+            try #require(notch.snapshot(.expanded, tab: .ask, chat: chat, tool: tool)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "lookup-drop-\(name).png"))
+        }
+    }
+
+    /// Dropped on an open chat: in that chat, once it's done answering; elsewhere, a chat of its own.
+    @Test func filesJoinTheOpenChat() throws {
+        let kept = FileManager.default.temporaryDirectory.appending(path: "NotchChats-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: kept) }
+        try FileManager.default.createDirectory(at: kept, withIntermediateDirectories: true)
+        let chat = NotchChat(folder: kept), file = URL(fileURLWithPath: "/tmp/gone.txt")
+        chat.model.messages = [.init(role: .user, text: "Hi"), .init(role: .assistant, text: "Hello!")]
+        #expect(chat.ask(about: [file], here: true) && chat.model.messages.count == 3)
+        #expect(!chat.ask(about: [file], here: true) && chat.model.messages.count == 3)  // busy
+        #expect(chat.ask(about: [file]) && chat.model.messages.count == 1)
+        chat.startNew()
     }
 
     @Test func filesMoveAndComeBack() throws {
