@@ -132,15 +132,6 @@ enum ToolGroup: String, CaseIterable, Identifiable {
         case .upkeep: "wrench.adjustable"
         }
     }
-    /// What's in it, on its tile.
-    var holds: String {
-        switch self {
-        case .capture: "Screenshot, mark up, recording, text, QR"
-        case .desk: "Clipboard, note, agents, timers"
-        case .controls: "Brightness, volume, mic, windows, switches"
-        case .upkeep: "Undo, quit, cleaner, uninstall, ports"
-        }
-    }
     /// Over its notes.
     var headline: String {
         switch self {
@@ -260,22 +251,29 @@ private struct GalleryTile: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 18) {
+            HStack(spacing: 8) {
                 ZStack {
-                    paper.rotationEffect(.degrees(picked ? -18 : -9)).offset(x: picked ? -11 : -4)
-                    paper.rotationEffect(.degrees(picked ? 18 : 9)).offset(x: picked ? 11 : 4)
+                    paper.rotationEffect(.degrees(picked ? -18 : -9)).offset(x: picked ? -7 : -4)
+                    paper.rotationEffect(.degrees(picked ? 18 : 9)).offset(x: picked ? 7 : 4)
                     paper
                     Image(systemName: group.symbol).font(.system(size: 22, weight: .medium)).foregroundStyle(Color(hex: 0x17181B))
                 }
                 .frame(width: 74)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(group.title).font(.system(size: 18, weight: .bold))
-                    Text(group.holds).font(.system(size: 13)).foregroundStyle(Paper.soft)
-                        .lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    // Its tools as points, three and three (user's ask, 2026-12-26).
+                    HStack(alignment: .top, spacing: 6) {
+                        ForEach([group.tools.prefix(3), group.tools.dropFirst(3)], id: \.first) { column in
+                            VStack(alignment: .leading, spacing: 2) {
+                                ForEach(column) { Text("• " + $0.title.lowercased()) }
+                            }
+                        }
+                    }
+                    .font(.system(size: 11.5)).foregroundStyle(Paper.soft).lineLimit(1).fixedSize()
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 18)
+            .padding(.leading, 12).padding(.trailing, 8)
             .frame(width: ToolGallery.tile.width, height: ToolGallery.tile.height)
             .background(Color(hex: 0xFBDFE0).opacity(picked ? 1 : 0.75), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .contentShape(Rectangle())
@@ -284,7 +282,7 @@ private struct GalleryTile: View {
         .scaleEffect(picked && !reduceMotion ? 1.02 : 1)
         .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.7), value: picked)
         .accessibilityLabel(group.title)
-        .accessibilityHint(group.holds)
+        .accessibilityHint(group.tools.map(\.title).joined(separator: ", "))
     }
 
     private var paper: some View {
