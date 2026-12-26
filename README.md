@@ -19,7 +19,7 @@ your screen, answers, **points at exactly what to click**, or walks you through 
 
 ## Requirements
 
-- macOS 14 or later on Apple Silicon; 16 GB of memory (24 GB recommended), about 10 GB free
+- macOS 15 or later on Apple Silicon; 16 GB of memory (24 GB recommended), about 10 GB free
 - Xcode 16 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (to build)
 - [Ollama](https://ollama.com/download) with `qwen3.5:9b`
 
@@ -38,9 +38,19 @@ has memory to spare.
 
 ### 2. Build
 
+Without an Apple certificate, make this file first: macOS otherwise closes the app as it opens, because
+its frameworks aren't signed by a team. (With one, see the note under step 3 instead.)
+
 ```sh
-xcodegen generate
-xcodebuild -scheme ClickBait -configuration Debug -destination 'platform=macOS' -derivedDataPath build/DerivedData build
+printf 'ENABLE_HARDENED_RUNTIME = NO\nOTHER_CODE_SIGN_FLAGS =\n' > Config/Local.xcconfig
+```
+
+Then:
+
+```sh
+xcodegen generate   # brew install xcodegen
+xcodebuild -scheme ClickBait -configuration Debug -destination 'platform=macOS' -derivedDataPath build/DerivedData \
+  -skipPackagePluginValidation -skipMacroValidation build
 open build/DerivedData/Build/Products/Debug/ClickBait.app
 ```
 
