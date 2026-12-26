@@ -14,8 +14,11 @@ struct NotchAgentsPage: View {
     @State private var pickedDay: Int?
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: true) { cards }
-        .scrollIndicators(.automatic)
+        // One sheet of graph paper that stays put, its zones scrolling on it (user's ask, 2026-12-26).
+        ScrollView(.vertical) { zones }
+        .scrollIndicators(.never)  // a mouse's bar would cut the rules short
+        .background { GraphSheet() }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .task {
             while !Task.isCancelled {
                 service.refresh()
@@ -25,37 +28,47 @@ struct NotchAgentsPage: View {
         }
     }
 
-    /// Every card, top to bottom (without its scroll view, to draw it to an image too).
-    var cards: some View {
+    /// Every zone, top to bottom (without its scroll view, to draw it to an image too).
+    var zones: some View {
         let summary = AgentSummary.of(service.records, period: period, prices: service.prices)
-        return VStack(spacing: 8) {
-                LiveCard()
-                HStack(spacing: 8) {
-                    LimitsCard(name: "Claude", symbol: "sparkle", color: Self.claudeColor, limits: service.claudeLimits,
-                               empty: service.loading ? "reading…" : "Claude Code isn't signed in")
-                    LimitsCard(name: "Codex", symbol: "chevron.left.forwardslash.chevron.right", color: Self.codexColor, limits: service.codexLimits,
-                               empty: service.codexLimits?.plan.map { "no limits on the \($0) plan" } ?? (service.loading ? "reading…" : "Codex not found"))
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    spending(summary)
-                    now
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                trend(summary).fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    ranked("Models", "cpu", summary.models)
-                    ranked("Projects", "folder", summary.projects)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                activity.fixedSize(horizontal: false, vertical: true)
-                resets.fixedSize(horizontal: false, vertical: true)
+        return VStack(spacing: 0) {
+            LiveZone()
+            Rule()
+            HStack(spacing: 0) {
+                LimitsZone(name: "Claude", symbol: "sparkle", color: Self.claudeColor, limits: service.claudeLimits,
+                           empty: service.loading ? "reading…" : "Claude Code isn't signed in")
+                Rule(upright: true)
+                LimitsZone(name: "Codex", symbol: "chevron.left.forwardslash.chevron.right", color: Self.codexColor, limits: service.codexLimits,
+                           empty: service.codexLimits?.plan.map { "no limits on the \($0) plan" } ?? (service.loading ? "reading…" : "Codex not found"))
             }
-            .padding(.bottom, 8)
+            .fixedSize(horizontal: false, vertical: true)
+            Rule()
+            HStack(spacing: 0) {
+                spending(summary)
+                Rule(upright: true)
+                now
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Rule()
+            trend(summary).fixedSize(horizontal: false, vertical: true)
+            Rule()
+            HStack(spacing: 0) {
+                ranked("Models", "cpu", summary.models)
+                Rule(upright: true)
+                ranked("Projects", "folder", summary.projects)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Rule()
+            activity.fixedSize(horizontal: false, vertical: true)
+            Rule()
+            resets.fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(NotchPalette.text)
+        .environment(\.colorScheme, .dark)
     }
 
     private func spending(_ summary: AgentSummary) -> some View {
-        Card {
+        Zone {
             HStack {
                 Label("Spending", systemImage: "dollarsign.circle").cardTitle()
                 Spacer()
@@ -82,7 +95,7 @@ struct NotchAgentsPage: View {
     /// each was last used.
     private var now: some View {
         let running = AgentLiveStore.shared.recent.filter { $0.working && $0.turnStarted != nil }
-        return Card {
+        return Zone {
             HStack {
                 Label("Now", systemImage: "waveform.path.ecg").cardTitle()
                 Spacer()
@@ -130,7 +143,7 @@ struct NotchAgentsPage: View {
     }
 
     private func trend(_ summary: AgentSummary) -> some View {
-        Card {
+        Zone {
             HStack {
                 Label("Trend", systemImage: "chart.bar").cardTitle()
                 Spacer()
@@ -161,7 +174,7 @@ struct NotchAgentsPage: View {
     }
 
     private func ranked(_ title: String, _ symbol: String, _ rows: [(name: String, cost: Double)]) -> some View {
-        Card {
+        Zone {
             Label(title, systemImage: symbol).cardTitle()
             let top = max(rows.first?.cost ?? 0, 0.01)
             ForEach(rows, id: \.name) { row in
@@ -181,7 +194,7 @@ struct NotchAgentsPage: View {
     private var activity: some View {
         let days = AgentActivity.of(service.records, prices: service.prices)
         let peak = max(days.days.max() ?? 0, 0.01)
-        return Card {
+        return Zone {
             HStack {
                 Label("Activity", systemImage: "square.grid.3x3.fill").cardTitle()
                 Spacer()
@@ -223,7 +236,7 @@ struct NotchAgentsPage: View {
     }
 
     private var resets: some View {
-        Card {
+        Zone {
             HStack {
                 // Codex's resets: its logo in Codex blue.
                 Label { Text("Resets") } icon: { Image(systemName: "chevron.left.forwardslash.chevron.right").foregroundStyle(Self.codexColor) }
@@ -265,7 +278,7 @@ struct NotchAgentsPage: View {
 
 /// One tool's limits: its plan, the session and the week, each with how much is used, a tick for
 /// how far through its window it is, and when it starts afresh.
-private struct LimitsCard: View {
+private struct LimitsZone: View {
     let name: String
     let symbol: String
     let color: Color
@@ -273,7 +286,7 @@ private struct LimitsCard: View {
     let empty: String
 
     var body: some View {
-        Card {
+        Zone {
             HStack {
                 // The logo in its own colour, Claude orange or Codex blue (user's ask, 2026-11-02).
                 Label { Text(name).foregroundStyle(NotchPalette.text) } icon: { Image(systemName: symbol).foregroundStyle(color) }
@@ -342,16 +355,22 @@ private struct SplitBar: View {
     }
 }
 
-private struct Card<Content: View>: View {
+/// A part of the one panel; `Rule`s part it from the others.
+private struct Zone<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) { content }
-            .foregroundStyle(NotchPalette.text)
-            .padding(12)
+            .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background { GraphSheet().clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
-            .environment(\.colorScheme, .dark)
+    }
+}
+
+private struct Rule: View {
+    var upright = false
+
+    var body: some View {
+        Rectangle().fill(.white.opacity(0.16)).frame(width: upright ? 1 : nil, height: upright ? nil : 1).accessibilityHidden(true)
     }
 }
 
@@ -362,12 +381,12 @@ private extension View {
 /// Claude Code and Codex live (user's choices, 2026-11-02, after Pulsar's): each session busy
 /// lately — its project, what it's doing now, its last steps, the files it changed with their
 /// diffs (a click opens one). Claude's in Claude orange, Codex's in Codex blue.
-private struct LiveCard: View {
+private struct LiveZone: View {
     var store = AgentLiveStore.shared
     @State private var openFile: String?
 
     var body: some View {
-        Card {
+        Zone {
             HStack {
                 Label("Live", systemImage: "dot.radiowaves.left.and.right").cardTitle()
                 Spacer()

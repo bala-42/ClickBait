@@ -110,7 +110,7 @@ The Mirror tab is now **Studio** (the tab's internal name stays `.mirror`), with
 
 **Home's calendar works (user's ask, 2026-12-25).** Days are buttons: a click, or ↑ ↓, shows that day's events and reminders in the list; ‹ › turn the month, its name goes back to today; a dot marks days with events (`MonthGrid.days`). Every day has VoiceOver words. It goes back to today when Home closes.
 
-**Agents on graph paper (user's ask, 2026-12-25).** The AI Agents page's panels, and the floating job cards and tiles, are dark charcoal ruled like graph paper (`GraphSheet`).
+**Agents on graph paper (user's ask, 2026-12-25).** The AI Agents page's panel, and the floating job cards and tiles, are dark charcoal ruled like graph paper (`GraphSheet`). The page is one panel since 2026-12-26 (user's ask: separate panels broke up the design): the sheet stays put and its zones, parted by thin rules, scroll on it.
 
 **Sharp covers (user's report, 2026-12-25).** Browsers give macOS a 150 × 83 cover. For YouTube, Deckhand draws a still of the video in its own tab (`YouTubeControl.still`: no download, not saved), and with covers allowed downloads the 1280-wide thumbnail (`thumbnails`), then the 320. A picture with too few pixels sits at its size over a blur of itself, never stretched.
 
