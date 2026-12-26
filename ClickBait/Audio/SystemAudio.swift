@@ -5,7 +5,7 @@ import CoreAudio
 import Foundation
 
 /// The Mac's audio devices and levels, straight from Core Audio, for the Volume page (user's ask,
-/// 2026-11-02, after Vorssaint's mixer): output and system-sounds devices, the main volume, the
+/// 2026-11-02): output and system-sounds devices, the main volume, the
 /// microphone and its level, and which apps are playing sound now.
 extension SystemAudio {
     struct Device: Identifiable, Equatable {
@@ -86,7 +86,7 @@ extension SystemAudio {
 
     // MARK: Apps using sound
 
-    /// Apps with sound (Core Audio clients, as Vorssaint's mixer lists them), ClickBait aside,
+    /// Apps with sound (Core Audio clients), ClickBait aside,
     /// one row each: a helper process goes to the app it belongs to (by bundle identifier
     /// prefix: "com.google.Chrome.helper" → Chrome); background processes without an app are
     /// left out. By name.

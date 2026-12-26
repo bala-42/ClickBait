@@ -3,7 +3,7 @@ import Foundation
 import Observation
 import OSLog
 
-/// The AI Agents page's data (user's ask, 2026-11-02, after Vorssaint's): Claude Code and Codex
+/// The AI Agents page's data (user's ask, 2026-11-02): Claude Code and Codex
 /// usage from their session logs on this Mac, Claude's account-wide limits from Claude Code itself
 /// (the same as /usage; the Claude app's saved record when it can't answer), Codex's plan and
 /// banked resets from its own local server. Read while the page shows; nothing is sent anywhere

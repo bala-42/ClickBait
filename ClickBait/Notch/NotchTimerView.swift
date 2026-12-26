@@ -1,7 +1,7 @@
 import ClickBaitCore
 import SwiftUI
 
-/// The Timer page (user's reference, Vorssaint's timer; colour: the teleprompter's cream): Timer
+/// The Timer page (colour: the teleprompter's cream): Timer
 /// · Pomodoro · Stopwatch, Start, the ruler of minutes and the readout.
 struct NotchTimerView: View {
     @Bindable var clock = NotchTimerClock.shared

@@ -5,7 +5,7 @@ import Observation
 import OSLog
 import SwiftUI
 
-/// Undo, a tool in Toolbox (user's ask, 2026-12-25; adapted from Veylit, MIT, see
+/// Undo, a tool in Toolbox (user's ask, 2026-12-25; adapted, see
 /// THIRD_PARTY_NOTICES.md): apps quit, and files moved, renamed or trashed in Finder, each with a
 /// way back. Off until it's turned on in its card. Names and places only, in memory only: gone
 /// after a day, or when Deckhand quits.

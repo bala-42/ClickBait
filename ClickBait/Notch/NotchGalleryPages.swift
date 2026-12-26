@@ -104,7 +104,7 @@ final class ClipboardHistory {
         if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
             entry = Entry(text: urls.map(\.lastPathComponent).joined(separator: ", "), files: urls.map(\.path), at: Date())
         } else if var text = board.string(forType: .string), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            // A link loses its tracking, on the clipboard too (user's choice, after Vorssaint's).
+            // A link loses its tracking, on the clipboard too (user's choice).
             if let clean = LinkCleaner.clean(text) {
                 text = clean
                 board.clearContents()
@@ -289,7 +289,7 @@ private struct EmptyPage: View {
 
 // MARK: Keep awake
 
-/// Keep awake (user's ask, 2026-11-02, after Vorssaint's): a tap keeps the Mac and its screen
+/// Keep awake (user's ask, 2026-11-02): a tap keeps the Mac and its screen
 /// awake for an hour, another until turned off, a third lets it sleep again — macOS's own power
 /// assertion, dropped when ClickBait quits. With the lid closed too if asked (user's ask, 2026-12-26).
 @MainActor @Observable
@@ -382,7 +382,7 @@ enum ColourText {
 
 // MARK: Health
 
-/// Health (user's ask, 2026-11-02, after Vorssaint's System page; it took Keep awake's tile):
+/// Health (user's ask, 2026-11-02; it took Keep awake's tile):
 /// CPU, GPU and memory; the battery with its health and cycles; the network both ways; free
 /// disk; their temperatures; what the Mac draws against the charger's rating; and how warm it runs. Keep awake is
 /// the cup at the top. Read every 2 s while it shows, on this Mac.

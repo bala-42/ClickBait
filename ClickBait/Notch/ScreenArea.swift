@@ -17,7 +17,7 @@ enum ScreenArea {
         return capture.image.cropping(to: crop)
     }
 
-    /// Copy text (user's ask, 2026-11-02, after Vorssaint's): a QR code's contents, else the
+    /// Copy text (user's ask, 2026-11-02): a QR code's contents, else the
     /// area's text, line by line; nil when there's nothing to read.
     static func copyableText(in image: CGImage) async -> (text: String, isCode: Bool)? {
         if let code = code(in: image) { return (code, true) }

@@ -5,7 +5,7 @@ import Foundation
 import Observation
 import OSLog
 
-/// The Volume page's state (user's ask, 2026-11-02, after Vorssaint's mixer): the apps playing
+/// The Volume page's state (user's ask, 2026-11-02): the apps playing
 /// sound, each one's volume (100% untouched: no tap), the main volume and the devices. An app is
 /// tapped only while its volume is off 100%; one that stops playing or quits loses its tap.
 @MainActor @Observable
@@ -46,8 +46,8 @@ final class AppVolumeMixer {
 
     func volume(of app: SystemAudio.PlayingApp) -> Double { volumes[app.bundleID] ?? 1 }
 
-    /// By app (bundle identifier): the output it plays to instead of the Mac's (Vorssaint's
-    /// per-app output: music on the speakers while a call uses the headset).
+    /// By app (bundle identifier): the output it plays to instead of the Mac's (music on the
+    /// speakers while a call uses the headset).
     private(set) var appOutputs: [String: String] = [:]
 
     func output(of app: SystemAudio.PlayingApp) -> String? { appOutputs[app.bundleID] }

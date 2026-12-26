@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Health page's numbers in words (user's ask, 2026-11-02, after Vorssaint's System page).
+/// The Health page's numbers in words (user's ask, 2026-11-02).
 public enum HealthFormat {
     /// "92 KB/s", "2.3 MB/s", "0 KB/s".
     public static func rate(_ bytesPerSecond: Double) -> String {

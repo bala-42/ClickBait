@@ -1,6 +1,6 @@
 import Foundation
 
-/// A copied link without its tracking (user's choice, 2026-11-02, after Vorssaint's Clean URL):
+/// A copied link without its tracking (user's choice, 2026-11-02):
 /// utm_… and the click ids ad networks and social apps add. Only when the whole copy is one
 /// web link; the rest of the link stays exactly as it was.
 public enum LinkCleaner {

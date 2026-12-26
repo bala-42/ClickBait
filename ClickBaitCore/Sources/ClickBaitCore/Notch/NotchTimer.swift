@@ -1,6 +1,6 @@
 import Foundation
 
-/// The notch's timer (user's ask, 2026-11-02, after Vorssaint's): a countdown set on a ruler of
+/// The notch's timer (user's ask, 2026-11-02): a countdown set on a ruler of
 /// minutes, Pomodoro (25 minutes of work, 5 of rest, a long 15 after every fourth), and a
 /// stopwatch. The arithmetic only; the app runs the clock.
 public enum NotchTimer {

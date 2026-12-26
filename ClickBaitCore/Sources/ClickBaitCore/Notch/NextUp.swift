@@ -1,6 +1,6 @@
 import Foundation
 
-/// Next Up (user's choice, 2026-11-02, after Pulsar's and Vorssaint's): a meeting five minutes
+/// Next Up (user's choice, 2026-11-02, after Pulsar's): a meeting five minutes
 /// before it starts, with its call link to join. Pure: which event is due, and its link.
 public enum NextUp {
     public struct Event: Equatable, Sendable {

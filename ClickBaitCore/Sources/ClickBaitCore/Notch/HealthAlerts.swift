@@ -1,6 +1,6 @@
 import Foundation
 
-/// Mac health, said by the cursor (user's choice, 2026-11-02, after Vorssaint's alerts): the
+/// Mac health, said by the cursor (user's choice, 2026-11-02): the
 /// CPU working hard for two minutes, serious heat, low disk, low battery. Each says once, then
 /// waits until it has cleared (with some room, so it doesn't flicker) and an hour has passed.
 public struct HealthAlerts: Sendable {

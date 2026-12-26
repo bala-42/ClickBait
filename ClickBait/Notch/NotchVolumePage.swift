@@ -2,7 +2,7 @@ import ClickBaitCore
 import CoreAudio
 import SwiftUI
 
-/// The Volume page in Toolbox's Controls (user's references: Vorssaint's notch mixer): the
+/// The Volume page in Toolbox's Controls (user's references): the
 /// output, a main slider, and a column per app using sound — a green dot while it plays, ⋯ for
 /// its own output, ↺ back to 100%, boost to 150% in the teleprompter's cream, 🔈 to mute — in a
 /// row that scrolls sideways; its settings: output, system sounds, microphone and its level.
@@ -45,7 +45,7 @@ struct NotchVolumePage: View {
 
     private var sliders: some View {
         // The main slider stays put; the apps, evenly spaced, scroll past it (user's reference,
-        // 2026-11-02: Vorssaint's mixer).
+        // 2026-11-02).
         HStack(alignment: .top, spacing: 16) {
             VStack(spacing: 8) {
                 Image(systemName: "speaker.wave.2.fill").font(.system(size: 13)).frame(height: 24)

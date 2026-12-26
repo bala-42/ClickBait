@@ -1,6 +1,6 @@
 import Foundation
 
-/// What an app leaves in ~/Library (user's ask, 2026-11-02, after Vorssaint's Uninstaller):
+/// What an app leaves in ~/Library (user's ask, 2026-11-02):
 /// the places named after its bundle identifier, and — only for a distinctive name — after its
 /// name. Never Apple's apps, apps in /System, or ClickBait. Everything found goes to the Trash,
 /// after asking.

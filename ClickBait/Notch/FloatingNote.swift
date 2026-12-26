@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Inventory's note in a small window over everything, full-screen apps too (a tool in Toolbox;
-/// user's ask, 2026-12-25, the idea from Veylit). The same text: either one edits it.
+/// user's ask, 2026-12-25). The same text: either one edits it.
 @MainActor @Observable
 final class FloatingNote {
     static let shared = FloatingNote()

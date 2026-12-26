@@ -3,7 +3,7 @@ import ClickBaitCore
 import Foundation
 import Observation
 
-/// The timer bubble's clock (user's ask, 2026-11-02, after Vorssaint's): a countdown set on the
+/// The timer bubble's clock (user's ask, 2026-11-02): a countdown set on the
 /// ruler, Pomodoro, or a stopwatch. Runs while the notch is closed; says so when it ends.
 @MainActor @Observable
 final class NotchTimerClock {

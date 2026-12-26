@@ -2,7 +2,7 @@ import ClickBaitCore
 import Foundation
 import OSLog
 
-/// Mac health by the cursor (user's choice, 2026-11-02, after Vorssaint's alerts): every 30 s,
+/// Mac health by the cursor (user's choice, 2026-11-02): every 30 s,
 /// the CPU's load, macOS's thermal state, free disk and the battery, judged by `HealthAlerts`.
 /// Read on this Mac; nothing is kept.
 @MainActor

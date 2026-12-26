@@ -4,7 +4,7 @@ import IOKit.ps
 import Observation
 import SwiftUI
 
-/// Devices, a tool in Toolbox (user's ask, 2026-12-25; adapted from Veylit, MIT, see
+/// Devices, a tool in Toolbox (user's ask, 2026-12-25; adapted, see
 /// THIRD_PARTY_NOTICES.md): this Mac's paired Bluetooth devices, their batteries, and connecting
 /// them. Read only while its card is open.
 struct BluetoothDevice: Identifiable, Equatable {

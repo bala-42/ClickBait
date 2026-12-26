@@ -1,6 +1,6 @@
 import Foundation
 
-/// Claude Code and Codex usage for the AI Agents page (user's ask, 2026-11-02, after Vorssaint's):
+/// Claude Code and Codex usage for the AI Agents page (user's ask, 2026-11-02):
 /// token counters read from their session logs on this Mac, priced at the providers' published
 /// API rates. Only counters, model names, times and folder names; never prompts or replies.
 public struct AgentUsageRecord: Equatable, Sendable, Codable {
@@ -136,8 +136,8 @@ public struct CodexLimits: Equatable, Sendable {
     }
 }
 
-/// The providers' published API prices, US dollars per million tokens (Vorssaint's list,
-/// GPL-3.0, `agent-prices.json`): what the usage would have cost on the API.
+/// The providers' published API prices, US dollars per million tokens (`agent-prices.json`,
+/// GPL-3.0, see THIRD_PARTY_NOTICES.md): what the usage would have cost on the API.
 public struct AgentPrices: Sendable {
     public struct Price: Equatable, Sendable {
         public let input, output, cacheRead, cacheWrite: Double

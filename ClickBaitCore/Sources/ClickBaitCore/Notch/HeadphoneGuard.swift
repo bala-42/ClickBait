@@ -1,7 +1,7 @@
 import Foundation
 
-/// Sound leaving headphones for the Mac's speakers turns down (user's ask, 2026-11-02, after
-/// Vorssaint's): unplugged or disconnected, what was private shouldn't blast into the room.
+/// Sound leaving headphones for the Mac's speakers turns down (user's ask, 2026-11-02):
+/// unplugged or disconnected, what was private shouldn't blast into the room.
 public enum HeadphoneGuard {
     public enum Output: Equatable, Sendable { case speakers, headphones, other }
     /// The level the speakers start at, at most.

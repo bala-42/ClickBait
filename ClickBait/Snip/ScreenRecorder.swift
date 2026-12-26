@@ -4,7 +4,7 @@ import OSLog
 import ScreenCaptureKit
 import SwiftUI
 
-/// Screen recording, from the Quick panel's Capture (user's ask, 2026-11-02, after Vorssaint's):
+/// Screen recording, from the Quick panel's Capture (user's ask, 2026-11-02):
 /// the screen the pointer is on, with the sound the Mac plays (not the microphone), ClickBait's
 /// own windows and blocked apps left out — ScreenCaptureKit writing straight to a movie on the
 /// Desktop. A red "● 0:12 · stop" pill at the bottom of that screen (not in the recording) stops it.

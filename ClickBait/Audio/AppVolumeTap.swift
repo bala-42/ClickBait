@@ -3,7 +3,7 @@ import CoreAudio
 import Foundation
 import OSLog
 
-/// One app's volume (user's ask, 2026-11-02, after Vorssaint's mixer, which needs no audio
+/// One app's volume (user's ask, 2026-11-02, no audio
 /// driver): a Core Audio process tap takes the app's sound (its own output muted while tapped)
 /// into a private aggregate device, and plays it out to the output at `gain` — boosted past 1
 /// through a soft limiter. Made only while the app's slider is off 100%; anything unexpected

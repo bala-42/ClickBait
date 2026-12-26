@@ -8,7 +8,7 @@ public struct FileMove: Hashable, Sendable {
 }
 
 /// Finds moves in a stream of "this file's path changed" events: macOS sends one for the old path
-/// and one for the new, sharing the file's ID (adapted from Veylit, MIT; THIRD_PARTY_NOTICES.md).
+/// and one for the new, sharing the file's ID (adapted; THIRD_PARTY_NOTICES.md).
 public struct MoveFinder: Sendable {
     private var waiting: [UInt64: (path: String, at: Date)] = [:]
     let home: String
@@ -45,7 +45,7 @@ public struct MoveFinder: Sendable {
     }
 }
 
-/// Puts a moved file back, never over another one (adapted from Veylit, MIT).
+/// Puts a moved file back, never over another one (adapted; THIRD_PARTY_NOTICES.md).
 public enum PutBack {
     public enum Failure: Error, Equatable, Sendable {
         case gone, taken, noFolder, blocked

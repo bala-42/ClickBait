@@ -1,7 +1,7 @@
 import ClickBaitCore
 import SwiftUI
 
-/// The AI Agents page (user's references: Vorssaint's AI page): Claude and Codex limits with
+/// The AI Agents page (user's references): Claude and Codex limits with
 /// their resets, spending, what's working now, the trend, models, projects, thirteen weeks of
 /// activity and Codex's banked resets (shown only). Claude in Claude's orange, Codex in Codex's
 /// blue (user's rule, 2026-11-02): the tools' own colours on their own sections.
@@ -78,7 +78,7 @@ struct NotchAgentsPage: View {
     }
 
     /// Running tasks, each with its clock since it began and its model, tokens written and cost
-    /// so far (user's ask, 2026-11-02, after Vorssaint's Now); no clock without one — then when
+    /// so far (user's ask, 2026-11-02); no clock without one — then when
     /// each was last used.
     private var now: some View {
         let running = AgentLiveStore.shared.recent.filter { $0.working && $0.turnStarted != nil }
@@ -210,7 +210,7 @@ struct NotchAgentsPage: View {
                     Text("13 weeks").font(.system(size: 12)).foregroundStyle(NotchPalette.tertiary)
                     Spacer(minLength: 4)
                     row("Active days", "\(days.activeDays)")
-                    // A picked square: its day, date and cost; else the busiest day (as Vorssaint's).
+                    // A picked square: its day, date and cost; else the busiest day.
                     if let picked = pickedDay {
                         let date = Calendar.current.date(byAdding: .day, value: picked - 90, to: Calendar.current.startOfDay(for: Date())) ?? Date()
                         row(date.formatted(.dateTime.weekday(.wide)), "\(date.formatted(.dateTime.month(.abbreviated).day())) · \(days.days[picked].formatted(.currency(code: "USD")))")
