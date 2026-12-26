@@ -456,6 +456,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let self else { return }
                     self.notchChat.ask(about: [URL(fileURLWithPath: String(order.dropFirst(4)))])
                     self.notch.showLookup()
+                } else if order.hasPrefix("use:") {
+                    // "use:qr": a tool clicked; "use:" ends a box being waited for.
+                    if let card = ToolCard(rawValue: String(order.dropFirst(4))) { self?.notch.model.use(card) } else { WatchAreaPicker.finish(nil) }
+                } else if order.hasPrefix("mark:") {  // "mark:/a.png" opens it in Mark up; "mark:" closes
+                    if order.count > 5 { MarkupWindow.shared.open(URL(fileURLWithPath: String(order.dropFirst(5)))) } else { MarkupWindow.shared.close() }
                 } else { self?.notch.debugLive(order) }
             }
         }
@@ -1113,6 +1118,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nextUp.start()
         UndoHistory.shared.start()
         ToolHooks.say = { [weak self] text in self?.overlay.showJobResult(text, tone: .idle, force: true) }
+        ToolHooks.allow = { [weak self] kind in self?.permissions.request(kind) }
+        ToolHooks.paste = { [weak self] text in
+            guard let self else { return }
+            guard AXInspector.isTrusted else {  // macOS drops the ⌘V without it
+                Clipboard.copy(text)
+                overlay.showJobResult("copied · ⌘V to paste", tone: .idle, force: true)
+                return
+            }
+            notch.makeRoom()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))  // the keyboard back with the app in front
+                Clipboard.paste(text)
+            }
+        }
         ScreenRecorder.shared.onSaved = { [weak self] file in
             self?.overlay.showJobResult("saved the recording ✓ on the Desktop", tone: .action, force: true)
             NSWorkspace.shared.activateFileViewerSelecting([file])
@@ -1137,6 +1156,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .note:
                 notch.makeRoom()
                 FloatingNote.shared.toggle(notch.model.note)
+            case .markup:
+                guard let file = Screenshots.latest() else { return ToolHooks.say("take a screenshot first, then mark it up") }
+                notch.makeRoom()
+                MarkupWindow.shared.open(file)
             }
         }
         ToolHooks.snipWatch = { [weak self] in
@@ -1156,6 +1179,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.notch.showWatch()
                 }
             }
+        }
+        WatchAreaPicker.dragHint = { [weak self] on in
+            if on { self?.overlay.showReadyNote("click and drag", for: .seconds(120)) } else { self?.overlay.clearShortAnswer() }
         }
         ToolHooks.capture = { [weak self] tool in
             guard let self else { return }
@@ -1189,6 +1215,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         let words = found.text.split(whereSeparator: \.isWhitespace).count
                         self.overlay.showJobResult(found.isCode ? "copied the code: \(found.text.prefix(40))" : "copied \(words == 1 ? "1 word" : "\(words) words") ✓",
                                                    tone: .action, force: true)
+                    }
+                }
+            case .qr:
+                WatchAreaPicker.pick(hint: "Drag a box round the QR code  ·  Esc to cancel") { [weak self] area in
+                    guard let self, let area else { return }
+                    Task { @MainActor in
+                        guard let image = await ScreenArea.picture(of: area, blocklist: self.settings.blocklist), let code = ScreenArea.code(in: image) else {
+                            self.overlay.showJobResult("no QR code there", tone: .error, force: true)
+                            return
+                        }
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(code, forType: .string)
+                        guard let link = ScreenArea.link(in: code) else {
+                            self.overlay.showJobResult("copied the code: \(code.prefix(40))", tone: .action, force: true)
+                            return
+                        }
+                        self.confirm.show("copied the link. open \(link.site)?", at: self.overlay.companionTopLeft, confirm: "open", cancel: "no",
+                                          hint: nil, tone: .idle) { yes in if yes { NSWorkspace.shared.open(link.url) } }
                     }
                 }
             case .colour:

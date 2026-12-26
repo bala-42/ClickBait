@@ -15,6 +15,10 @@ enum ToolHooks {
     static var snipWatch: () -> Void = {}
     /// A pill by the cursor (set by the app delegate).
     static var say: (String) -> Void = { _ in }
+    /// Text into the app in front, as plain text (set by the app delegate).
+    static var paste: (String) -> Void = { _ in }
+    /// macOS's own question for a permission (set by the app delegate).
+    static var allow: (PermissionKind) -> Void = { _ in }
 }
 
 // MARK: Clipboard
@@ -152,6 +156,7 @@ struct ClipboardPage: View {
     @Bindable var history = ClipboardHistory.shared
     @State private var copied: UUID?
     @State private var search = ""
+    @State var showsSnippets = false
 
     /// All of it, pinned first, in a list that scrolls (user's report, 2026-11-04: only six showed,
     /// and Clear fell off the bottom).
@@ -161,6 +166,19 @@ struct ClipboardPage: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button("Copied") { showsSnippets = false }.buttonStyle(PaperButtonStyle(selected: !showsSnippets, compact: true))
+                    .accessibilityAddTraits(showsSnippets ? [] : .isSelected)
+                Button("Snippets") { showsSnippets = true }.buttonStyle(PaperButtonStyle(selected: showsSnippets, compact: true))
+                    .accessibilityAddTraits(showsSnippets ? .isSelected : [])
+            }
+            if showsSnippets { SnippetList() } else { copies }
+        }
+        .foregroundStyle(NotchPalette.text)
+    }
+
+    private var copies: some View {
         Group {
             if history.entries.isEmpty {
                 EmptyPage(symbol: "doc.on.clipboard", text: "What you copy shows up here, kept on this Mac. Links lose their tracking.")
@@ -186,7 +204,6 @@ struct ClipboardPage: View {
                 }
             }
         }
-        .foregroundStyle(NotchPalette.text)
     }
 
     private func row(_ entry: ClipboardHistory.Entry) -> some View {
@@ -213,6 +230,15 @@ struct ClipboardPage: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            if entry.files.isEmpty, let text = entry.text {
+                Button { ToolHooks.paste(text) } label: { Image(systemName: "text.insert").foregroundStyle(NotchPalette.tertiary) }
+                    .buttonStyle(.plain).help("Paste as plain text").accessibilityLabel("Paste as plain text")
+                Button {
+                    Snippets.shared.add(text)
+                    showsSnippets = true
+                } label: { Image(systemName: "text.badge.plus").foregroundStyle(NotchPalette.tertiary) }
+                    .buttonStyle(.plain).help("Save as a snippet").accessibilityLabel("Save as a snippet")
+            }
             Button { history.togglePin(entry) } label: {
                 Image(systemName: entry.pinned ? "pin.fill" : "pin").foregroundStyle(entry.pinned ? Paper.pen : NotchPalette.tertiary)
             }
@@ -467,4 +493,4 @@ struct HealthPage: View {
 
 // MARK: Capture
 
-enum CaptureTool: String { case screenshot, recording, text, colour }
+enum CaptureTool: String { case screenshot, recording, text, qr, colour }

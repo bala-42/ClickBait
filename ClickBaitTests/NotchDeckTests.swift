@@ -150,7 +150,7 @@ struct NotchDeckTests {
             #expect(NotchTimerClock.shared.mode == card.clock)
         }
         NotchTimerClock.shared.choose(.timer)
-        #expect(used == ["screenshot", "recording", "text", "colour", "note", "cleaning"])
+        #expect(used == ["screenshot", "recording", "text", "colour", "note", "cleaning", "qr", "markup"])
         model.use(.group(.capture))
         #expect(model.fan == .capture && !model.showsGallery)
         model.browse(.home)
@@ -340,7 +340,8 @@ struct NotchDeckTests {
         #expect(model.toolKey(x: 1, y: 0) && model.picked == .tool(.brightness))
         #expect(model.toolKey(x: 1, y: 0) && model.picked == .tool(.volume))
         for _ in 0..<4 { _ = model.toolKey(x: 1, y: 0) }
-        #expect(model.picked == .tool(.devices))
+        #expect(model.picked == .tool(.mic))  // the end of the first row
+        #expect(model.toolKey(x: -1, y: 0) && model.toolKey(x: 0, y: 1) && model.picked == .tool(.windows))
         model.use(.group(.desk))
         #expect(model.toolKey(x: 1, y: 0) && model.toolKey(x: 0, y: 1) && model.picked == .tool(.timer))
         #expect(model.toolKey(x: 1, y: 0) && model.toolKey(x: 0, y: -1) && model.picked == .tool(.note))
@@ -483,6 +484,30 @@ struct NotchDeckTests {
             if let clock = card.clock { NotchTimerClock.shared.choose(clock) }
             try #require(notch.snapshot(.expanded, tab: .toolbox, tool: .kit(card))).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "tools-\(card).png"))
         }
+        #expect(!QuitAppsPage.open().contains { ["com.apple.finder", Bundle.main.bundleIdentifier].contains($0.bundleIdentifier) })
+        let ports = [PortProgram(id: 901, path: "/opt/homebrew/bin/node", name: "node", folder: "my-site", ports: [3000]),
+                     PortProgram(id: 902, path: "/opt/homebrew/bin/postgres", name: "postgres", folder: nil, ports: [5432]),
+                     PortProgram(id: 903, path: "/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter", name: "Control Centre", folder: nil, ports: [5000, 7000])]
+        #expect(ports.map(\.mayStop) == [true, true, false])
+        let kept = folder.appending(path: "snippets-\(UUID()).json"), snippets = Snippets(file: kept)
+        defer { try? FileManager.default.removeItem(at: kept) }
+        for text in ["12 Example Road", " Best wishes,\nSam ", "12 Example Road", "  "] { snippets.add(text) }
+        #expect(snippets.all.map(\.text) == ["Best wishes,\nSam", "12 Example Road"])
+        #expect(Snippets(file: kept).all == snippets.all)  // there after a restart
+        let grids = try WindowGrid.allCases.map { grid in
+            let defaults = try #require(UserDefaults(suiteName: "ClickBaitTests-windows-\(grid)"))
+            defaults.set(grid.rawValue, forKey: "windowsGrid")
+            let page = WindowsPage(app: .current, allowed: true, pointed: .init(screen: 0, place: grid.places(tall: false)[1]))
+            return ("windows-\(grid)", AnyView(page.defaultAppStorage(defaults)))
+        }
+        for (name, page) in [("ports", AnyView(PortsPage(programs: ports))), ("switches-ask", AnyView(SwitchesPage(asking: true))),
+                             ("snippets", AnyView(SnippetList(snippets: snippets)))] + grids {
+            let view = NSHostingView(rootView: page.padding(20).frame(width: DeckLayout.card.width, height: DeckLayout.card.height - 59).background(Color(hex: 0xF4B8BB)))
+            view.appearance = NSAppearance(named: .aqua)
+            view.frame = CGRect(x: 0, y: 0, width: DeckLayout.card.width, height: DeckLayout.card.height - 59)
+            view.layoutSubtreeIfNeeded()
+            try view.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "batch-\(name).png"))
+        }
         let apps = AppRemover.installed()
         #expect(!apps.contains { $0.url.path.hasPrefix("/System/") || Bundle(url: $0.url)?.bundleIdentifier?.hasPrefix("com.apple.") == true })
         let plan = AppRemover.Plan(app: URL(fileURLWithPath: "/Applications/Example.app"), name: "Example", bundleID: "org.example.app",
@@ -494,6 +519,24 @@ struct NotchDeckTests {
             view.layoutSubtreeIfNeeded()
             try view.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "uninstall-\(name).png"))
         }
+    }
+
+    /// A real server of our own: found by its port, then stopped.
+    @Test func aServerIsFoundByItsPortAndStopped() async throws {
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+        server.arguments = ["-lk", "127.0.0.1", "48731"]
+        try server.run()
+        defer { if server.isRunning { server.terminate() } }
+        var found: PortProgram?
+        for _ in 0..<20 where found == nil {
+            try await Task.sleep(for: .milliseconds(100))
+            found = await PortProgram.listening()?.first { $0.ports.contains(48731) }
+        }
+        let program = try #require(found)
+        #expect(program.id == server.processIdentifier && program.name == "nc" && program.mayStop)
+        #expect(await program.stop())
+        #expect(!server.isRunning)
     }
 
     @Test func theRowStopsAtEitherEnd() throws {

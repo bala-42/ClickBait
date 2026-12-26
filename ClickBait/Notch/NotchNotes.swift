@@ -20,7 +20,9 @@ enum NoteLayout {
     /// be thrown (the last, the first, then the ones between), and its size.
     static func place(_ index: Int, of count: Int) -> Place {
         let turn = index == count - 1 ? 0 : index == 0 ? 1 : Double(count - index), last = index == count - 1
-        let across = across(count), column = CGFloat(index % across) - CGFloat(across - 1) / 2
+        let across = across(count)
+        // A short second row is centred under the first.
+        let row = min(across, count - index / across * across), column = CGFloat(index % across) - CGFloat(row - 1) / 2
         guard count > across else {
             let spots: [(CGFloat, Double)] = [(136, 3), (156, 5), (142, -3), (150, -4)], spot = last ? spots[3] : spots[index]
             return (column * 300, spot.0, spot.1, turn, 1)
@@ -43,7 +45,7 @@ extension ToolCard {
                            "A picture, saved", "On the Desktop, or your screenshot folder")
         case .recording: ("Record what's on screen", "with its sound", ["Click, and it starts", "Come back here to stop it"],
                           "A video, saved", "On the Desktop")
-        case .text: ("Copy words you can't select", "QR codes too", ["Drag a box round the words", "Photos and videos work too"],
+        case .text: ("Copy words you can't select", "in photos and videos", ["Drag a box round the words", "Let go"],
                      "The words, copied", "Paste them anywhere")
         case .colour: ("Pick a colour off the screen", "any pixel", ["Point at the colour", "Click to take it"],
                        "Its HEX code, copied", "Like #2F56C8")
@@ -57,8 +59,22 @@ extension ToolCard {
                          "A clean Mac", "And nothing typed by accident")
         case .uninstall: ("Remove an app properly", "leftovers too", ["Choose the app", "See what it left behind", "Say yes to move it all"],
                           "All of it in the Trash", "Put it back if you change your mind")
-        case .clipboard: ("Find something you copied", "pictures too", ["Type a word to search", "Click one to copy it again"],
-                          "It's ready to paste", "Pin the ones you reuse")
+        case .qr: ("Read a QR code on screen", "no phone needed", ["Drag a box round the code", "Say yes to open its link"],
+                   "What it says, copied", "It never opens by itself")
+        case .switches: ("Flip the everyday switches", "all in one place", ["Dark Mode, Wi-Fi, desktop icons", "Eject disks, lock, empty the Trash"],
+                         "Done in one click", "The Trash asks first")
+        case .quit: ("Quit the apps you're done with", "one or all", ["See what's open", "Quit one, or all but the front one"],
+                     "A quieter Mac", "Unsaved work still asks you")
+        case .ports: ("See what's using a port", "like 3000 or 8080", ["Find the port and who has it", "Press Stop, then Yes"],
+                      "The port, free again", "macOS's own stay as they are")
+        case .windows: ("Put a window where you want", "halves to sixths", ["Bring the window to the front", "Click a part of the little screen"],
+                        "It fits exactly there", "On your other display too")
+        case .markup: ("Draw on your last screenshot", "and hide the private bits", ["Arrow, box, blur or crop", "Copy it, or save it"],
+                       "A picture that explains itself", "Your original stays as it was")
+        case .cleaner: ("Clear out what apps pile up", "gigabytes, often", ["See what's big, by app", "Tick what can go", "Say yes to move it"],
+                        "All of it in the Trash", "Never by itself")
+        case .clipboard: ("Find something you copied", "pictures too", ["Click a copy to copy it again", "Click a snippet to paste it"],
+                          "It's ready to paste", "Snippets hold what you reuse")
         case .note: ("Keep a note over any app", "it stays on top", ["Write whatever you like", "Put it where you want", "Click here again to hide it"],
                      "A note always in sight", "The same one as Inventory's")
         case .timer: ("Count down to a ring", "up to 3 hours", ["Slide to the minutes", "Press Start"],
@@ -383,6 +399,39 @@ private struct ToolSketch: View {
         case .uninstall:
             let bin = line((25, 19), (30, 61), (59, 61), (64, 18.5), closed: true)
             return ([(bin, pink)], all(bin, line((18, 18), (70, 17)), line((36, 16), (37, 8), (52, 7.5), (53, 16)), line((38, 28), (40, 52)), line((50.5, 28), (49.5, 52))), (Path(), red))
+        case .qr:
+            let corners = [(8, 6), (54, 6), (8, 42)].map { CGPoint(x: $0.0, y: $0.1) }
+            let frames = corners.reduce(into: Path()) { path, at in
+                path.addPath(line((at.x, at.y), (at.x + 19, at.y + 0.5), (at.x + 18.5, at.y + 18), (at.x + 0.5, at.y + 18.5), closed: true))
+            }
+            let dots = corners.reduce(into: Path()) { $0.addPath(line(($1.x + 8, $1.y + 9), ($1.x + 11, $1.y + 9))) }
+            return ([(frames, sky)], all(frames, dots, line((36, 8), (43, 8)), line((40, 20), (40, 30)), line((8, 33), (24, 33)), line((36, 42), (36, 60))),
+                    (all(line((50, 44), (62, 44)), line((72, 40), (72, 50)), line((50, 58), (56, 58)), line((66, 60), (76, 60))), green))
+        case .switches:
+            let top = Path(roundedRect: CGRect(x: 16, y: 5, width: 54, height: 24), cornerRadius: 12)
+            let bottom = Path(roundedRect: CGRect(x: 16, y: 38, width: 54, height: 24), cornerRadius: 12)
+            return ([(top, 0xCDEBD3), (bottom, pink)], all(top, bottom, ring(28, 50, 7)), (ring(58, 17, 7), green))
+        case .quit:
+            let window = line((6, 9), (73, 7), (74, 57), (5, 59), closed: true)
+            return ([(window, cream)], all(window, line((6, 21), (73, 20)), line((14, 15), (17, 15)), line((23, 14.5), (26, 14.5))),
+                    (all(line((30, 30), (50, 49)), line((50, 30), (30, 49))), red))
+        case .ports:
+            let plug = line((9, 21), (34, 20), (35, 46), (9, 47), closed: true)
+            return ([(plug, sky)], all(plug, line((34, 27), (45, 27)), line((34, 39), (45, 39)), line((2, 33), (9, 33)),
+                                       line((82, 14), (57, 14), (57, 53), (82, 53))), (all(line((64, 27), (72, 27)), line((64, 39), (72, 39))), green))
+        case .windows:
+            let screen = line((5, 6), (82, 5), (83, 50), (4, 51), closed: true)
+            return ([(line((5, 6), (43, 6), (43, 51), (4, 51), closed: true), sky), (line((45, 6), (82, 5), (82, 27), (45, 28), closed: true), cream)],
+                    all(screen, line((44, 6), (43.5, 50)), line((44, 28), (82, 27.5)), line((30, 61), (58, 60.5))), (line((14, 28), (21, 36), (33, 19)), green))
+        case .markup:
+            let picture = line((6, 12), (70, 10), (71, 58), (5, 60), closed: true)
+            return ([(picture, sky), (line((14, 40), (34, 40), (34, 51), (14, 51), closed: true), cream)],
+                    all(picture, line((14, 40), (34, 40), (34, 51), (14, 51), closed: true), line((14, 20), (30, 20))),
+                    (all(line((42, 46), (78, 8)), line((64, 10), (78, 8), (77, 22))), red))
+        case .cleaner:
+            let brush = line((30, 38), (58, 36), (65, 60), (22, 61), closed: true)
+            return ([(brush, 0xFFE08A)], all(brush, line((44, 36), (46, 5)), line((35, 50), (33, 60)), line((45, 49), (45, 60)), line((54, 49), (56, 59))),
+                    (all(line((74, 14), (74, 26)), line((68, 20), (80, 20)), line((13, 24), (13, 34)), line((8, 29), (18, 29))), 0x2C8BE8))
         case .clipboard:
             let board = line((17, 9), (70, 8), (71, 62), (16, 63), closed: true)
             let clip = line((33, 3), (54, 3), (55, 14), (32, 14), closed: true)

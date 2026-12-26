@@ -98,13 +98,11 @@ enum ActionExecutor {
             return on ? "Wi-Fi on" : "Wi-Fi off"
 
         case .lockScreen:
-            // The standard ⌃⌘Q "Lock Screen" shortcut.
-            let source = CGEventSource(stateID: .hidSystemState)
-            for isDown in [true, false] {
-                let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_Q), keyDown: isDown)
-                event?.flags = [.maskCommand, .maskControl]
-                event?.post(tap: .cghidEventTap)
-            }
+            // Typing ⌃⌘Q needs Accessibility, and did nothing without it; the Apple menu's own lock needs no permission.
+            typealias Lock = @convention(c) () -> Int32
+            guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/login", RTLD_LAZY),
+                  let found = dlsym(handle, "SACLockScreenImmediate"), unsafeBitCast(found, to: Lock.self)() == 0
+            else { throw ActionExecutionError.script("the screen didn't lock") }
             return "Locked"
 
         case .sleepDisplay:
@@ -365,13 +363,34 @@ enum Screenshots {
             process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             process.arguments = ["-i", kind == .area ? "-s" : "-W", file.path]
             try process.run()
+            // Its picker is macOS's, so the press that starts the box is watched for: the pill is gone before the picture.
+            let hint = kind == .area ? Task { @MainActor in
+                WatchAreaPicker.dragHint(true)
+                while !Task.isCancelled, NSEvent.pressedMouseButtons == 0 { try? await Task.sleep(for: .milliseconds(30)) }
+                WatchAreaPicker.dragHint(false)
+            } : nil
             await withCheckedContinuation { continuation in
                 process.terminationHandler = { _ in continuation.resume() }
             }
+            hint?.cancel()
+            await hint?.value
             guard FileManager.default.fileExists(atPath: file.path) else { return "Screenshot cancelled" }
         }
+        last = file
         let place = folder.standardizedFileURL == (try? Places.url(for: .desktop))?.standardizedFileURL ? "the Desktop" : folder.lastPathComponent
         return "Saved a screenshot to \(place)"
+    }
+
+    @MainActor private static var last: URL?
+
+    /// The last one taken here, else the newest in the folder (macOS's own ⇧⌘4).
+    @MainActor static func latest() -> URL? {
+        if let last, FileManager.default.fileExists(atPath: last.path) { return last }
+        func made(_ url: URL) -> Date { (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast }
+        // shortcut: macOS's English name for them; read their Spotlight mark if another language is ever needed
+        return ((try? FileManager.default.contentsOfDirectory(at: saveFolder(), includingPropertiesForKeys: [.creationDateKey])) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("Screenshot") && ["png", "jpg", "jpeg", "heic"].contains($0.pathExtension.lowercased()) }
+            .max { made($0) < made($1) }
     }
 
     /// The folder set in the Screenshot app's Options, or the Desktop.

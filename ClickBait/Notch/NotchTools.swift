@@ -60,7 +60,7 @@ private struct LevelBar: View {
     }
 }
 
-enum ToolAction { case cleaning, note }
+enum ToolAction { case cleaning, note, markup }
 
 /// Cleaning mode (Tools), in the notch (user's choice, 2026-11-03: not the whole screen): the
 /// keyboard locked, and clicks and scrolling anywhere but the notch (`InputInterceptor.lockKeys`),
@@ -146,13 +146,17 @@ enum AppRemover {
 
     /// Those in the Applications folders and one folder down, by name.
     nonisolated static func installed() -> [Installed] {
+        applications().filter { AppLeftovers.removable(bundleID: Bundle(url: $0)?.bundleIdentifier, path: $0.resolvingSymlinksInPath().path) }
+            .map { Installed(url: $0, name: $0.deletingPathExtension().lastPathComponent, icon: icon($0)) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    nonisolated static func applications() -> [URL] {
         let files = FileManager.default
         func inside(_ folder: URL) -> [URL] { (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? [] }
         let top = [URL(fileURLWithPath: "/Applications"), files.homeDirectoryForCurrentUser.appending(path: "Applications")].flatMap(inside)
         let all = top + top.filter { $0.pathExtension.isEmpty && $0.hasDirectoryPath }.flatMap(inside)
-        return all.filter { $0.pathExtension == "app" && AppLeftovers.removable(bundleID: Bundle(url: $0)?.bundleIdentifier, path: $0.resolvingSymlinksInPath().path) }
-            .map { Installed(url: $0, name: $0.deletingPathExtension().lastPathComponent, icon: icon($0)) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return all.filter { $0.pathExtension == "app" }
     }
 
     /// Drawn here, off the main thread: sixteen at once stopped the card growing.

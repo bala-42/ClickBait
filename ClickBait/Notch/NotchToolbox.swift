@@ -6,11 +6,12 @@ import SwiftUI
 enum ToolCard: String, CaseIterable, Identifiable {
     case clipboard, screenshot, recording, text, colour, timer, pomodoro, stopwatch, note
     case undo, devices, agents, brightness, volume, mic, cleaning, uninstall
+    case qr, switches, quit, ports, windows, markup, cleaner
 
     var id: String { rawValue }
 
     /// Opens in the middle; the others act on a click.
-    var opens: Bool { [.clipboard, .timer, .pomodoro, .stopwatch, .undo, .devices, .agents, .brightness, .volume, .uninstall].contains(self) }
+    var opens: Bool { [.clipboard, .timer, .pomodoro, .stopwatch, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner].contains(self) }
     /// The timer page's mode it opens on.
     var clock: NotchTimer.Mode? { NotchTimer.Mode(rawValue: rawValue) }
 
@@ -33,6 +34,13 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .mic: "Mute mic"
         case .cleaning: "Cleaning mode"
         case .uninstall: "Uninstall an app"
+        case .qr: "QR code"
+        case .switches: "Switches"
+        case .quit: "Quit apps"
+        case .ports: "Ports"
+        case .windows: "Windows"
+        case .markup: "Mark up"
+        case .cleaner: "Cleaner"
         }
     }
 
@@ -55,13 +63,20 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .mic: "mic"
         case .cleaning: "keyboard"
         case .uninstall: "trash"
+        case .qr: "qrcode"
+        case .switches: "switch.2"
+        case .quit: "xmark.app"
+        case .ports: "network"
+        case .windows: "rectangle.split.2x2"
+        case .markup: "pencil.tip.crop.circle"
+        case .cleaner: "bubbles.and.sparkles"
         }
     }
 
     /// On its tile, or its note's strip.
     var kind: String {
         switch self {
-        case .clipboard: "What you copied"
+        case .clipboard: "Copies & snippets"
         case .screenshot: "Picture"
         case .recording: "Video"
         case .text: "Words"
@@ -78,6 +93,13 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .mic: "Every app"
         case .cleaning: "Keyboard lock"
         case .uninstall: "To the Trash"
+        case .qr: "Codes"
+        case .switches: "On & off"
+        case .quit: "Open now"
+        case .ports: "Local servers"
+        case .windows: "Side by side"
+        case .markup: "Last screenshot"
+        case .cleaner: "Caches & logs"
         }
     }
 
@@ -113,27 +135,27 @@ enum ToolGroup: String, CaseIterable, Identifiable {
     /// What's in it, on its tile.
     var holds: String {
         switch self {
-        case .capture: "Screenshot, recording, text, colour"
+        case .capture: "Screenshot, mark up, recording, text, QR"
         case .desk: "Clipboard, note, agents, timers"
-        case .controls: "Brightness, volume, mic, devices"
-        case .upkeep: "Undo, cleaning, uninstall"
+        case .controls: "Brightness, volume, mic, windows, switches"
+        case .upkeep: "Undo, quit, cleaner, uninstall, ports"
         }
     }
     /// Over its notes.
     var headline: String {
         switch self {
-        case .capture: "4 ways to grab your screen"
+        case .capture: "6 ways to grab your screen"
         case .desk: "6 things to keep at hand"
-        case .controls: "4 things to turn up, down or off"
-        case .upkeep: "3 ways to keep this Mac tidy"
+        case .controls: "6 things to change in a click"
+        case .upkeep: "6 ways to keep this Mac tidy"
         }
     }
     var tools: [ToolCard] {
         switch self {
-        case .capture: [.screenshot, .recording, .text, .colour]
+        case .capture: [.screenshot, .recording, .text, .markup, .qr, .colour]
         case .desk: [.clipboard, .note, .agents, .timer, .pomodoro, .stopwatch]
-        case .controls: [.brightness, .volume, .mic, .devices]
-        case .upkeep: [.undo, .cleaning, .uninstall]
+        case .controls: [.brightness, .volume, .mic, .switches, .windows, .devices]
+        case .upkeep: [.undo, .quit, .cleaning, .uninstall, .cleaner, .ports]
         }
     }
 }
@@ -162,15 +184,17 @@ extension NotchController.Model {
     func use(_ card: ToolCard) {
         picked = nil
         switch card {
-        case .clipboard, .undo, .devices, .agents, .brightness, .volume, .uninstall: tool = .kit(card)
+        case .clipboard, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner: tool = .kit(card)
         case .timer, .pomodoro, .stopwatch:
             // One clock: a running one is shown, not stopped (its page's tabs change it).
             if let mode = card.clock, !NotchTimerClock.shared.running { NotchTimerClock.shared.choose(mode) }
             tool = .kit(card)
         case .note: ToolHooks.tool(.note)
+        case .markup: ToolHooks.tool(.markup)
         case .screenshot: ToolHooks.capture(.screenshot)
         case .recording: ToolHooks.capture(.recording)
         case .text: ToolHooks.capture(.text)
+        case .qr: ToolHooks.capture(.qr)
         case .colour: ToolHooks.capture(.colour)
         case .cleaning: ToolHooks.tool(.cleaning)
         case .mic:
@@ -284,6 +308,11 @@ struct ToolPage: View {
         case .brightness: BrightnessPage()
         case .volume: NotchVolumePage()
         case .uninstall: UninstallPage()
+        case .switches: SwitchesPage()
+        case .quit: QuitAppsPage()
+        case .ports: PortsPage()
+        case .windows: WindowsPage()
+        case .cleaner: CleanerPage()
         default: EmptyView()  // acts on a click
         }
     }

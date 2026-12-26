@@ -20,12 +20,24 @@ enum ScreenArea {
     /// Copy text (user's ask, 2026-11-02, after Vorssaint's): a QR code's contents, else the
     /// area's text, line by line; nil when there's nothing to read.
     static func copyableText(in image: CGImage) async -> (text: String, isCode: Bool)? {
+        if let code = code(in: image) { return (code, true) }
+        let text = await TextReader.read(image).map(\.text).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : (text, false)
+    }
+
+    /// What the QR code there says.
+    static func code(in image: CGImage) -> String? {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
         try? VNImageRequestHandler(cgImage: image).perform([request])
-        if let code = request.results?.first?.payloadStringValue, !code.isEmpty { return (code, true) }
-        let text = await TextReader.read(image).map(\.text).joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : (text, false)
+        return request.results?.lazy.compactMap(\.payloadStringValue).first { !$0.isEmpty }
+    }
+
+    /// The web page a code points to, and the site to name before opening it: anything else is only copied.
+    static func link(in code: String) -> (url: URL, site: String)? {
+        guard let url = URL(string: code.trimmingCharacters(in: .whitespacesAndNewlines)), let scheme = url.scheme?.lowercased(),
+              ["http", "https"].contains(scheme), let site = url.host(percentEncoded: true), !site.isEmpty else { return nil }
+        return (url, site)
     }
 }
 
@@ -34,6 +46,9 @@ enum ScreenArea {
 enum WatchAreaPicker {
     private static var panels: [NSPanel] = []
     private static var done: ((CGRect?) -> Void)?
+    /// "click and drag" by the pointer (user's ask, 2026-12-26): true while a box is waited for, false once
+    /// the mouse is pressed or it's over (set by the app delegate).
+    static var dragHint: (Bool) -> Void = { _ in }
 
     /// `hint`: what to do, near the top of each screen until the drag starts.
     static func pick(hint: String? = nil, _ completion: @escaping (CGRect?) -> Void) {
@@ -43,7 +58,7 @@ enum WatchAreaPicker {
             let panel = PickerPanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.isOpaque = false
             panel.backgroundColor = .clear
-            panel.level = .screenSaver
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)  // the companion and its pill over the dimming
             panel.ignoresMouseEvents = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             panel.contentView = PickerView(frame: CGRect(origin: .zero, size: screen.frame.size), screenOrigin: screen.frame.origin, hint: hint)
@@ -52,6 +67,7 @@ enum WatchAreaPicker {
             return panel
         }
         NSCursor.crosshair.push()
+        dragHint(true)
     }
 
     static func finish(_ area: CGRect?) {
@@ -59,6 +75,7 @@ enum WatchAreaPicker {
         if !panels.isEmpty { NSCursor.pop() }
         panels.forEach { $0.orderOut(nil) }
         panels = []
+        dragHint(false)
         let completion = done
         done = nil
         completion?(area)
@@ -83,7 +100,7 @@ enum WatchAreaPicker {
         override var acceptsFirstResponder: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func keyDown(with event: NSEvent) { if event.keyCode == 53 { WatchAreaPicker.finish(nil) } }
-        override func mouseDown(with event: NSEvent) { start = convert(event.locationInWindow, from: nil); current = start; needsDisplay = true }
+        override func mouseDown(with event: NSEvent) { WatchAreaPicker.dragHint(false); start = convert(event.locationInWindow, from: nil); current = start; needsDisplay = true }
         override func mouseDragged(with event: NSEvent) { current = convert(event.locationInWindow, from: nil); needsDisplay = true }
         override func mouseUp(with event: NSEvent) {
             guard let box = box, box.width > 12, box.height > 8 else { WatchAreaPicker.finish(nil); return }

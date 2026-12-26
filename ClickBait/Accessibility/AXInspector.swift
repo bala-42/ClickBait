@@ -344,6 +344,22 @@ enum AXInspector {
         return nil
     }
 
+    /// Puts the app's front window at `frame` (Quartz); nil when done, else why not.
+    static func moveFrontWindow(of pid: pid_t, to frame: Rect) -> String? {
+        guard isTrusted else { return "needs Accessibility to be moved" }
+        let app = element(appElement(pid))
+        guard let window = app.element(kAXFocusedWindowAttribute) ?? app.children(kAXWindowsAttribute).first(where: { $0.bool(kAXMinimizedAttribute) != true })
+        else { return "has no window to move" }
+        guard window.bool("AXFullScreen") != true else { return "is in full screen, leave that first" }
+        var origin = CGPoint(x: frame.x, y: frame.y), size = CGSize(width: frame.width, height: frame.height)
+        guard let position = AXValueCreate(.cgPoint, &origin), let extent = AXValueCreate(.cgSize, &size) else { return "didn't move" }
+        // Smaller first, then there, then its size again: macOS holds a window to the screen it's on.
+        AXUIElementSetAttributeValue(window.ref, kAXSizeAttribute as CFString, extent)
+        let moved = AXUIElementSetAttributeValue(window.ref, kAXPositionAttribute as CFString, position)
+        AXUIElementSetAttributeValue(window.ref, kAXSizeAttribute as CFString, extent)
+        return moved == .success ? nil : "doesn't let its window be moved"
+    }
+
     @discardableResult
     static func raiseHomeWindow(pid: pid_t, title: String?, frame: Rect?) -> HomeReturn {
         guard isTrusted, title != nil || frame != nil else { return .none }

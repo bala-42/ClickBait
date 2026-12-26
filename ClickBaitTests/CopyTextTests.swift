@@ -31,4 +31,29 @@ struct CopyTextTests {
         let found = try #require(await ScreenArea.copyableText(in: image))
         #expect(found.isCode && found.text == "https://clickbait.example/qr")
     }
+
+    @Test func onlyWebLinksInACodeCanBeOpened() {
+        #expect(ScreenArea.link(in: "https://clickbait.example/qr")?.site == "clickbait.example")
+        #expect(ScreenArea.link(in: "https://apple.com@evil.example/pay")?.site == "evil.example")  // names where it really goes
+        for other in ["WIFI:S:Home;T:WPA;P:secret;;", "file:///etc/passwd", "tel:123", "hello", "https://"] { #expect(ScreenArea.link(in: other) == nil, "\(other)") }
+    }
+
+    @MainActor @Test func theDragHintShowsUntilTheMouseIsPressed() throws {
+        let before = WatchAreaPicker.dragHint
+        defer { WatchAreaPicker.dragHint = before }
+        var hints: [Bool] = [], area: CGRect? = .zero
+        WatchAreaPicker.dragHint = { hints.append($0) }
+        let others = Set(NSApp.windows.map(ObjectIdentifier.init))
+        WatchAreaPicker.pick { area = $0 }
+        defer { WatchAreaPicker.finish(nil) }
+        #expect(hints == [true])
+        let panel = try #require(NSApp.windows.first { !others.contains(ObjectIdentifier($0)) })
+        #expect(panel.level < .screenSaver)  // the companion's: its pill is over the dimming
+        let press = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: CGPoint(x: 50, y: 50), modifierFlags: [], timestamp: 0,
+                                                    windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        panel.contentView?.mouseDown(with: press)
+        #expect(hints == [true, false])
+        WatchAreaPicker.finish(nil)
+        #expect(area == nil && hints.last == false)
+    }
 }
