@@ -51,7 +51,7 @@ enum FileActions {
     /// `reveal` false (a dock job): nothing is brought forward; the card shows the files later.
     @MainActor
     /// `files`: these exactly (an offer about one shelf file), treated as shelf files.
-    static func run(_ action: FileAction, reveal: Bool = true, files: [URL]? = nil) async throws -> (message: String, made: [URL]) {
+    static func run(_ action: FileAction, reveal: Bool = true, files: [URL]? = nil) async throws -> (message: String, made: [URL], from: [URL]) {
         let front = NSWorkspace.shared.frontmostApplication
         let source = files.map { ($0, true) }
             ?? otherSource(for: action, frontmostPID: front?.processIdentifier, frontmostBundleID: front?.bundleIdentifier)
@@ -68,7 +68,7 @@ enum FileActions {
         } else if reveal, !made.isEmpty {
             NSWorkspace.shared.activateFileViewerSelecting(made)
         }
-        return (message, made)
+        return (message, made, selection)
     }
 
     static func perform(_ action: FileAction, on files: [URL]) async throws -> (String, [URL]) {
@@ -616,7 +616,10 @@ enum FileActions {
         if let target, !missed.isEmpty {
             parts.append("couldn't get \(missed.joined(separator: ", ")) under \(FileSize.label(target)); that's as small as I can make it")
         }
-        if let target, alreadyUnder > 0 { parts.append("\(alreadyUnder == 1 ? "1 was" : "\(alreadyUnder) were") already under \(FileSize.label(target))") }
+        if let target, alreadyUnder > 0 {
+            parts.append(files.count == 1 ? "It's already under \(FileSize.label(target)) (\(FileSize.label(fileSize(files[0])))), so I left it as it is"
+                : "\(alreadyUnder == 1 ? "1 was" : "\(alreadyUnder) were") already under \(FileSize.label(target))")
+        }
         if alreadySmall > 0 { parts.append("\(alreadySmall == 1 ? "1 was" : "\(alreadySmall) were") already as small as I can make it") }
         if unsupported > 0 { parts.append("skipped \(unsupported) I can't shrink (images, PDFs and videos only)") }
         guard !parts.isEmpty else { throw FileActionError.nothingSelected }

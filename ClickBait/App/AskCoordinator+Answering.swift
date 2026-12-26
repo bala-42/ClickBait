@@ -1149,9 +1149,10 @@ extension AskCoordinator {
                                 homePID: front.map { Int32($0.processIdentifier) }, conversation: Conversation())
         let task = Task { @MainActor [weak jobs] in
             do {
-                let (message, made) = try await FileActions.run(file, reveal: false, files: files)
+                let (message, made, from) = try await FileActions.run(file, reveal: false, files: files)
                 guard !Task.isCancelled else { return }
-                jobs?.setMadeFiles(made, for: job.id)
+                // Nothing to make (already small enough): the card still shows the file (user's report, 2026-12-26).
+                jobs?.setMadeFiles(made.isEmpty ? from : made, for: job.id)
                 jobs?.complete(job.id, answer: message, conversation: Conversation())
                 Log.ask.notice("File job done: \(message, privacy: .public)")
             } catch {
@@ -1183,7 +1184,7 @@ extension AskCoordinator {
         Log.ask.notice("File job started without a tile (the dock is full)")
         Task { @MainActor [weak self] in
             do {
-                let (message, _) = try await FileActions.run(file, reveal: false, files: files)
+                let message = try await FileActions.run(file, reveal: false, files: files).message
                 self?.onActionDone?(message)
             } catch {
                 self?.show(error: error.localizedDescription)

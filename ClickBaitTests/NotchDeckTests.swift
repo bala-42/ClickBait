@@ -660,6 +660,9 @@ struct NotchDeckTests {
         let made = try #require(try await FileActions.perform(.shrink(toBytes: 2_000_000), on: [photo]).1.first)
         let size = try #require(made.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         #expect(size <= 2_000_000 && size > 900_000, "\(before) → \(size)")
+        // Small enough already: nothing's made, and the job still has the file to show.
+        let left = try await FileActions.run(.shrink(toBytes: 5_000_000), reveal: false, files: [made])
+        #expect(left.made.isEmpty && left.from == [made] && left.message.hasPrefix("It's already under 5 MB ("), "\(left.message)")
     }
 
     /// Dropped on Ask: a chat with the file in it, which stays open wherever the pointer is.
