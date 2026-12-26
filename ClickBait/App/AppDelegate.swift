@@ -236,7 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The worst thing wrong right now (`HealthLadder`), read each time the menu or the notch opens.
         // A permission counts as off only once refused: Microphone not asked yet is asked on first use.
         let checkHealth: @MainActor () async -> HealthLadder.Item? = { [settings, permissions] in
-            permissions.refresh()
+            await permissions.refreshInBackground()
             let off = [PermissionKind.screenRecording, .accessibility, .microphone]
                 .filter { permissions.status(of: $0) == .denied }.map(\.title)
             return HealthLadder.worst(model: await settings.makeProvider().health(), permissionsOff: off)

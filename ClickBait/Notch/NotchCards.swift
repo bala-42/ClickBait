@@ -75,13 +75,18 @@ struct DeckFan: View {
         ZStack(alignment: .top) {
             ForEach(Array(deck.enumerated()), id: \.element) { index, card in
                 let away = index - front, four = (away < 0 ? front : deck.count - 1 - front) > 3
-                let place = Self.place(away, out: there, four: four), lifted = model.hovered == card && away != 0
+                let place = Self.place(away, out: there, four: four), lifted = model.hovered == card && away != 0 && !model.sliding
                 DeckTile(card: card, words: words(card), job: model.job(card), blank: away == 0 && there) { model.browse(card) }
                     // Under the pointer it comes forward: bigger, and tilted a little further.
                     .scaleEffect(lifted ? Self.lift.scale : 1)
                     .rotationEffect(.degrees(lifted && !reduceMotion ? Double(away.signum()) * -Self.lift.tilt : 0))
                     .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6), value: lifted)
-                    // Its place at rest is what the pointer is over: lifting never moves it from under the pointer.
+                    // In from the window's edge too, inside what the pointer is over: that stays where the card rests.
+                    // Moved with the card, it left the pointer, came back and lifted again without end (freezes of
+                    // seconds, 2026-12-26).
+                    .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6)) {
+                        $0.offset(lifted ? Self.inside(Self.inward(x: place.x, y: place.y, scale: place.scale, tilt: place.tilt), scale: place.scale, tilt: place.tilt) : .zero)
+                    }
                     .contentShape(Rectangle())
                     .onHover { inside in if inside { model.hovered = card } else if model.hovered == card { model.hovered = nil } }
                     .opacity(place.shown ? 1 : 0)
@@ -89,9 +94,6 @@ struct DeckFan: View {
                     .scaleEffect(place.scale)
                     .rotationEffect(.degrees(place.tilt))
                     .offset(x: place.x, y: place.y)
-                    .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6)) {
-                        $0.offset(lifted ? Self.inward(x: place.x, y: place.y, scale: place.scale, tilt: place.tilt) : .zero)
-                    }
                     .zIndex(lifted ? 1 : Double(-abs(away)))
                     .allowsHitTesting(place.shown)
                     .accessibilityHidden(!place.shown)
@@ -142,6 +144,13 @@ struct DeckFan: View {
         let side = max(abs(x) + wide + room - DeckLayout.size.width / 2, 0)
         return CGSize(width: x < 0 ? side : -side,
                       height: max(high - middle, 0) - max(middle + high + room - DeckLayout.size.height, 0))
+    }
+
+    /// The same move, for a view that is then scaled and turned to its place.
+    static func inside(_ move: CGSize, scale: CGFloat, tilt: Double) -> CGSize {
+        let turn = tilt * .pi / 180
+        return CGSize(width: (move.width * cos(turn) + move.height * sin(turn)) / scale,
+                      height: (move.height * cos(turn) - move.width * sin(turn)) / scale)
     }
 
     /// The most cards a side shows.

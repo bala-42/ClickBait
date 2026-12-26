@@ -968,16 +968,29 @@ struct NotchDeckTests {
         print("DECK_RENDERS \(folder.path)")
     }
 
-    @Test func theBackdropIsBlackAtTheTopAndGoneAtItsEdge() throws {
-        let renderer = ImageRenderer(content: BackdropView(depth: 460).frame(width: 1512, height: 460).clipped().background(Color.white))
-        let picture = try #require(renderer.cgImage), rep = NSBitmapImageRep(cgImage: picture)
-        func light(_ x: Double, _ y: Double) throws -> Double {
-            try #require(rep.colorAt(x: Int(x * Double(rep.pixelsWide - 1)), y: Int(y * Double(rep.pixelsHigh - 1)))?.usingColorSpace(.deviceRGB)).brightnessComponent
+    /// A lifted card's move is made inside its own turned, smaller view: it must come out as the move meant.
+    @Test func aLiftedCardMovesInByWhatWasMeant() {
+        for away in [-4, -3, -1, 1, 3, 4] {
+            let place = DeckFan.place(away, out: true, four: abs(away) == 4), turn = place.tilt * .pi / 180
+            let meant = DeckFan.inward(x: place.x, y: place.y, scale: place.scale, tilt: place.tilt)
+            let inside = DeckFan.inside(meant, scale: place.scale, tilt: place.tilt)
+            // Scaled, then turned, as the view is.
+            let (x, y) = (inside.width * place.scale, inside.height * place.scale)
+            #expect(abs(x * cos(turn) - y * sin(turn) - meant.width) < 0.001 && abs(x * sin(turn) + y * cos(turn) - meant.height) < 0.001)
         }
-        #expect(try light(0.5, 0.01) < 0.3)  // the screen shows through a little
-        #expect(try light(0.5, 0.995) > 0.9)
-        #expect(try light(0.5, 0.3) < light(0.5, 0.6))
-        try rep.representation(using: .png, properties: [:])?.write(to: FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch/backdrop.png"))
+    }
+
+    /// The page is built after the slide, never during it, and not at all for a card only passed.
+    @Test func aSlidingCardIsOnlyItsFrame() async throws {
+        let (notch, _) = try makeNotch()
+        notch.model.browse(.toolbox)
+        #expect(notch.model.sliding)
+        try await Task.sleep(for: .milliseconds(150))
+        notch.model.browse(.shelf)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(notch.model.sliding, "the second swipe starts the wait again")
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(!notch.model.sliding && notch.model.tab == .shelf)
     }
 }
 

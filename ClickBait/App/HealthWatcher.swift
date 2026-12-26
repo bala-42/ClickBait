@@ -16,15 +16,16 @@ final class HealthWatcher {
     func start() {
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.check() }
+            Task { @MainActor in await self?.check() }
         }
     }
 
-    private func check() {
+    private func check() async {
         guard enabled(), let cpu = meter.cpu() else { return }
+        let free = await Task.detached { MacStats.disk().free }.value  // up to 120 ms
         let battery = MacStats.battery()
         let reading = HealthAlerts.Reading(cpu: cpu, thermal: ProcessInfo.processInfo.thermalState.rawValue,
-                                           freeDisk: MacStats.disk().free, battery: battery?.level, charging: battery?.onPower ?? false)
+                                           freeDisk: free, battery: battery?.level, charging: battery?.onPower ?? false)
         for kind in alerts.see(reading) {
             let text: String
             switch kind {

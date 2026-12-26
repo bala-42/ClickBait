@@ -418,7 +418,7 @@ struct HealthPage: View {
                      sampler.network.map { "↑ " + HealthFormat.rate($0.up) })
             }
             HStack(spacing: 8) {
-                tile("Available", "internaldrive", ByteCountFormatter.string(fromByteCount: sampler.disk.free, countStyle: .file),
+                tile("Available", "internaldrive", sampler.disk.total > 0 ? ByteCountFormatter.string(fromByteCount: sampler.disk.free, countStyle: .file) : "–",
                      sampler.disk.total > 0 ? 1 - Double(sampler.disk.free) / Double(sampler.disk.total) : nil,
                      sampler.disk.total > 0 ? "of \(ByteCountFormatter.string(fromByteCount: sampler.disk.total, countStyle: .file))" : nil, heat: sampler.temperatures.disk)
                 if let battery = sampler.battery {

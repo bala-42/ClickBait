@@ -155,7 +155,8 @@ final class HealthSampler {
     private(set) var memory: (used: UInt64, total: UInt64)?
     private(set) var battery: MacStats.Battery?
     private(set) var network: (down: Double, up: Double)?
-    private(set) var disk = MacStats.disk()
+    /// Nothing known yet while `total` is 0.
+    private(set) var disk = (free: Int64(0), total: Int64(0))
     private(set) var heat = ProcessInfo.processInfo.thermalState.rawValue
     private(set) var temperatures = MacTemperatures.Reading()
     @ObservationIgnored private var meter = MacStats.Meter()
@@ -166,7 +167,7 @@ final class HealthSampler {
         gpu = MacStats.gpu()
         memory = MacStats.memory()
         battery = MacStats.battery()
-        disk = MacStats.disk()
+        disk = await Task.detached { MacStats.disk() }.value  // up to 120 ms
         temperatures = await MacTemperatures.shared.read()
         heat = HealthFormat.heatLevel(state: ProcessInfo.processInfo.thermalState.rawValue, cpu: temperatures.cpu)
     }

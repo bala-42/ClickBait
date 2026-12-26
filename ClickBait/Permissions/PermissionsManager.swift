@@ -131,14 +131,17 @@ final class PermissionsManager {
         statuses[kind] ?? .notDetermined
     }
 
-    func refresh() {
-        var updated: [PermissionKind: PermissionStatus] = [:]
-        for kind in PermissionKind.allCases {
-            updated[kind] = Self.currentStatus(of: kind)
-        }
-        if updated != statuses {
-            statuses = updated
-        }
+    func refresh() { set(Self.current()) }
+
+    /// The same without holding up the main thread, for while something moves.
+    func refreshInBackground() async { set(await Task.detached { Self.current() }.value) }
+
+    private func set(_ updated: [PermissionKind: PermissionStatus]) {
+        if updated != statuses { statuses = updated }
+    }
+
+    nonisolated private static func current() -> [PermissionKind: PermissionStatus] {
+        Dictionary(uniqueKeysWithValues: PermissionKind.allCases.map { ($0, currentStatus(of: $0)) })
     }
 
     func startPolling() {
@@ -241,7 +244,7 @@ final class PermissionsManager {
         }
     }
 
-    private static func currentStatus(of kind: PermissionKind) -> PermissionStatus {
+    nonisolated private static func currentStatus(of kind: PermissionKind) -> PermissionStatus {
         switch kind {
         case .microphone:
             switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -277,7 +280,7 @@ final class PermissionsManager {
         }
     }
 
-    private static func eventStatus(_ type: EKEntityType) -> PermissionStatus {
+    nonisolated private static func eventStatus(_ type: EKEntityType) -> PermissionStatus {
         switch EKEventStore.authorizationStatus(for: type) {
         case .fullAccess: .granted
         case .notDetermined: .notDetermined

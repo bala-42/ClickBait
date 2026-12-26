@@ -37,7 +37,7 @@ final class HomeDay {
         (events, reminders) = ([], [])
     }
 
-    private static var isAllowed: Bool {
+    nonisolated private static var isAllowed: Bool {
         EKEventStore.authorizationStatus(for: .event) == .fullAccess || EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
     }
 
@@ -83,7 +83,8 @@ final class HomeDay {
         #if DEBUG
         if filled { return }
         #endif
-        allowed = Self.isAllowed
+        // Off the main thread: macOS takes up to 60 ms to say.
+        allowed = await Task.detached { Self.isAllowed }.value
         guard allowed else { return }
         let (day, shown) = (picked, month)
         let found = await MorningBrief.items(on: day)

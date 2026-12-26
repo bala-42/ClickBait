@@ -126,7 +126,9 @@ The Mirror tab is now **Studio** (the tab's internal name stays `.mirror`), with
 
 **Pastel cards, black ink (user's ask, 2026-12-25; replaces the dark, muted set).** `Tab.note` has one light pastel each, red to violet; cards and pages always use the light colour scheme. (Test pictures draw a few symbols white: `sharpRep` skips the layer tint the screen applies.) Lookup's panel, Settings and the prompter stay dark.
 
-**The panel** around the open card is black at the top, thinning to dark grey dots (`NightDots`, `DeckLayout.housing`); the screen behind darkens (`NotchBackdrop`).
+**The panel** around the open card is black at the top, thinning to dark grey dots (`NightDots`, `DeckLayout.housing`). The screen behind isn't darkened (user's ask, 2026-12-26).
+
+**Sliding (2026-12-26).** While a card slides to the middle only its frame is drawn (`Model.sliding`, `NotchController.slideTime`); its page is built once it's there, so cards passed on the way are never built, and side cards don't lift under the pointer meanwhile. Building on the way froze the slide 100–184 ms a card. A side card's hover area never moves when it lifts (`DeckFan.inside`): moving it could loop hover and lift for seconds.
 
 **Covers from anywhere (2026-12-25, user's ask).** When Music, Spotify or YouTube give no cover, and for anything else playing (another site or app), `SystemPlayingReader` asks macOS's own Now Playing for the track and its picture through `osascript` (macOS answers only its own programs since 15.4; private MediaRemote). A cover is borrowed only when the titles match. Measured: about 0.4 s, Chrome's picture 150 × 84. Other apps are played and skipped with the media keys; their time shows but can't be dragged.
 

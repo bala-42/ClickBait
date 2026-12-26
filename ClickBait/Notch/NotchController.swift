@@ -102,7 +102,7 @@ final class NotchController {
         var micMuted = false
         /// A card is open in the middle, the others fanned out beside it (`DeckFan`).
         var onStage: Bool { showsDeck && !CleaningMode.shared.on }
-        /// Opened by hand (not the morning greeting or the prompter): the top of the screen darkens behind it (`NotchBackdrop`).
+        /// Opened by hand (not the morning greeting or the prompter): its panel is dotted (`NightDots`).
         var darkens: Bool { state == .expanded && morning == nil && NotchController.prompter == nil }
         /// A size of its own for this tab and page (the morning's), else nil: its content's
         /// measured height (`fitted`) under the header, its fixed size until measured and as a
@@ -194,6 +194,9 @@ final class NotchController {
         var showsKeys = false
         /// The side card under the pointer.
         var hovered: Tab?
+        /// A card is on its way to the middle: only its frame is drawn, its page is built once it's there
+        /// (building it on the way froze the slide 100-184 ms a card, 2026-12-26).
+        var sliding = false
 
         /// Typing, in Settings, the mirror or a conversation: only Esc, ✕ or a click elsewhere folds it.
         /// Open until ✕ or Esc, not folded when the pointer leaves: the shelf too (user's ask,
@@ -220,6 +223,7 @@ final class NotchController {
     private var hudTask: Task<Void, Never>?
     private var foldTask: Task<Void, Never>?
     private var settleTask: Task<Void, Never>?
+    private var slideTask: Task<Void, Never>?
     private var frameTasks: [UInt32: Task<Void, Never>] = [:]
     /// Each panel's settled frame: its window is briefly bigger while the shape springs.
     private var targets: [UInt32: CGRect] = [:]
@@ -680,14 +684,11 @@ final class NotchController {
             }
             positionPanel(frame, notch: notch, displayID: displayID)
         }
-        backdrop.update(shown: model.darkens, behind: activePanel,
-                        under: (model.activeDisplay ?? NSScreen.main.flatMap(Self.displayID)).flatMap { targets[$0]?.height } ?? 0)
         if glow.lit, let panel = activePanel { glow.follow(panel) }
     }
 
     /// The light from behind the notch: the timer's alarm, a Pomodoro phase's end.
     private let glow = NotchGlow()
-    private let backdrop = NotchBackdrop()
     private var activePanel: Panel? {
         (model.activeDisplay ?? NSScreen.main.flatMap(Self.displayID)).flatMap { panels[$0] } ?? primaryPanel
     }
@@ -927,9 +928,17 @@ final class NotchController {
         settings.notchDeckSeen = true
         model.editing = false
         StudioModel.shared.cameraWaits = true  // passing Studio doesn't turn the camera on
+        slideTask?.cancel()
+        model.sliding = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         model.tab = card
         place()
+        slideTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.slideTime)
+            if !Task.isCancelled { self?.model.sliding = false }
+        }
     }
+    /// The card's spring (`DeckFan`) looks still by then.
+    static let slideTime = Duration.milliseconds(300)
 
     /// The dock's jobs changed: their cards follow. One that's gone while shown leaves you on Home.
     func jobsChanged(_ entries: [BackgroundJobs.Entry]) {
@@ -1229,7 +1238,6 @@ final class NotchController {
             settings: settings, speech: speech, speaker: speaker, searxng: searxng,
             onDragIn: {}, onTabChange: { _ in }, onCollapse: {})
             .frame(width: size.width, height: size.height)
-            .background(alignment: .top) { if model.darkens { BackdropView(depth: look.height + NotchBackdrop.reach) } }
             .background(Color(red: 0.12, green: 0.16, blue: 0.22)))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
                               backing: .buffered, defer: false)

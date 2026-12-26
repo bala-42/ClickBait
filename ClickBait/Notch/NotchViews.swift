@@ -151,8 +151,7 @@ struct NotchView: View {
         ZStack(alignment: .top) {
             // Solid almost at once, so the shape grows out of the handle instead of fading in
             // on the same spring (half-see-through for the first frames).
-            // Open, it's the dotted panel the open card sits in, the other cards outside it on the
-            // darkened screen (`NotchBackdrop`).
+            // Open, it's the dotted panel the open card sits in, the other cards outside it.
             shape.fill(Color.black)
                 .overlay { NightDots().clipShape(shape).opacity(open && model.darkens ? 1 : 0) }
                 .overlay { shape.stroke(Color.white.opacity(open && model.darkens ? 0.1 : 0), lineWidth: 1) }
@@ -372,7 +371,7 @@ private struct OpenNotch: View {
 
     /// The card open in the middle. Lookup's melts off its chat, which is on the panel itself.
     private var stage: some View {
-        let back = model.tool != nil && !inUse, chatting = model.tab == .ask && model.tool == .main
+        let back = model.tool != nil && !inUse, chatting = model.tab == .ask && model.tool == .main && !model.sliding
         return ZStack(alignment: .top) {
             if let group = model.fan {
                 NotesHead(title: group.headline) { model.toolBack() }
@@ -382,7 +381,10 @@ private struct OpenNotch: View {
                 OpenCard(card: model.tab, title: title, closeLabel: back ? "Back" : "Close", closeSymbol: back ? "arrow.left" : "xmark", symbol: model.job(model.tab)?.job.kind.symbol, mat: model.mat(model.tab), onClose: {
                     model.editing = false
                     if model.tab == .toolbox, back { model.toolBack() } else if back { model.tool = nil } else { onCollapse() }
-                }) { corner } content: { card }
+                }) { corner } content: {
+                    ZStack { if !model.sliding { card.transition(.opacity) } }
+                        .animation(.easeOut(duration: 0.15), value: model.sliding)
+                }
                     .opacity(chatting ? 0 : 1)
                     .blur(radius: chatting && !reduceMotion ? 10 : 0)
                     .scaleEffect(chatting && !reduceMotion ? 1.05 : 1)
