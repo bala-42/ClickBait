@@ -734,7 +734,8 @@ final class TutorialController {
     }
 
     private static func isApp(_ name: String, _ app: NSRunningApplication?) -> Bool {
-        app?.localizedName?.caseInsensitiveCompare(name) == .orderedSame
+        // Or the name it's installed under: VS Code runs as "Code".
+        [app?.localizedName, app?.bundleURL?.deletingPathExtension().lastPathComponent].contains { $0?.caseInsensitiveCompare(name) == .orderedSame }
     }
 
     /// What `onFinished` reports when the task is done (checked by the app delegate).

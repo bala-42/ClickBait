@@ -73,7 +73,7 @@ public enum MacGuide {
         let front = app?.lowercased()
         var matches: [(length: Int, entry: Entry)] = []
         for entry in entries {
-            let named = [entry.app ?? ""] + entry.steps.map(\.target)
+            let named = [entry.app ?? ""] + (TutorialQuestion.nicknames[entry.app ?? ""] ?? []) + entry.steps.map(\.target)
             let longest = entry.phrases.filter { phrase in
                 let wanted = Set(words(phrase))
                 return !wanted.isEmpty && wanted.isSubset(of: asked) && leftOver(request, beyond: named + [phrase]).isEmpty
@@ -81,8 +81,8 @@ public enum MacGuide {
             if let longest { matches.append((longest, entry)) }
         }
         func names(_ entry: Entry) -> [String] {
-            guard let app = entry.app?.lowercased() else { return [] }
-            return app == "google chrome" ? ["google chrome", "chrome"] : [app]
+            guard let app = entry.app else { return [] }
+            return [app.lowercased()] + (TutorialQuestion.nicknames[app] ?? [])
         }
         let named = matches.filter { names($0.entry).contains { spoken.contains(" " + $0 + " ") } }
         let here = matches.filter { $0.entry.app?.lowercased() == front }
@@ -114,7 +114,7 @@ public enum MacGuide {
 
     // MARK: - The guide
 
-    static let entries: [Entry] = menuBar + finder + safari + chrome
+    static let entries: [Entry] = menuBar + finder + safari + chrome + vsCode
 
     /// The menu bar's right side and the Apple menu: the same from every app.
     static let menuBar: [Entry] = [
@@ -217,6 +217,15 @@ public enum MacGuide {
               steps: [("History", "Open the History menu"), ("Show All History", "Choose Show All History")]),
         Entry(phrases: ["safari bookmarks", "show bookmarks", "bookmarks", "my bookmarks"], app: "Safari",
               steps: [("Bookmarks", "Open the Bookmarks menu"), ("Show Bookmarks", "Choose Show Bookmarks")]),
+    ]
+
+    /// Its terminal sits in what it calls the panel, which the model never guessed (user's report, 2026-12-26).
+    static let vsCode: [Entry] = [
+        Entry(phrases: ["terminal position", "adjust terminal position", "change terminal position", "change position terminal", "move terminal",
+                        "move terminal right", "move terminal left", "move terminal side", "move terminal bottom", "terminal right side", "terminal left side",
+                        "panel position", "change panel position", "move panel"], app: "Visual Studio Code",
+              steps: [("View", "Open the View menu"), ("Appearance", "Point at Appearance"),
+                      ("Panel Position", "Point at Panel Position, then choose a side: the terminal moves there")]),
     ]
 
     static let chrome: [Entry] = [

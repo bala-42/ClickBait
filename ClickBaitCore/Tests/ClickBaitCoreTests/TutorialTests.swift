@@ -611,6 +611,16 @@ struct SystemSettingsRoutingTests {
         #expect(TutorialQuestion.taskApp(in: "turn off notifications in Slack", apps: apps) == "Slack")
     }
 
+    /// "terminal" is what it's about, VS Code where it is (user's report, 2026-12-26: Terminal opened).
+    @Test func theAppItIsDoneInWins() {
+        let apps = ["Terminal", "Visual Studio Code", "Google Chrome", "Notes", "Cursor"]
+        #expect(TutorialQuestion.taskApp(in: "show me how to adjust terminal position in VSC", apps: apps) == "Visual Studio Code")
+        #expect(TutorialQuestion.taskApp(in: "how do I move the terminal in Cursor", apps: apps) == "Cursor")
+        #expect(TutorialQuestion.taskApp(in: "how do I split the editor in VS Code?", apps: apps) == "Visual Studio Code")
+        #expect(TutorialQuestion.taskApp(in: "how do I clear my history in Chrome", apps: apps) == "Google Chrome")
+        #expect(TutorialQuestion.taskApp(in: "how do I open a new terminal window", apps: apps) == "Terminal")
+    }
+
     @Test func noSystemSettingsWhenItIsNotInstalled() {
         #expect(TutorialQuestion.taskApp(in: "change my wallpaper", apps: ["Safari"]) == nil)
     }

@@ -130,7 +130,8 @@ extension AskCoordinator {
             onTutorialPlanning?(false)
             tutorialPlanningShown = false
         }
-        let here = front?.localizedName
+        // Its name among the installed ones: VS Code runs as "Code".
+        let here = apps.first { $0.value == front?.bundleURL }?.key ?? front?.localizedName
         let taskApp = TutorialQuestion.taskApp(in: question, apps: Array(apps.keys))
         if taskApp == "System Settings", here?.caseInsensitiveCompare("System Settings") != .orderedSame {
             let plan = TutorialPlan.systemSettingsByAppleMenu(from: here, route: SystemSettingsMap.route(for: question) ?? [])
@@ -138,7 +139,11 @@ extension AskCoordinator {
         }
         if let taskApp, taskApp.caseInsensitiveCompare(here ?? "") != .orderedSame {
             showTutorialPlanning()
-            return pending(await planElsewhere(taskApp, question: question, provider: provider, isInstalledApp: { installedName($0) != nil }), in: taskApp)
+            let plan = await planElsewhere(taskApp, question: question, provider: provider, isInstalledApp: { installedName($0) != nil })
+            // Its menus were there to plan from and gave nothing: words, not a "Show me" with nothing to show
+            // (user's report, 2026-12-26). Not open yet: planned once it is.
+            if plan == nil, NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL == apps[taskApp] }) { return nil }
+            return pending(plan, in: taskApp)
         }
         (self.provider, frontmostPID, frontmostBundleID) = (provider, front?.processIdentifier, front?.bundleIdentifier)
         context = ScreenContext(appName: here)
@@ -180,7 +185,7 @@ extension AskCoordinator {
             // It happens in another app: open it now (the user said "show me!"). Its plan was made
             // in the dock from that app's menus; it starts at once if its first step is there,
             // else it's planned again from what's really on screen.
-            if let app = pending.app.flatMap(installedName), app.caseInsensitiveCompare(frontmost?.localizedName ?? "") != .orderedSame {
+            if let app = pending.app.flatMap(installedName), apps[app] != frontmost?.bundleURL, app.caseInsensitiveCompare(frontmost?.localizedName ?? "") != .orderedSame {
                 guard let ready = await openForTutorial(app, url: apps[app]) else { return }
                 context = ScreenContext(appName: app)
                 if let first = plan?.steps.first, await !Self.canFind(first, in: ready.2, pid: frontmostPID) {
@@ -188,9 +193,11 @@ extension AskCoordinator {
                     plan = nil
                 }
                 if plan == nil {
+                    onTutorialPlanning?(true)  // "planning…" again, after "opened …"
                     plan = await planTutorial(pending.question, capture: ready.0, screenshot: ready.1, elements: ready.2, provider: provider)?
                         .separatingSetup(frontmostApp: app, isInstalledApp: { installedName($0) != nil })
                 }
+                guard !Task.isCancelled else { return }  // Esc
                 guard let plan, !plan.steps.isEmpty else {
                     show(error: "Couldn't work out the steps in \(app).")
                     return
@@ -225,9 +232,10 @@ extension AskCoordinator {
     /// "show me!" checks it against the real screen (`resumeWalkthrough`).
     func planElsewhere(_ app: String, question: String, provider: any LLMProvider,
                        isInstalledApp: @escaping (String) -> Bool) async -> TutorialPlan? {
+        let url = AppLocator.installed()[app]
         let pid = NSWorkspace.shared.runningApplications
-            .first { $0.localizedName?.caseInsensitiveCompare(app) == .orderedSame }?.processIdentifier
-        let bundleID = AppLocator.installed()[app].flatMap { Bundle(url: $0)?.bundleIdentifier }
+            .first { $0.bundleURL == url || $0.localizedName?.caseInsensitiveCompare(app) == .orderedSame }?.processIdentifier
+        let bundleID = url.flatMap { Bundle(url: $0)?.bundleIdentifier }
         let menus = await Task.detached(priority: .userInitiated) {
             pid.map { MenuMemory.outline(pid: $0) } ?? bundleID.map(MenuMemory.saved(bundleID:)) ?? []
         }.value
@@ -895,7 +903,7 @@ extension AskCoordinator {
         frontmostBundleID = app.bundleIdentifier
         let pid = app.processIdentifier
         let snapshot = await Task.detached(priority: .userInitiated) { AXInspector.snapshot(frontmostPID: pid) }.value
-        context = ScreenContext(appName: app.localizedName ?? name, windowTitle: snapshot.windowTitle)
+        context = ScreenContext(appName: name, windowTitle: snapshot.windowTitle)
         context.windowFrame = snapshot.windowFrame
         guard let capture = try? await capturer.captureDisplayUnderCursor(excluding: settings.blocklist,
                                                                           ignoreClickBait: settings.ignoreNotchInCaptures),

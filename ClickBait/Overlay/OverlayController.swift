@@ -631,6 +631,7 @@ final class OverlayController {
     /// pointing, red and words; nothing else on the Mac.
     func resetToIdle() {
         endGuide()
+        setTutoring(false)
         model.isSnipThinking = false
         dismissTask?.cancel()
         model.bubble = .idle

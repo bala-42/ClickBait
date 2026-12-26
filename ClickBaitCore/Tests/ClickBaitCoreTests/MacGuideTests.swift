@@ -14,6 +14,9 @@ struct MacGuideTests {
     }
 
     @Test func menuBarTasksWorkFromAnyApp() throws {
+        for asked in ["show me how to adjust terminal position in VSC", "how do I move the terminal to the right in VS Code"] {
+            #expect(try #require(MacGuide.plan(for: asked, app: "Visual Studio Code"), "\(asked)").steps.map(\.target) == ["View", "Appearance", "Panel Position"])
+        }
         let center = try #require(MacGuide.plan(for: "where is control center"))
         #expect(center.steps.first?.app == nil)
         let quit = try #require(MacGuide.plan(for: "how do I force quit an app"))

@@ -488,19 +488,30 @@ public enum TutorialQuestion {
         let spoken = " " + ImpliedPointer.normalized(text) + " "
         let leads = ["in", "on", "inside", "within", "open", "launch", "switch to", "go to", "using"]
         let named = apps.filter { app in
-            let name = ImpliedPointer.normalized(app)
-            return name.count >= 4 && leads.contains { spoken.contains(" \($0) \(name) ") || spoken.contains(" \($0) the \(name) ") }
+            spokenNames(of: app).contains { name in leads.contains { spoken.contains(" \($0) \(name) ") || spoken.contains(" \($0) the \(name) ") } }
         }.max { $0.count < $1.count }
         if let named { return named }
         guard isSystemSetting(text) else { return nil }
         return apps.first { $0.caseInsensitiveCompare("System Settings") == .orderedSame }
     }
 
+    /// Of several, the one it's done *in*: "the terminal position in VSC" is VS Code's, not Terminal's
+    /// (user's report, 2026-12-26: it opened Terminal).
     public static func mentionedApp(in text: String, apps: [String]) -> String? {
         let spoken = " " + ImpliedPointer.normalized(text) + " "
-        return apps
-            .filter { ImpliedPointer.normalized($0).count >= 4 && spoken.contains(" " + ImpliedPointer.normalized($0) + " ") }
-            .max { $0.count < $1.count }
+        let named = apps.filter { app in spokenNames(of: app).contains { spoken.contains(" \($0) ") } }
+        let within = named.filter { app in
+            spokenNames(of: app).contains { name in ["in", "inside", "within"].contains { spoken.contains(" \($0) \(name) ") || spoken.contains(" \($0) the \(name) ") } }
+        }
+        return (within.isEmpty ? named : within).max { $0.count < $1.count }
+    }
+
+    /// What people call an app besides its name.
+    static let nicknames = ["Visual Studio Code": ["vsc", "vs code", "vscode"], "Google Chrome": ["chrome"]]
+
+    private static func spokenNames(of app: String) -> [String] {
+        let name = ImpliedPointer.normalized(app)
+        return (name.count >= 4 ? [name] : []) + (nicknames[app] ?? [])
     }
 }
 

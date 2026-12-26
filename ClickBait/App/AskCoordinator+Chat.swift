@@ -212,7 +212,7 @@ extension AskCoordinator {
     /// Esc belongs to ClickBait: anything `isBusy` counts, plus a walkthrough offer waiting
     /// for its answer, an explanation still undoable, and an app opening for a walkthrough.
     var ownsEscape: Bool {
-        isBusy || pendingOffer != nil || explainCommit != nil || isOpeningAppForTutorial
+        isBusy || pendingOffer != nil || explainCommit != nil || isOpeningAppForTutorial || tutorialPlanningShown
     }
 
     /// Esc: stop whatever ClickBait is doing — listening, thinking, speaking, a snip,
@@ -232,6 +232,12 @@ extension AskCoordinator {
         onSnipAnswering?(false)
         if isRefining { stopRefining(); stopped.append("close-up") }
         if tutorial?.isActive == true { tutorial?.stop(message: "Tutorial stopped."); stopped.append("tutorial") }
+        if tutorialPlanningShown {  // planned with nothing else going on, Esc went to the app in front (user's report, 2026-12-26)
+            askTask?.cancel()
+            tutorialPlanningShown = false
+            onTutorialPlanning?(false)
+            stopped.append("walkthrough planning")
+        }
         if state == .listening || state == .thinking || isAnswering {
             cancelInFlight()
             onStopped?()
