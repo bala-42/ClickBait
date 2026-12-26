@@ -20,7 +20,7 @@ your screen, answers, **points at exactly what to click**, or walks you through 
 ## Requirements
 
 - macOS 15 or later on Apple Silicon; 16 GB of memory (24 GB recommended), about 10 GB free
-- Xcode 16 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (to build)
+- Xcode 26 or later (the newest is safest) and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (to build)
 - [Ollama](https://ollama.com/download) with `qwen3.5:9b`
 
 ## Setup
@@ -48,6 +48,7 @@ printf 'ENABLE_HARDENED_RUNTIME = NO\nOTHER_CODE_SIGN_FLAGS =\n' > Config/Local.
 Then:
 
 ```sh
+xcodebuild -downloadComponent MetalToolchain   # once; Xcode ships it separately
 xcodegen generate   # brew install xcodegen
 xcodebuild -scheme ClickBait -configuration Debug -destination 'platform=macOS' -derivedDataPath build/DerivedData \
   -skipPackagePluginValidation -skipMacroValidation build
