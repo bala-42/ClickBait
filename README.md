@@ -1,165 +1,165 @@
-# Deckhand (ClickBait)
+# Deckhand
 
-> The only clickbait worth following.
+**A free, private AI companion for your Mac.** It lives in the notch and next to your cursor, and it runs on your own machine.
 
-ClickBait is a free, open-source, local-first AI companion that lives next to your cursor on macOS:
-a small triangle that follows the pointer. Hold **Control+Option**, ask out loud, let go — it looks at
-your screen, answers, **points at exactly what to click**, or walks you through a task step by step.
+![Deckhand open on Toolbox, with the other cards fanned out on either side](docs/images/toolbox.png)
 
-- **Private.** Answers come from a local model through [Ollama](https://ollama.com); speech is
-  recognised on your Mac (Parakeet or Whisper). No account, no server, no telemetry, no API keys. Screenshots
-  and audio never leave your Mac and are never saved. The optional Internet Mode sends only short
-  search words, and only when you ask.
-- **Free, for good.** Nothing to sign up for or pay for. Once the models are downloaded it works offline.
-- **Honest about speed.** Pointing at a button it can name is near-instant; anything where the model
-  has to look and think takes several seconds on your own Mac.
+Hold **Control+Option**, ask out loud and let go. Deckhand looks at your screen, answers, and **points at exactly what to click**. Rest the pointer on the notch and a deck of cards opens: your day, your music, your files, a private chat and 24 small tools.
 
-> **Status:** in active development, not yet released. Ask & Point (Milestone 1) is done, along with
-> explanations, snips with parts tours, guided walkthroughs, Mac actions and background answers.
+- **Private.** Answers come from a local model through [Ollama](https://ollama.com), and speech is recognised on your Mac. No account, no telemetry, and Deckhand has no server. [What can go online](#privacy)
+- **Free, for good.** Open source, with nothing to pay for. Once the models are downloaded, it works offline.
+- **Honest about speed.** Pointing at a button it can name is near-instant. Anything the model has to look at and think about takes several seconds.
 
-## Requirements
+> **Status:** in active development, with no release yet, so for now you [build it yourself](#install). The code still uses the project's first name, **ClickBait**: that's what the repository, the Xcode scheme and the built app file are called.
 
-- macOS 15 or later on Apple Silicon; 16 GB of memory (24 GB recommended), about 10 GB free
-- Xcode 27 or later (built with 27.3; 26.3 can't compile it) and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (to build)
-- [Ollama](https://ollama.com/download) with `qwen3.5:9b`
+## The cards
 
-## Setup
+Rest the pointer on the notch until the circle fills, or click it. On a screen without a notch, use the same spot at the top centre. Swipe sideways to move between cards.
 
-### 1. Install Ollama and the model
+| Card | What's on it |
+|---|---|
+| **Toolbox** | 24 tools in four groups (below) |
+| **Playback** | What's playing in Music, Spotify or a YouTube tab, with its controls and volume |
+| **Inventory** | A shelf for up to 10 files, AirDrop, and a notepad |
+| **Home** | The time, a month calendar, today's events, reminders and public holidays |
+| **Lookup** | A chat with the local model, and search across your Mac |
+| **Studio** | A camera mirror, and a teleprompter that scrolls as you speak |
+| **Manager** | How your Mac is doing, what fills its storage, one window to keep an eye on, and keep-awake |
+
+Longer jobs get a card of their own while they run, so you can carry on working.
+
+### Toolbox
+
+Each group opens into six paper notes. Point at one to see what it does, and click to use it.
+
+![Toolbox's six Capture notes, one with its yellow page of steps showing](docs/images/toolbox-notes.png)
+
+| Group | Tools |
+|---|---|
+| **Capture** | Screenshot, record screen, copy text from anything on screen, mark up, QR code, pick a colour |
+| **Desk** | Clipboard history, floating note, AI agents, timer, pomodoro, stopwatch |
+| **Controls** | Brightness, volume, mute mic, switches, windows, devices & Wi-Fi |
+| **Upkeep** | Undo, quit apps, cleaning mode, uninstall an app, cleaner, ports |
+
+**Windows** snaps the front window into halves, thirds, quarters or sixths, on any screen:
+
+<img src="docs/images/windows.png" width="560" alt="The Windows tool, choosing the top middle sixth of a screen">
+
+### Lookup
+
+Ask anything, drop in a file or picture, or type "find…" to search your Mac. The answers are written on your Mac.
+
+![A Lookup chat answering with a Swift code block](docs/images/lookup.png)
+
+### Inventory
+
+Drop files on the shelf now and drag them out later, or send them by AirDrop. Clearing the shelf never deletes your files.
+
+![Inventory, with files on the shelf beside a lined notepad](docs/images/inventory.png)
+
+## Shake to drop
+
+Shake while you drag something, and a ring of actions opens round the pointer: ask about it, keep it on the shelf, AirDrop, copy, move, zip, shrink, convert or copy its text. Only the actions that suit what you're holding appear. Let go outside the ring and nothing happens.
+
+<img src="docs/images/drop-ring.png" width="380" alt="The drop ring, moving a file to Documents, shown over a white and a black background">
+
+## By your cursor
+
+| Do this | Deckhand |
+|---|---|
+| Hold **⌃⌥**, ask, let go | Answers, points at what to click, or offers a walkthrough |
+| Tap **⌥⌘** with text highlighted | Explains it in plain words |
+| Hold **⌥⌘** and circle or box something | Explains what you circled |
+| Double-tap **⌥⌘** | Opens a chat to type into |
+| Hold **fn+⌃** and speak | Types what you say where you're typing, or writes it for you if you ask ("reply to this email") |
+| Press **⌘⇥** | Switches between windows, not just apps (can be turned off) |
+| Press **Esc** | Stops whatever it's doing |
+
+The small triangle by your cursor changes colour with what it's doing: blue when idle or pointing, orange while it listens and thinks, green for actions on your Mac, red for snips, lavender for walkthroughs.
+
+- **Walkthroughs.** Ask "how do I clear my Safari history?" and it flies to each step on your own screen. It only points; you do the clicking.
+- **Actions.** Open and quit apps, change the volume, make notes and reminders, run your Shortcuts, and zip, convert, shrink, rename or move files. It never overwrites a file, and risky actions ask first.
+
+## Install
+
+You need:
+
+- An Apple silicon Mac on macOS 15 or later. 16 GB of memory is recommended; 8 GB runs a smaller model.
+- About 15 GB of free space for the models.
+- [Ollama](https://ollama.com/download), Xcode 27 or later, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+
+### 1. Get the models
 
 ```sh
-# Install Ollama from https://ollama.com/download, then:
-ollama pull qwen3.5:9b   # about 6.6 GB
+ollama pull gemma4:e4b-mlx     # the default. With 8 GB of memory, use gemma4:e2b instead
+ollama pull nomic-embed-text   # for searching your Mac
+ollama pull qwen3.5:9b         # optional: better at saying what's in a picture
 ```
 
-Another Ollama vision model can be set in **Settings → AI model**. An optional second, smaller model
-("Quick orders") reads spoken orders faster but keeps more memory busy; leave it empty unless your Mac
-has memory to spare.
+You can change the model in **Settings → AI model**.
 
-### 2. Build
-
-Without an Apple certificate, make this file first: macOS otherwise closes the app as it opens, because
-its frameworks aren't signed by a team. (With one, see the note under step 3 instead.)
+### 2. Build it
 
 ```sh
+git clone https://github.com/bala-42/ClickBait.git
+cd ClickBait
+
+# Without an Apple certificate, macOS closes the app as it opens unless you do this first:
 printf 'ENABLE_HARDENED_RUNTIME = NO\nOTHER_CODE_SIGN_FLAGS =\n' > Config/Local.xcconfig
-```
 
-Then:
-
-```sh
 xcodebuild -downloadComponent MetalToolchain   # once; Xcode ships it separately
-xcodegen generate   # brew install xcodegen
-xcodebuild -scheme ClickBait -configuration Debug -destination 'platform=macOS' -derivedDataPath build/DerivedData \
-  -skipPackagePluginValidation -skipMacroValidation build
+xcodegen generate
+xcodebuild -scheme ClickBait -configuration Debug -destination 'platform=macOS' \
+  -derivedDataPath build/DerivedData -skipPackagePluginValidation -skipMacroValidation build
 open build/DerivedData/Build/Products/Debug/ClickBait.app
 ```
 
-Or open `ClickBait.xcodeproj` in Xcode after `xcodegen generate` and press ⌘R.
-The `.xcodeproj` is generated — edit `project.yml` instead, then regenerate.
+### 3. First launch
 
-Run the core unit tests with:
-
-```sh
-swift test --package-path ClickBaitCore
-```
-
-### 3. Grant permissions and get the speech model
-
-On first launch ClickBait asks for these, and offers the speech model (about 145 MB, downloaded once
-from Hugging Face when you click Download — never in the background). **No internet?** Click
-**Import from a file…** instead and pick the `SpeechModels` folder (or a .zip of it) copied from a Mac
-that has it, at `~/Library/Application Support/ClickBait/SpeechModels`; ClickBait checks it's
-complete and copies it into place without going online.
+Deckhand asks for three permissions:
 
 | Permission | Why |
 |---|---|
-| Microphone | To hear your question while you hold the hotkey. |
-| Screen Recording | To see the screen you are asking about. |
-| Accessibility | To detect the hotkeys anywhere and to aim the pointer at real buttons. |
+| Microphone | To hear your question while you hold the keys |
+| Screen Recording | To see the screen you're asking about |
+| Accessibility | To notice the shortcuts and aim at real buttons |
 
-> **Local builds:** by default builds are ad-hoc signed, and macOS forgets permission grants after
-> every rebuild. To keep them, sign with your own (free) Apple Development certificate:
->
-> ```sh
-> cp Config/Local.xcconfig.example Config/Local.xcconfig   # then set DEVELOPMENT_TEAM
-> xcodegen generate
-> ```
->
-> If a grant still looks stuck, remove ClickBait from the list in System Settings → Privacy &
-> Security and add it again.
+Others, such as Calendar and Camera, are only needed for the features that use them. All of them are listed in **Settings → Permissions**.
 
-## Usage
+It also offers a speech model: Parakeet with Whisper Large Turbo, about 1.3 GB. Smaller ones are in Settings. It downloads only when you click, or you can import one from a file with no internet.
 
-| Do | ClickBait |
-|---|---|
-| Hold **⌃⌥**, ask, let go | Answers (spoken, or in a small chat), points at what to click, or offers a walkthrough |
-| Tap **⌥⌘** with text highlighted | Explains it in plain words |
-| Hold **⌥⌘**, circle or box something | Explains it; on an unlabelled picture it tours the parts with "~" best-guess labels |
-| Double-tap **⌥⌘**, or **⌥⌘** + right-click | Opens a chat to type into |
-| Hold **⌃⌥** while an answer is still coming | Sends it to the dock (top right, up to 3) and listens to your next question |
-| Hold **fn + ⌃** and speak | Dictation: types what you said where you're typing; or, for a request ("reply to this email", "give it to me in point form", anything said over selected text), writes it for you there. Start with "type" to always type your words |
-| **Esc** | Stops whatever it's doing (a voice recording too) |
+> **Permissions forgotten after a rebuild?** macOS does that to apps built without a certificate. With a free Apple Development certificate they last: copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig`, set `DEVELOPMENT_TEAM`, and run `xcodegen generate` again.
 
-Anything still working after a second, or when you click away, switch apps or ask again, goes to the
-dock and carries on there; its card says when it's done, and **go there!** takes you back to the exact
-window and tab you asked from.
+## Privacy
 
-- **Pointing (blue).** "Where's the share button?" — instant when one button has that name, otherwise
-  about 1.5 s. "Show me the share button in Safari" opens Safari first.
-- **Walkthroughs (lavender).** "How do I clear my Safari history?" plans in the dock, then **show me!**
-  takes you back to that app and the companion flies to each step on your own screen in turn, ticking
-  off a checklist. It only points; you do the clicking. It knows the Mac's menu bar, Finder, Safari
-  and Chrome from a built-in guide, and remembers every app's menus so it can still find them when an
-  app stops describing them (then it reads the menu's words off the screen).
-- **Mac actions (green).** Open, quit and switch apps; "go to YouTube"; volume, Dark Mode, media keys,
-  screenshots; notes and reminders; Shortcuts you tick in **Settings → Commands**. In Finder with files
-  selected (or boxed): compress, merge, convert, make smaller, rename, move, put in a new folder, move
-  to the Bin. New files never overwrite anything; risky actions ask first.
-- **Internet Mode (optional, 🔒 → 🌐).** Off every time ClickBait starts; switch it on from the menu
-  bar. Then, when your words ask ("look it up", "what's the latest…", "why this error?", an API
-  question), ClickBait looks it up for free on Wikipedia, Stack Overflow, MDN and Apple's developer
-  docs (plus [SearXNG](https://docs.searxng.org) on your Mac, if you set it up in **Settings →
-  Internet**) and the local model answers, with the sources listed in the chat. Circling a picture
-  with 🌐 on checks its name on Wikipedia for the parts tour. Only short search words and page
-  addresses leave your Mac — never the screenshot, the screen's text, your voice or a name on screen.
-  The last five searches are listed in the menu (memory only).
+Your questions, screenshots, voice and chats are handled on your Mac. Deckhand goes online only for:
 
-Both hotkeys only fire when pressed on their own, so shortcuts like ⌃⌥← or ⌥⌘D keep working.
+- **Models**, when you click download.
+- **Cover art**, for a song or video that's playing.
+- **Something you drag in from a web page**, to fetch that file.
+- **Internet Mode**, which is off every time Deckhand starts. While it's on and you ask it to look something up, it sends short search words, never your screen or voice, to Wikipedia, Stack Overflow, MDN and Apple's developer docs, and reads the pages it finds.
+- **Gemini**, only if you add your own key and switch it on, and only with Internet Mode. Google then gets the search words and the web excerpts to write the answer from, never your screen or chats.
 
-### The notch
+On your own network, other Macs running Deckhand can see yours by name and offer to send it files. Nothing arrives unless you accept.
 
-On a Mac with a notch, Deckhand lives there too: hover to peek, click to open. **Home** shows the time, the
-month, today's events and reminders, and what's playing (Music, Spotify, a YouTube tab) with its controls,
-or the bean drifting in space, which you can grab and fling. Swipe sideways with two fingers, or click the dots, to move between the cards:
-**Studio** (the camera and a teleprompter), **Inventory** (files to hand over or AirDrop), **Home**,
-**Lookup** (chat and search), **Playback** and **Manager** (how the Mac is doing, its storage, and one window, live). **TempBox** has its place but isn't built yet. Background jobs get cards of their own on the far left.
-**Settings** is one click away. The volume keys show a pixel Pac-Man, and the brightness keys a pixel
-sky that moves from night to noon; both can be switched off in **Settings → Notch**.
+Password managers are blocked from capture by default, and you can add other apps. **Settings → Privacy → Uninstall** removes Deckhand's data and permissions.
 
-## Testing
+## Development
 
-```bash
-swift test --package-path ClickBaitCore                                          # unit tests
-xcodebuild -scheme ClickBait -destination 'platform=macOS' test -only-testing:ClickBaitTests TEST_COPY=.tests  # renders the notch; its own ID keeps it out of your app's permissions
+```sh
+swift test --package-path ClickBaitCore   # core tests
+xcodebuild -scheme ClickBait -destination 'platform=macOS' test \
+  -only-testing:ClickBaitTests TEST_COPY=.tests   # app tests, with their own ID so they leave your permissions alone
 ```
 
-`RoutingCasesTests` measures how ClickBait's rules sort a labelled set of questions
-(`ClickBaitCore/Sources/ClickBaitCore/Evaluation/RoutingCases.swift`) and fails if accuracy drops. Debug
-builds have self-tests switched on at launch, e.g.
-`open -n --env CLICKBAIT_TEST_NOTCH_VOICE=1 ClickBait.app` (the notch's voice, end to end) or
-`CLICKBAIT_ROUTE_BENCH=1` (the local model on the labelled questions); `CLICKBAIT_SELFTEST=list` lists them all.
-
-## Project layout
-
 ```
-ClickBait/          macOS app (AppKit/SwiftUI shell)
-ClickBaitCore/      Platform-agnostic Swift package (Ollama provider, prompting, parsing, geometry)
-  Tests/            Unit tests (Swift Testing)
-site/               The website (Next.js, static export)
-project.yml         XcodeGen spec
+ClickBait/        the Mac app (AppKit and SwiftUI)
+ClickBaitCore/    logic with no Mac interface code: models, parsing, geometry
+ClickBaitTests/   app tests, which also draw every card
+docs/features/    how each feature works, and why
+project.yml       the XcodeGen project; edit this, not the .xcodeproj
 ```
 
 ## License
 
-GNU Affero General Public License v3.0 — see [LICENSE](LICENSE). Releases before the switch (2026-10-21) were Apache License 2.0. Third-party code and its licences are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[GNU AGPL v3.0](LICENSE). Versions before 21 October 2026 were under Apache 2.0. Third-party code, sounds and their licences are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
