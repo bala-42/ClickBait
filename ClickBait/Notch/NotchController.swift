@@ -103,6 +103,7 @@ final class NotchController {
         var tool: Tool? {
             // Into Lookup's chat is a bubble instead (`NotchChat.send`).
             didSet {
+                if tool != oldValue { draw() }
                 guard tool != oldValue, state == .expanded, !still, tab != .ask || tool == nil else { return }
                 if case .fan(let group) = tool, oldValue == nil { deal(group); return }
                 if case .fan = tool { SoundCues.play(.turnBack); return }
@@ -113,8 +114,22 @@ final class NotchController {
         var picked: ToolSpot? {
             // The lined page slides out from behind that note.
             didSet {
-                guard picked != oldValue, case .tool = picked, case .fan = tool, state == .expanded, !still else { return }
+                guard picked != oldValue, case .tool = picked, case .fan = tool, state == .expanded, !still, !drawing else { return }
                 SoundCues.play(.takeOut)
+            }
+        }
+        /// The notes are out and their drawings aren't finished: no lined page yet (user's ask, 2026-12-27).
+        private(set) var drawing = false
+        @ObservationIgnored private var drawTask: Task<Void, Never>?
+        private func draw() {
+            drawTask?.cancel()
+            guard case .fan(let group) = tool, !still, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { drawing = false; return }
+            drawing = true
+            drawTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(NoteLayout.drawn(group.tools.count)))
+                guard !Task.isCancelled, let self else { return }
+                drawing = false
+                if case .tool = picked, state == .expanded { SoundCues.play(.takeOut) }  // the pointer was resting there
             }
         }
         /// A sound for each note as it comes out (`ToolFan` has the same delays); they overlap.

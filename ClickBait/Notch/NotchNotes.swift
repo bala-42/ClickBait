@@ -31,6 +31,10 @@ enum NoteLayout {
         return (column * 288, spot.0, spot.1, turn, 0.86)
     }
 
+    /// How long after they're thrown the last note's drawing is done (`ToolFan`'s wait, then `ToolSketch`'s strokes).
+    static func drawn(_ count: Int) -> Double { landed + Double(count - 1) * 0.08 + 0.65 }
+    static let landed = 0.38
+
     static func place(_ card: ToolCard) -> Place {
         let tools = card.group.tools
         return place(tools.firstIndex(of: card) ?? 0, of: tools.count)
@@ -116,15 +120,15 @@ struct ToolFan: View {
     }
 
     private func note(_ card: ToolCard, index: Int, group: ToolGroup) -> some View {
-        let there = model.fan == group && model.state == .expanded, grown = model.openTool == card, picked = there && model.picked == .tool(card)
+        let there = model.fan == group && model.state == .expanded, grown = model.openTool == card, picked = there && !model.drawing && model.picked == .tool(card)
         let place = NoteLayout.place(card), full = ToolGrowth.full(NoteLayout.size)
         // The others in its row make room for the picked one's yellow page.
         let across = NoteLayout.across(group.tools.count)
-        let front = there ? group.tools.firstIndex { model.picked == .tool($0) }.flatMap { $0 / across == index / across ? $0 : nil } : nil
+        let front = there && !model.drawing ? group.tools.firstIndex { model.picked == .tool($0) }.flatMap { $0 / across == index / across ? $0 : nil } : nil
         let aside = front.map { (index < $0 ? -NoteLayout.room : NoteLayout.room) * place.scale } ?? 0
         let spin = Double(place.x > 0 ? -1 : 1) * (abs(place.x) > 300 ? 42 : 30)
         return PaperNote(card: card, state: card.state(micMuted: model.micMuted),
-                         picked: picked, blank: grown, drawn: there || grown, wait: 0.38 + place.turn * 0.08) { model.use(card) }
+                         picked: picked, blank: grown, drawn: there || grown, wait: NoteLayout.landed + place.turn * 0.08) { model.use(card) }
             .onHover { inside in
                 if inside { model.picked = .tool(card) } else if model.picked == .tool(card) { model.picked = nil }
             }

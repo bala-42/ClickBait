@@ -393,6 +393,23 @@ struct NotchDeckTests {
         #expect(model.toolKey(x: 1, y: 0) && model.toolKey(x: 0, y: -1) && model.picked == .tool(.note))
     }
 
+    /// Pointed at while the notes are being drawn, the lined page stays in; then it comes out by itself.
+    @Test func theLinedPageWaitsForTheDrawings() async throws {
+        let (notch, _) = try makeNotch()
+        let model = notch.model, folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, moment) in [("early", 0.9), ("done", NoteLayout.drawn(6) + 0.6)] {
+            let picture = try #require(await notch.film(tab: .toolbox, tool: nil, at: moment) {
+                model.use(.group(.capture))
+                model.picked = .tool(.text)
+            })
+            #expect(model.drawing == (name == "early" && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
+            try picture.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "note-page-\(name).png"))
+        }
+        model.tool = nil
+        #expect(!model.drawing)
+    }
+
     /// A card under the pointer grows and tilts: all of it stays in the window, on either side, with jobs or not.
     @Test func aLiftedCardIsNeverCutOff() {
         let side: CGFloat = DeckLayout.size.width / 2 - 15.9, bottom: CGFloat = DeckLayout.size.height - 15.9
