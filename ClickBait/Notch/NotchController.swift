@@ -65,7 +65,11 @@ final class NotchController {
         var hud: (level: Double, muted: Bool, sky: Bool)?
         var tab: Tab = .home {
             // A window being watched shows at once; its back arrow goes to Monitor's front.
-            didSet { if tab != oldValue { tool = tab == .monitor && MonitorModel.shared.live ? .watch : nil } }
+            didSet {
+                guard tab != oldValue else { return }
+                if state == .expanded, !still { SoundCues.play(.slide) }
+                tool = tab == .monitor && MonitorModel.shared.live ? .watch : nil
+            }
         }
         enum Tab: Hashable {
             case home, ask, shelf, settings, mirror, music, monitor, toolbox
@@ -96,9 +100,34 @@ final class NotchController {
         @ObservationIgnored var still = false
         /// What the open card shows in place of its front page.
         enum Tool: Equatable { case main, watch, storage, kit(ToolCard), fan(ToolGroup) }
-        var tool: Tool?
+        var tool: Tool? {
+            // Into Lookup's chat is a bubble instead (`NotchChat.send`).
+            didSet {
+                guard tool != oldValue, state == .expanded, !still, tab != .ask || tool == nil else { return }
+                if case .fan(let group) = tool, oldValue == nil { deal(group); return }
+                if case .fan = tool { SoundCues.play(.turnBack); return }
+                SoundCues.play(tool == nil ? .turnBack : .turn)
+            }
+        }
         /// The tile or note under the pointer or the arrow keys, and whether the microphone is muted (`ToolGallery`, `ToolFan`).
-        var picked: ToolSpot?
+        var picked: ToolSpot? {
+            // The lined page slides out from behind that note.
+            didSet {
+                guard picked != oldValue, case .tool = picked, case .fan = tool, state == .expanded, !still else { return }
+                SoundCues.play(.takeOut)
+            }
+        }
+        /// A sound for each note as it comes out (`ToolFan` has the same delays); they overlap.
+        private func deal(_ group: ToolGroup) {
+            guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return SoundCues.play(.deal) }
+            for card in group.tools {
+                let turn = NoteLayout.place(card).turn
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(turn * 0.08))
+                    if self?.tool == .fan(group) { SoundCues.play(.deal, step: Int(turn)) }
+                }
+            }
+        }
         var micMuted = false
         /// A card is open in the middle, the others fanned out beside it (`DeckFan`).
         var onStage: Bool { showsDeck && !CleaningMode.shared.on }
@@ -390,6 +419,7 @@ final class NotchController {
         }
         fold(before == .expanded && after == .collapsed)
         model.state = after
+        if after == .expanded { SoundCues.play(.fan) } else if before == .expanded { SoundCues.play(.gather) }
         if after == .expanded { NotificationCenter.default.post(name: .clickBaitNotchShown, object: nil) }  // setup's notch step
         if after != .expanded { model.morning = nil; model.editing = false; model.showsKeys = false }
         if after != .expanded, !model.folding { backToHome() }

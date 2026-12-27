@@ -1,4 +1,6 @@
 import AppKit
+import AVFoundation
+import ClickBaitCore
 import Foundation
 import Testing
 @testable import ClickBait
@@ -102,5 +104,18 @@ struct NotchChatsTests {
         try "not json".write(to: folder.appending(path: "lookup-chats.json"), atomically: true, encoding: .utf8)
         #expect(NotchChat(folder: folder).model.chats.isEmpty)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.hasPrefix("lookup-chats-unreadable") })
+    }
+}
+
+struct SoundFileTests {
+    @Test func everyRecordingIsInTheApp() throws {
+        for effect in SoundEffect.allCases {
+            #expect(effect.recordings.isEmpty == (effect.kind == .bubble))
+            for name in effect.recordings {
+                let url = try #require(Bundle.main.url(forResource: name, withExtension: "wav"), "\(name)")
+                let length = try AVAudioPlayer(contentsOf: url).duration
+                #expect(length > 0.04 && length < 0.8, "\(name)")
+            }
+        }
     }
 }

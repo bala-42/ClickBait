@@ -120,6 +120,7 @@ final class DropRingController {
         guard !Task.isCancelled else { return }
         overlay.setRingOpen(true)
         withAnimation(Self.motion) { model.open = true }
+        SoundCues.play(.rise)
         Log.app.notice("Drop ring: open")
     }
 
@@ -208,6 +209,7 @@ final class DropRingController {
         let target = DropRing.target(x: point.x - Self.side / 2, y: point.y - Self.side / 2, options: model.options,
                                      open: model.target?.option, choices: model.choices.count)
         if target != model.target {
+            if target != nil { SoundCues.play(.touch) }
             withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeOut(duration: 0.12)) { model.target = target }
         }
         return target != nil
@@ -245,6 +247,7 @@ final class DropRingController {
 
     /// The bubble pulses, then the ring closes into the companion.
     private func finish() {
+        SoundCues.play(.pop)
         withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : .easeInOut(duration: 0.35)) { model.dropped = true }
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))

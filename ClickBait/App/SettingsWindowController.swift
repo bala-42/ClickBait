@@ -156,7 +156,7 @@ struct SettingsView: View {
                 Divider().overlay(SettingsLook.hairline)
                 ToggleRow("Greetings", "A hello by the cursor each time your Mac wakes or you unlock it.", isOn: $settings.greetings)
                 Divider().overlay(SettingsLook.hairline)
-                ToggleRow("Sounds", "A soft sound when a background job is done or needs your yes.", isOn: $settings.soundCues)
+                ToggleRow("Sounds", "Cards, notes and pages as they move, bubbles in the ring and Lookup, and a soft sound when a background job is done or needs your yes.", isOn: $settings.soundCues)
                 Divider().overlay(SettingsLook.hairline)
                 ToggleRow("Claude Code and Codex notices", "A pill by the cursor when Claude Code needs you or finishes, and when Codex finishes. Adds two small hooks to Claude Code's settings while on; nothing is sent anywhere.",
                           isOn: $settings.agentNotices)

@@ -106,3 +106,8 @@ Speech-to-text with Parakeet runs through FluidAudio (https://github.com/FluidIn
 the Apache License 2.0. The model, downloaded only when the user clicks Download, is FluidInference/parakeet-ultra-coreml: a
 Core ML conversion of moondream/parakeet-ultra, itself trained from NVIDIA's parakeet-tdt-0.6b-v3 (CC BY 4.0,
 https://creativecommons.org/licenses/by/4.0/).
+
+## Card, note and page sounds
+
+`ClickBait/Sounds` holds recordings from Kenney's Casino Audio and RPG Audio packs (https://www.kenney.nl), public domain under
+CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/), trimmed, softened and mixed with a low tap made for Deckhand. The bubble sounds are made in Deckhand's own code.

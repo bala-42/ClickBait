@@ -242,6 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return HealthLadder.worst(model: await settings.makeProvider().health(), permissionsOff: off)
         }
         notch.model.checkHealth = checkHealth
+        SoundCues.on = { [settings] in settings.soundCues }
         statusBar.checkHealth = checkHealth
         // The notch's Ask is its own conversation, kept like the shelf (`NotchChat`); the
         // overlay chats (⌃⌥, ⌥⌘) are separate and never touch it.

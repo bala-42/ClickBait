@@ -166,6 +166,7 @@ final class NotchChat {
     func send(_ text: String) {
         guard !model.isBusy else { return }
         model.addUser(text)
+        SoundCues.play(.sent)
         model.isBusy = true
         let looking = model.looksAtScreen
         model.looksAtScreen = false
@@ -184,6 +185,7 @@ final class NotchChat {
             if !model.messages.isEmpty { startNew() }
         }
         model.addUser(files.map(\.lastPathComponent).joined(separator: ", "), files: files)
+        SoundCues.play(.sent)
         model.isBusy = true
         task = Task { await look(at: files) }
         return true
@@ -279,7 +281,7 @@ final class NotchChat {
                 model.setAssistant(reply)
             }
             guard !Task.isCancelled else { return }  // another chat is shown now
-            if reply.isEmpty { model.addError("No answer came back. Is Ollama running?") }
+            if reply.isEmpty { model.addError("No answer came back. Is Ollama running?") } else { SoundCues.play(.answered) }
             turns.append(Turn(role: "assistant", text: reply, image: nil))
         } catch {
             guard !Task.isCancelled else { return }

@@ -1085,6 +1085,7 @@ private struct ShelfView: View {
             if !shelf.files.isEmpty {
                 Button("Clear") {
                     shelf.removeAll()
+                    SoundCues.play(.sweep)
                 }
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .medium))
