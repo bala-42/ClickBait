@@ -85,6 +85,17 @@ struct NotchChatsTests {
         #expect(model.messages.isEmpty && NotchChat(folder: folder).model.chats.isEmpty)
     }
 
+    /// "who dat" about a picture got a made-up name: the rule goes with every question while one is in the chat.
+    @Test func questionsAboutAPictureCarryTheRule() {
+        let shown = NotchChat.Turn(role: "user", text: "look", image: Data([1]))
+        let said = NotchChat.Turn(role: "assistant", text: "Two footballers.", image: nil)
+        let asked = NotchChat.Turn(role: "user", text: "who dat", image: nil)
+        let seen = NotchChat.messages([shown, said, asked]).compactMap { $0["content"] as? String }
+        #expect(seen[1].hasSuffix(NotchChat.pictureRule) && seen[3].hasSuffix(NotchChat.pictureRule))
+        #expect(seen[2] == "Two footballers.")
+        #expect(NotchChat.messages([asked]).last?["content"] as? String == "who dat")
+    }
+
     @Test func unreadableChatsAreSetAsideNotWrittenOver() throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
