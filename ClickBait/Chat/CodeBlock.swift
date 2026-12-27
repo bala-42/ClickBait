@@ -8,10 +8,9 @@ struct CodeBlock: View {
     let language: String?
     let code: String
     @State private var copied = false
-    @Environment(\.chatRenderCopied) private var renderCopied
 
     var body: some View {
-        let done = copied || renderCopied
+        let done = copied
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(language?.lowercased() ?? "code").font(.system(size: 12, weight: .medium)).foregroundStyle(Color(hex: 0xA6A6A6))

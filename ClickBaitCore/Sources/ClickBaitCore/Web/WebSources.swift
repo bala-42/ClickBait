@@ -3,10 +3,21 @@ import Foundation
 /// The free, keyless places Internet Mode reads (no accounts, no paid services).
 public enum WebSource: String, CaseIterable, Sendable {
     case searxng, wikipedia, stackOverflow, mdn, appleDocs
+    /// `OpenSources`: Mwmbl, Wiktionary, Open Library, Europe PMC, endoflife.date and GitHub, Open-Meteo, Frankfurter.
+    case openWeb, wiktionary, openLibrary, papers, versions, weather, currency
+
+    /// Answers with the fact itself, for exactly what was asked: never off-topic.
+    public var isExact: Bool { [.wiktionary, .versions, .weather, .currency].contains(self) }
 
     public var displayName: String {
         switch self {
-        case .searxng: "the web"
+        case .searxng, .openWeb: "the web"
+        case .wiktionary: "Wiktionary"
+        case .openLibrary: "Open Library"
+        case .papers: "Europe PMC"
+        case .versions: "release list"
+        case .weather: "Open-Meteo"
+        case .currency: "Frankfurter"
         case .wikipedia: "Wikipedia"
         case .stackOverflow: "Stack Overflow"
         case .mdn: "MDN"
@@ -58,6 +69,8 @@ public enum WebSourcePicker {
         func has(_ pattern: String, caseSensitive: Bool = false) -> Bool {
             text.range(of: pattern, options: caseSensitive ? [.regularExpression] : [.regularExpression, .caseInsensitive]) != nil
         }
+        let special = OpenSources.picked(for: text)
+        if special == [.weather] || special == [.currency] { return special }
         var picked: [WebSource] = []
         if searxngAvailable { picked.append(.searxng) }
         // Recent facts (versions, releases, news) are encyclopaedia material, not Q&A threads.
@@ -67,6 +80,8 @@ public enum WebSourcePicker {
         if !recent, AppleSymbol.guess(query) != nil || AppleSymbol.guess(question) != nil { picked.append(.appleDocs) }
         let technical = picked.contains { [.stackOverflow, .mdn, .appleDocs].contains($0) }
         if !technical || recent { picked.append(.wikipedia) }
+        picked += special
+        if !searxngAvailable { picked.append(.openWeb) }
         return picked
     }
 }
@@ -275,6 +290,7 @@ public enum HTMLText {
         text = text.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: [.regularExpression, .caseInsensitive])
         text = text.replacingOccurrences(of: "</(?:p|div|li|h[1-6]|pre|tr|blockquote|section|article|dd|dt|title)\\s*>",
                                          with: "\n\n", options: [.regularExpression, .caseInsensitive])
+        text = text.replacingOccurrences(of: "</t[dh]\\s*>", with: " ", options: [.regularExpression, .caseInsensitive])
         text = text.replacingOccurrences(of: "<li\\b[^>]*>", with: "• ", options: [.regularExpression, .caseInsensitive])
         text = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
         text = decodeEntities(text)
@@ -285,6 +301,16 @@ public enum HTMLText {
         return lines.joined(separator: "\n")
             .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A Wikipedia page's article: its info box, words and tables, without the menus, footnote marks and references.
+    static func article(_ html: String) -> String? {
+        guard let start = html.range(of: "id=\"mw-content-text\""), let open = html[start.upperBound...].firstIndex(of: ">") else { return nil }
+        let end = html.range(of: "id=\"References\"", range: open..<html.endIndex)?.lowerBound ?? html.endIndex
+        let body = html[html.index(after: open)..<end]
+            .replacingOccurrences(of: "<sup\\b[^>]*class=\"[^\"]*reference[^>]*>[\\s\\S]*?</sup>", with: "", options: .regularExpression)
+        let text = readable(body)
+        return text.count > 80 ? text : nil
     }
 
     public static func title(in html: String) -> String? {
@@ -403,7 +429,9 @@ public enum PassagePicker {
     public static func wordOverlap(_ question: String, _ passage: String) -> Double {
         let asked = Set(words(question))
         guard !asked.isEmpty else { return 0 }
-        let present = Set(words(passage))
-        return Double(asked.intersection(present).count) / Double(asked.count)
+        let present = Set(words(passage)), text = passage.lowercased()
+        // "motto" is in "mottos", "director" in "directed".
+        let found = asked.filter { present.contains($0) || ($0.count > 4 && text.contains($0.prefix(max(5, $0.count - 3)))) }
+        return Double(found.count) / Double(asked.count)
     }
 }

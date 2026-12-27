@@ -428,22 +428,22 @@ private struct PrompterDesk: View {
                 Text(studio.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(NotchPalette.text).lineLimit(2)
                 Text(studio.script.cues.isEmpty ? "No cues yet" : "\(studio.script.cues.count) cues")
                     .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
-                Menu {
-                    ForEach(studio.script.cues) { cue in Button(cue.title) { studio.goTo(cue) } }
-                } label: {
-                    Label("Jump to a cue", systemImage: "list.bullet")
+                CardMenu(name: "Jump to a cue", items: studio.script.cues.map { cue in .init(title: cue.title) { studio.goTo(cue) } }) {
+                    Text("Jump to a cue")
                 }
-                .menuStyle(.button).disabled(studio.script.cues.isEmpty).fixedSize()
+                .disabled(studio.script.cues.isEmpty).opacity(studio.script.cues.isEmpty ? 0.4 : 1).fixedSize()
                 Button { picking.toggle() } label: { Label(picking ? "Back to the script" : "Open a script…", systemImage: "doc") }
                     .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(NotchPalette.highlight)
                 // The local brain: rewrite it the way people talk (and make cues), or only add cues.
-                HStack(spacing: 12) {
-                    Button { studio.rewrite(.speakable) } label: { Label("Make it speakable", systemImage: "waveform.and.mic") }
+                HStack(spacing: 8) {
+                    Button { studio.rewrite(.speakable) } label: { Label("Speech", systemImage: "waveform.and.mic") }
+                        .accessibilityLabel("Speech: make it speakable")
                         .help("The local brain rewrites it the way people actually talk, and makes the cues")
-                    Button { studio.rewrite(.cuesOnly) } label: { Label("Add cues", systemImage: "list.bullet") }
+                    Button { studio.rewrite(.cuesOnly) } label: { Label("Cues", systemImage: "list.bullet") }
+                        .accessibilityLabel("Cues: add them")
                         .help("The local brain sorts your sentences into sections by topic and names them — your words stay as they are")
                 }
-                .buttonStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(NotchPalette.highlight)
+                .buttonStyle(PaperButtonStyle(compact: true))
                 .disabled(studio.rewriting != nil || studio.text.isEmpty)
                 if let job = studio.rewriting {
                     HStack(spacing: 8) {

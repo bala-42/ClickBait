@@ -14,6 +14,7 @@ final class AppSettings {
         static let notchVolumeHUD = "settings.notchVolumeHUD"
         static let notchBrightnessHUD = "settings.notchBrightnessHUD"
         static let soundCues = "settings.soundCues"
+        static let muted = "settings.muted"
         static let agentNotices = "settings.agentNotices"
         static let agentNoticesAsked = "settings.agentNoticesAsked"
         static let healthAlerts = "settings.healthAlerts"
@@ -88,7 +89,10 @@ final class AppSettings {
 
     /// Read answers aloud (on-device system voices).
     var speakAnswers: Bool {
-        didSet { defaults.set(speakAnswers, forKey: Key.speakAnswers) }
+        didSet {
+            defaults.set(speakAnswers, forKey: Key.speakAnswers)
+            if speakAnswers, !oldValue { muted = false }
+        }
     }
 
     /// A system voice identifier; nil means the best voice for the system language.
@@ -127,7 +131,15 @@ final class AppSettings {
     /// if this is off, or if ClickBait can't set the volume).
     /// A soft sound when a background job is done, and when ClickBait needs a yes (C6).
     var soundCues: Bool {
-        didSet { defaults.set(soundCues, forKey: Key.soundCues) }
+        didSet {
+            defaults.set(soundCues, forKey: Key.soundCues)
+            if soundCues, !oldValue { muted = false }
+        }
+    }
+    /// The cards' mute (user's ask, 2026-12-27): no sounds and nothing read aloud, whatever those two
+    /// switches say; turning either on unmutes. A timer the user set still rings.
+    var muted: Bool {
+        didSet { defaults.set(muted, forKey: Key.muted) }
     }
     /// Claude Code and Codex notices by the cursor ("needs you", "finished"): ClickBait's hooks
     /// in Claude Code's settings are added while this is on and taken out when it's off.
@@ -277,6 +289,7 @@ final class AppSettings {
         notchVolumeHUD = defaults.object(forKey: Key.notchVolumeHUD) as? Bool ?? true
         notchBrightnessHUD = defaults.object(forKey: Key.notchBrightnessHUD) as? Bool ?? true
         soundCues = defaults.object(forKey: Key.soundCues) as? Bool ?? true
+        muted = defaults.bool(forKey: Key.muted)
         agentNotices = defaults.bool(forKey: Key.agentNotices)
         agentNoticesAsked = defaults.bool(forKey: Key.agentNoticesAsked)
         healthAlerts = defaults.object(forKey: Key.healthAlerts) as? Bool ?? true

@@ -17,7 +17,7 @@ struct NotchVolumePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                deviceMenu(mixer.outputs, chosen: mixer.output) { mixer.choose(output: $0) }
+                deviceMenu("Output", mixer.outputs, chosen: mixer.output) { mixer.choose(output: $0) }
                     .font(.system(size: 13, weight: .medium))
                 Spacer()
                 Button { showsSettings.toggle() } label: {
@@ -90,22 +90,16 @@ struct NotchVolumePage: View {
                 }
                 .help(app.name)
                 // Its own output (per app: music on the speakers while a call uses the headset).
-                Menu {
-                    Button { mixer.setOutput(nil, for: app) } label: { Label("Mac's output", systemImage: own == nil ? "checkmark" : "") }
-                    ForEach(mixer.outputs) { device in
-                        Button { mixer.setOutput(device.uid, for: app) } label: { Label(device.name, systemImage: own == device.uid ? "checkmark" : "") }
-                    }
-                    Divider()
-                    Button(mixer.pinned.contains(app.bundleID) ? "Unpin" : "Pin first") { mixer.togglePin(app) }
-                    if abs(level - 1) > 0.01 || own != nil {
-                        Divider()
-                        Button("Back to normal") { mixer.setOutput(nil, for: app); mixer.reset(app) }
-                    }
-                } label: {
+                CardMenu(name: "Output for \(app.name)", items: [.init(title: "Mac's output", chosen: own == nil) { mixer.setOutput(nil, for: app) }]
+                    + mixer.outputs.map { device in .init(title: device.name, chosen: own == device.uid) { mixer.setOutput(device.uid, for: app) } }
+                    + [.init(title: mixer.pinned.contains(app.bundleID) ? "Unpin" : "Pin first", apart: true) { mixer.togglePin(app) }]
+                    + (abs(level - 1) > 0.01 || own != nil
+                        ? [.init(title: "Back to normal", apart: true) { mixer.setOutput(nil, for: app); mixer.reset(app) }] : []), pill: false) {
                     Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(own == nil ? NotchPalette.secondary : Paper.pen)
+                        .frame(width: 20, height: 24).contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .fixedSize()
                 .help(own.flatMap { uid in mixer.outputs.first { $0.uid == uid }?.name }.map { "Plays to \($0)" } ?? "Output for \(app.name)")
             }
             VolumeBar(value: level, maximum: AppVolumeMixer.maximum, interactive: interactive) { mixer.setVolume($0, for: app) }
@@ -135,9 +129,9 @@ struct NotchVolumePage: View {
 
     private var settings: some View {
         VStack(alignment: .leading, spacing: 12) {
-            settingRow("Output", "speaker.wave.2") { deviceMenu(mixer.outputs, chosen: mixer.output) { mixer.choose(output: $0) } }
-            settingRow("System sounds", "bell") { deviceMenu(mixer.outputs, chosen: mixer.systemOutput) { mixer.choose(systemOutput: $0) } }
-            settingRow("Microphone", "mic") { deviceMenu(mixer.inputs, chosen: mixer.input) { mixer.choose(input: $0) } }
+            settingRow("Output", "speaker.wave.2") { deviceMenu("Output", mixer.outputs, chosen: mixer.output) { mixer.choose(output: $0) } }
+            settingRow("System sounds", "bell") { deviceMenu("System sounds", mixer.outputs, chosen: mixer.systemOutput) { mixer.choose(systemOutput: $0) } }
+            settingRow("Microphone", "mic") { deviceMenu("Microphone", mixer.inputs, chosen: mixer.input) { mixer.choose(input: $0) } }
             Toggle(isOn: $mixer.lowerWhenHeadphonesOut) {
                 Label("Turn down when headphones come out", systemImage: "headphones").foregroundStyle(NotchPalette.secondary)
             }
@@ -164,13 +158,10 @@ struct NotchVolumePage: View {
         }
     }
 
-    private func deviceMenu(_ devices: [SystemAudio.Device], chosen: AudioObjectID?, choose: @escaping (AudioObjectID) -> Void) -> some View {
-        Menu(devices.first { $0.id == chosen }?.name ?? "—") {
-            ForEach(devices) { device in
-                Button(device.name) { choose(device.id) }
-            }
+    private func deviceMenu(_ name: String, _ devices: [SystemAudio.Device], chosen: AudioObjectID?, choose: @escaping (AudioObjectID) -> Void) -> some View {
+        CardMenu(name: name, items: devices.map { device in .init(title: device.name, chosen: device.id == chosen) { choose(device.id) } }) {
+            Text(devices.first { $0.id == chosen }?.name ?? "—")
         }
-        .menuStyle(.borderlessButton)
         .fixedSize()
     }
 }

@@ -34,15 +34,15 @@ struct DropRingTests {
     @Test func eachOptionIsWhereItsDrawn() {
         for kinds in [[DropRing.Kind.other], [.image], [.pdf], [.text], [.archive], [.folder], [.image, .image]] {
             let options = DropRing.options(for: .init(kinds))
-            for option in options { #expect(at(DropRing.degrees(option, in: options), DropRing.bubbles, options) == .option(option)) }
+            for option in options { #expect(at(DropRing.degrees(option, in: options), DropRing.bubbles(options.count), options) == .option(option)) }
         }
         #expect(at(0, 0, file) == .option(.shelf) && at(355, 100, file) == .option(.ask))
-        #expect(at(0, 230, file) == nil && at(0, 150, file) == nil)
+        #expect(at(0, 230, file) == nil && at(0, 125, file) == nil)
     }
 
     @Test func choicesOpenOutsideTheirOption() {
         for index in 0..<4 {
-            #expect(at(DropRing.degrees(.moveTo, in: file, choice: index, of: 4), 180, file, open: .moveTo, choices: 4) == .choice(.moveTo, index))
+            #expect(at(DropRing.degrees(.moveTo, in: file, choice: index, of: 4), DropRing.choices(file.count), file, open: .moveTo, choices: 4) == .choice(.moveTo, index))
         }
         // Out of the ring anywhere else is letting go of it all.
         #expect(at(0, 180, file, open: .moveTo, choices: 4) == nil)
@@ -51,6 +51,14 @@ struct DropRingTests {
     @Test func shrinkOffersTheSizesThatMakeItSmaller() {
         #expect(DropRing.sizes(for: .init([.image], largest: 6_200_000)) == [1, 2, 5] && DropRing.sizes(for: .init([.video])) == [1, 2, 5, 10])
         #expect(DropRing.sizes(for: .init([.image], largest: 900_000)).isEmpty && DropRing.sizes(for: .init([.pdf], largest: 50_000_000)).isEmpty)
+        // The four nearest under the file's own size.
+        #expect(DropRing.sizes(for: .init([.video], largest: 30_000_000)) == [5, 10, 20, 25] && DropRing.sizes(for: .init([.video], largest: 2_000_000_000)) == [20, 25, 50, 100])
+    }
+
+    @Test func fewerCirclesMakeASmallerRing() {
+        #expect((4...8).map(DropRing.bubbles) == [76, 83, 90, 97, 104] && DropRing.bubbles(9) == 104 && DropRing.bubbles(3) == 76)
+        // Neighbours, 60 wide and grown with their ring to 78, never touch.
+        for count in 4...8 { #expect(2 * DropRing.bubbles(count) * sin(.pi / Double(count)) > 69) }
     }
 
     @Test func staysOnScreen() {

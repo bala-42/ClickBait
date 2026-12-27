@@ -184,12 +184,12 @@ final class TestDriver {
 
     /// The Ask card's voice: start, stop, Esc, dictation taking over.
     private func voice() async {
-        let model = hooks.notch.model
-        let started = model.voiceStart()
+        let voice = hooks.notch.model.chat.voice
+        let started = voice.start()
         check(started == nil && hooks.coordinator.isCardRecording, "voice starts (\(started ?? "ok"))")
         try? await Task.sleep(for: .seconds(1))
-        if case .failure(let error) = await model.voiceFinish() { check(false, "stop: \(error.message)") } else { check(true, "stop gives a result") }
-        _ = model.voiceStart()
+        if case .failure(let error) = await voice.finish() { check(false, "stop: \(error.message)") } else { check(true, "stop gives a result") }
+        _ = voice.start()
         key(53)  // Esc
         let stopped = await wait(1) { !self.hooks.coordinator.isCardRecording }
         check(stopped, "Esc stops a recording")

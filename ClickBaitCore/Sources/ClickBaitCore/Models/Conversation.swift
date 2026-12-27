@@ -66,6 +66,11 @@ public struct Conversation: Equatable, Sendable {
     /// The last answer was given without the screen (a question about the world): a
     /// follow-up that doesn't name the screen stays off it too (`ScreenNeed.followUpNeedsScreen`).
     public var lastOffScreen = false
+    /// What's being talked about was made from nothing ("write a snake game"): "add a start button" is
+    /// about that, so a follow-up takes the screen only when it points there outright.
+    public var isMaking = false
+    /// Code was given in it.
+    public var hasCode: Bool { turns.contains { $0.role == .assistant && $0.content.contains("\", \"pointers\": [], \"code\": \"") } }
 
     public init() {}
 

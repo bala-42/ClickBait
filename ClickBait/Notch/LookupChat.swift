@@ -36,7 +36,7 @@ struct LookupChat<Extras: View>: View {
                     // An open eye: it will look at the screen; closed: it won't (user's ask, 2026-11-03).
                     NotchHeaderIcon(symbol: chat.looksAtScreen ? "eye.fill" : "eye.half.closed",
                                     label: chat.looksAtScreen ? "Seeing your screen with the next message — click to stop"
-                                        : "Not seeing your screen — click to show it with the next message", on: chat.looksAtScreen) {
+                                        : "Looks at your screen when you ask about it — click to show it with the next message", on: chat.looksAtScreen) {
                         chat.looksAtScreen.toggle()
                     }
                 }
@@ -58,43 +58,90 @@ struct LookupChat<Extras: View>: View {
     }
 
     private var transcript: some View {
-        ScrollView {
-            VStack(spacing: 11) {
-                ForEach(chat.messages) { message in
-                    Group {
-                        if let steps = message.walkthrough {
-                            WalkthroughNote(steps: steps) { onWalk(steps) }
-                        } else {
-                            ChatBubble(mine: message.role == .user) {
-                                switch message.role {
-                                case .user:
-                                    VStack(alignment: .leading, spacing: 7) {
-                                        if !message.files.isEmpty { AskedFiles(files: message.files) }
-                                        Text(message.text).textSelection(.enabled)
-                                    }
-                                case .assistant: AnswerBody(message: message, size: 14)
-                                case .error: Label(message.text, systemImage: "exclamationmark.triangle.fill")
+        ScrollView { ChatBubbles(chat: chat, onWalk: onWalk) }
+            .scrollBounceBehavior(.basedOnSize)
+            .followsNewest()
+            .frame(maxHeight: .infinity)
+    }
+}
+
+/// What's been said, in Lookup's chat and the pop-up by the companion (`ChatView`) alike.
+struct ChatBubbles: View {
+    let chat: ChatModel
+    var onWalk: (PendingWalkthrough) -> Void = { _ in }
+
+    /// What to try next, under an answer.
+    private func suggestion(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 13).frame(height: 28)
+                .foregroundStyle(NotchController.Model.Tab.ask.note)
+                .overlay(Capsule().strokeBorder(NotchController.Model.Tab.ask.note.opacity(0.7)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    var body: some View {
+        VStack(spacing: 11) {
+            ForEach(chat.messages) { message in
+                Group {
+                    if let steps = message.walkthrough {
+                        WalkthroughNote(steps: steps) { onWalk(steps) }
+                    } else {
+                        ChatBubble(mine: message.role == .user) {
+                            switch message.role {
+                            case .user:
+                                VStack(alignment: .leading, spacing: 7) {
+                                    if !message.files.isEmpty { AskedFiles(files: message.files) }
+                                    Text(message.text).textSelection(.enabled)
                                 }
+                            case .assistant: AnswerBody(message: message, size: 14)
+                            case .error: Label(message.text, systemImage: "exclamationmark.triangle.fill")
                             }
                         }
                     }
-                    .id(message.id)
                 }
-                if chat.isBusy, chat.messages.last?.role != .assistant {
-                    ChatBubble(mine: false) {
-                        Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).symbolEffect(.variableColor.iterative)
-                            .frame(height: 17)
+                .id(message.id)
+                if !message.sources.isEmpty {
+                    // No "Sources:" in the answer (user's ask, 2026-12-27): a small globe has them.
+                    CardMenu(name: "Pages this came from", items: message.sources.map { page in
+                        .init(title: "\(page.title) (\(page.source.displayName))") { NSWorkspace.shared.open(page.url) }
+                    }, pill: false) {
+                        Image(systemName: "globe").font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(NotchPalette.secondary)
+                            .frame(width: 24, height: 20).contentShape(Rectangle())
                     }
-                    .accessibilityLabel("Thinking…")
+                    .fixedSize()
+                    .help("Looked up online. Click for the pages")
+                    .padding(.leading, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if message.offersLookUp, message.id == chat.messages.last?.id, let internet = chat.internet {
+                    suggestion(internet.isOn ? "Look it up" : "Turn on Internet Mode and look it up", symbol: "globe") { chat.onLookUp?() }
+                        .help("Only short search words leave this Mac")
+                }
+                if message.offersLook, message.id == chat.messages.last?.id {
+                    suggestion("Look at my screen", symbol: "eye") { chat.onLook?() }
+                        .help("A picture of your screen, seen only by the model on this Mac")
                 }
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 10)
+            if chat.isBusy, chat.messages.last?.role != .assistant {
+                ChatBubble(mine: false) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "ellipsis").font(.system(size: 18, weight: .bold)).symbolEffect(.variableColor.iterative)
+                        if let doing = chat.doing { Text(doing) }
+                    }
+                    .frame(height: 17)
+                }
+                .accessibilityLabel(chat.doing ?? "Thinking…")
+            }
         }
+        .padding(.horizontal, 28)
+        .padding(.vertical, 10)
         .environment(\.resultsInNotch, true)
-        .scrollBounceBehavior(.basedOnSize)
-        .followsNewest()
-        .frame(maxHeight: .infinity)
     }
 }
 
@@ -165,7 +212,7 @@ struct LookupChats: View {
     private func rename(_ kept: ChatModel.Kept) {
         name = kept.title
         renaming = kept.id
-        LookupField.takeKeyboard()
+        LookupField.takeNotchKeyboard()
         Task {
             try? await Task.sleep(for: .milliseconds(60))
             naming = true
@@ -235,32 +282,36 @@ struct LookupChats: View {
 /// Where you ask, on Lookup's card (`large`) and under its chat: typed or spoken. The first
 /// message sent is what turns the card into the chat (user's ask, 2026-12-25).
 struct LookupField: View {
-    let model: NotchController.Model
     @Bindable var chat: ChatModel
     var large = false
+    /// The cursor is in it as soon as it shows.
+    let typesAtOnce: Bool
+    var takeKeyboard: () -> Void = {}
+    var onEditing: (Bool) -> Void = { _ in }
+    let send: () -> Void
     @State private var voice: FollowUpPanel.Voice = .ready
     @FocusState private var focused: Bool
 
     var body: some View {
         Group { if large { box } else { gel } }
-            .onAppear { if !large, !model.still { type() } }
-            .onChange(of: model.typesAsk) { type() }
-            .onChange(of: focused) { _, now in model.editing = now || voice.isBusy }
-            .onChange(of: voice) { _, now in model.editing = focused || now.isBusy }
-            .onChange(of: model.voiceDrops) { _, _ in if voice == .recording { voice = .ready } }
+            .onAppear { if typesAtOnce { type() } }
+            .onChange(of: chat.focusRequest) { type() }
+            .onChange(of: focused) { _, now in onEditing(now || voice.isBusy) }
+            .onChange(of: voice) { _, now in onEditing(focused || now.isBusy) }
+            .onChange(of: chat.voiceDrops) { _, _ in if voice == .recording { voice = .ready } }
             .onDisappear {
-                if voice == .recording { model.voiceCancel() }
-                model.editing = false
+                if voice == .recording { chat.voice.cancel() }
+                onEditing(false)
             }
     }
 
-    static func takeKeyboard() {
+    static func takeNotchKeyboard() {
         NSApp.windows.first { $0.isVisible && $0.canBecomeKey && $0.level == WindowLayers.notch }?.makeKey()
     }
 
     /// The panel takes the keyboard, then the field, once it's on screen.
     private func type() {
-        Self.takeKeyboard()
+        takeKeyboard()
         Task {
             try? await Task.sleep(for: .milliseconds(60))
             focused = true
@@ -273,7 +324,7 @@ struct LookupField: View {
             .font(.system(size: size))
             .lineLimit(1...lines)
             .focused($focused)
-            .onSubmit { model.ask() }
+            .onSubmit { send() }
             .accessibilityLabel("Message Deckhand")
     }
 
@@ -286,8 +337,21 @@ struct LookupField: View {
             .background(Paper.sheet, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             .contentShape(Rectangle())
             .onTapGesture { type() }
+            .overlay(alignment: .bottomLeading) {
+                Button { chat.thinksHarder.toggle() } label: {
+                    Label("Think harder", systemImage: chat.thinksHarder ? "lightbulb.fill" : "lightbulb")
+                        .font(.system(size: 13, weight: .semibold))
+                        .padding(.horizontal, 12).frame(height: 30)
+                        .foregroundStyle(chat.thinksHarder ? Paper.sheet : Paper.ink)
+                        .background(chat.thinksHarder ? Paper.ink : .clear, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Paper.ink.opacity(0.35)))
+                        .contentShape(Capsule())
+                }
+                .modifier(ThinkButton(on: chat.thinksHarder))
+                .padding(14)
+            }
             .overlay(alignment: .bottomTrailing) {
-                Button { if sends { model.ask() } else { tapVoice() } } label: {
+                Button { if sends { send() } else { tapVoice() } } label: {
                     face
                 }
                 .buttonStyle(PlayerPressStyle())
@@ -303,7 +367,7 @@ struct LookupField: View {
             Circle().fill(NotchController.Model.Tab.ask.note)
             if voice == .recording {
                 TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
-                    Circle().stroke(Paper.ink, lineWidth: 2 + 4 * CGFloat(model.micLevel()))
+                    Circle().stroke(Paper.ink, lineWidth: 2 + 4 * CGFloat(chat.voice.level()))
                 }
             }
             if voice == .starting || voice == .transcribing {
@@ -320,15 +384,21 @@ struct LookupField: View {
     private var gel: some View {
         HStack(spacing: 8) {
             input(size: 14, lines: 4, soft: NotchPalette.tertiary)
+            Button { chat.thinksHarder.toggle() } label: {
+                Image(systemName: chat.thinksHarder ? "lightbulb.fill" : "lightbulb").font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(chat.thinksHarder ? Color(hex: 0x1F6FD0) : AquaInk.color)
+                    .frame(width: 24, height: 24).contentShape(Rectangle())
+            }
+            .modifier(ThinkButton(on: chat.thinksHarder))
             if sends {
-                Button { model.ask() } label: {
+                Button { send() } label: {
                     Image(systemName: "arrow.up")
                 }
                 .buttonStyle(AquaButtonStyle(blue: true))
                 .disabled(chat.isBusy)
                 .accessibilityLabel("Send")
             } else {
-                VoiceButton(voice: voice, level: model.micLevel, compact: true, gel: true, action: tapVoice)
+                VoiceButton(voice: voice, level: chat.voice.level, compact: true, plain: true, action: tapVoice)
             }
         }
         .padding(.leading, 15)
@@ -349,7 +419,7 @@ struct LookupField: View {
     }
 
     /// Something's typed and the microphone isn't on: the button sends.
-    private var sends: Bool { !voice.isBusy && model.hasAsk }
+    private var sends: Bool { !voice.isBusy && chat.hasAsk }
 
     private var prompt: String {
         switch voice {
@@ -369,21 +439,39 @@ struct LookupField: View {
         case .recording:
             voice = .transcribing
             Task { @MainActor in
-                switch await model.voiceFinish() {
+                switch await chat.voice.finish() {
                 case .success(let heard) where heard.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty:
                     voice = .failed("Didn't hear anything. Tap the microphone to try again.")
                 case .success(let heard):
                     voice = .ready
                     chat.draft = heard
-                    model.ask()
+                    send()
                 case .failure(let error):
                     voice = .failed(error.message)
                 }
             }
         case .ready, .failed:
             voice = .starting
-            if let reason = model.voiceStart() { voice = .failed(reason) } else { voice = .recording }
+            if let reason = chat.voice.start() { voice = .failed(reason) } else { voice = .recording }
         }
+    }
+}
+
+extension LookupField {
+    /// Lookup's own, in the notch.
+    init(model: NotchController.Model, chat: ChatModel, large: Bool = false) {
+        self.init(chat: chat, large: large, typesAtOnce: !large && !model.still, takeKeyboard: Self.takeNotchKeyboard,
+                  onEditing: { model.editing = $0 }, send: { model.ask() })
+    }
+}
+
+private struct ThinkButton: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        content.buttonStyle(.plain)
+            .help(on ? "Thinking harder about your next question. Click for a quick answer." : "Think harder about your next question: better at maths, logic and planning, a few seconds slower")
+            .accessibilityLabel("Think harder")
+            .accessibilityAddTraits(on ? [.isToggle, .isSelected] : .isToggle)
     }
 }
 
@@ -430,7 +518,7 @@ struct AquaButtonStyle: ButtonStyle {
     }
 }
 
-private enum AquaInk { static let color = Color(hex: 0x0A1626) }
+enum AquaInk { static let color = Color(hex: 0x0A1626) }
 
 /// A bubble with iChat's curved tail at its bottom corner.
 struct BubbleShape: Shape {

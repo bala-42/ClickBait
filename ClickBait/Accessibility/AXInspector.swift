@@ -923,3 +923,108 @@ extension AXInspector {
         return AXUIElementSetAttributeValue(focused.ref, kAXSelectedTextRangeAttribute as CFString, axRange) == .success
     }
 }
+
+// MARK: - The page something came from
+
+extension AXInspector {
+    /// A window, and the thing in it that was dragged. Accessibility references may be used from any thread.
+    struct Origin: @unchecked Sendable {
+        let pid: pid_t
+        fileprivate let window: AXElement
+        fileprivate var hit: AXElement?
+    }
+
+    /// Noted as a drag starts, before the ring covers the place. Nil for Finder, whose files say it all themselves.
+    static func origin(at point: Point) -> Origin? {
+        guard isTrusted, let pid = appWithWindow(at: point) ?? appPID(at: point),
+              NSRunningApplication(processIdentifier: pid)?.bundleIdentifier != "com.apple.finder" else { return nil }
+        requestAccessibilityTree(pid: pid)
+        let app = element(appElement(pid)), hit = app.hitTest(point)
+        guard let window = hit?.element(kAXWindowAttribute) ?? app.element(kAXFocusedWindowAttribute) else { return nil }
+        return Origin(pid: pid, window: window, hit: hit)
+    }
+
+    /// The window in front, behind Deckhand's own.
+    static func frontOrigin() -> Origin? {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let front = windows.first {
+            let size = $0[kCGWindowBounds as String] as? [String: Double]
+            return $0[kCGWindowLayer as String] as? Int == 0 && $0[kCGWindowOwnerPID as String] as? pid_t != getpid()
+                && size?["Width"] ?? 0 > 200 && size?["Height"] ?? 0 > 200
+        }
+        guard isTrusted, let pid = front?[kCGWindowOwnerPID as String] as? pid_t else { return nil }
+        requestAccessibilityTree(pid: pid)
+        let app = element(appElement(pid))
+        return (app.element(kAXFocusedWindowAttribute) ?? app.element(kAXMainWindowAttribute)).map { Origin(pid: pid, window: $0) }
+    }
+
+    /// Everything the tab (or, outside a browser, the window) says, scrolled out of view or not. Takes up to
+    /// ~2 s on a long page: never on the main thread.
+    static func page(of origin: Origin, excluding blocked: AppBlocklist) -> SourcePage? {
+        let app = NSRunningApplication(processIdentifier: origin.pid)
+        guard !blocked.isBlocked(bundleID: app?.bundleIdentifier) else { return nil }
+        let started = Date()
+        for attempt in 0..<3 {
+            let web = webArea(above: origin.hit) ?? webArea(in: origin.window)
+            let (parts, place) = words(in: web ?? origin.window, around: origin.hit)
+            let text = SourcePage.excerpt(parts, around: place)
+            // Chrome builds a page's tree only once asked: give it a moment.
+            if text.count < 80, attempt < 2 { Thread.sleep(forTimeInterval: 0.5); continue }
+            Log.ask.notice("""
+                Page read: \(parts.count, privacy: .public) pieces, \(parts.reduce(0) { $0 + $1.count }, privacy: .public) characters, \
+                \(text.count, privacy: .public) kept, web page \(web != nil, privacy: .public), place \(place ?? -1, privacy: .public), \
+                try \(attempt + 1, privacy: .public), \(Date().timeIntervalSince(started), privacy: .public) s
+                """)
+            guard !text.isEmpty else { return nil }
+            let address = web?.attribute(kAXURLAttribute)
+            return SourcePage(app: app?.localizedName ?? "an app", title: origin.window.string(kAXTitleAttribute),
+                              address: (address as? URL)?.absoluteString ?? (address as? String), text: text)
+        }
+        return nil
+    }
+
+    /// The outermost page `hit` is in (not an advert's frame).
+    private static func webArea(above hit: AXElement?) -> AXElement? {
+        var node = hit, found: AXElement?
+        for _ in 0..<150 {
+            guard let current = node else { break }
+            if current.string(kAXRoleAttribute) == "AXWebArea" { found = current }
+            node = current.element(kAXParentAttribute)
+        }
+        return found
+    }
+
+    private static func webArea(in window: AXElement) -> AXElement? {
+        let deadline = Date().addingTimeInterval(0.6)
+        var queue = [window][...]
+        while let node = queue.popFirst(), Date() < deadline {
+            let role = node.string(kAXRoleAttribute) ?? ""
+            if role == "AXWebArea" { return node }
+            if ["AXButton", "AXStaticText", "AXImage", "AXToolbar"].contains(role) { continue }
+            queue.append(contentsOf: node.children(kAXChildrenAttribute))
+        }
+        return nil
+    }
+
+    /// Words and pictures' names in reading order, without the site's menus and footer, and where `hit` is among them.
+    private static func words(in root: AXElement, around hit: AXElement?) -> (parts: [String], place: Int?) {
+        let deadline = Date().addingTimeInterval(1.5)
+        var parts: [String] = [], total = 0, place: Int?, stack = [root]
+        while let node = stack.popLast(), Date() < deadline, total < 60_000 {
+            let role = node.string(kAXRoleAttribute) ?? "", subrole = node.string(kAXSubroleAttribute) ?? ""
+            if let hit, place == nil, CFEqual(node.ref, hit.ref) { place = parts.count }
+            if subrole == "AXSecureTextField" || ["AXLandmarkNavigation", "AXLandmarkContentInfo"].contains(subrole) || role == "AXMenuBar" { continue }
+            let said: String? = switch role {
+            case "AXStaticText", "AXTextArea", "AXTextField": node.attribute(kAXValueAttribute) as? String
+            case "AXImage": node.name.isEmpty ? nil : "[picture: \(node.name)]"
+            default: nil
+            }
+            if let said = said?.trimmingCharacters(in: .whitespacesAndNewlines), !said.isEmpty {
+                parts.append(said)
+                total += said.count
+            }
+            stack.append(contentsOf: node.children(kAXChildrenAttribute).reversed())
+        }
+        return (parts, place)
+    }
+}

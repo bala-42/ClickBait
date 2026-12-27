@@ -48,10 +48,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let confirm = ConfirmController()
     private let escape = InputInterceptor()
     /// Shake while dragging: the companion opens into the file options.
-    private lazy var dropRing = DropRingController(shelf: notch.shelf, overlay: overlay, confirm: confirm,
+    private lazy var dropRing: DropRingController = DropRingController(shelf: notch.shelf, overlay: overlay, confirm: confirm,
                                                    ask: { [weak self] files in
                                                        guard let self else { return }
-                                                       notchChat.ask(about: files)
+                                                       notchChat.ask(about: files, from: dropRing.page(excluding: settings.blocklist))
                                                        notch.showLookup()
                                                    })
     /// The "let's see! / later." pill is up.
@@ -133,7 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Lets Ollama free the models it kept loaded for ClickBait.
     func applicationWillTerminate(_ notification: Notification) {
         AppVolumeMixer.shared.stopAll()  // every app's own sound back, untapped
-        KeepAwake.shared.stop()
+        KeepAwake.shared.pause()
         guard !Self.isHostingTests else { return }
         backgroundJobs.removeAll()
         capsules.removeAll()
@@ -202,17 +202,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notch.model.menuBar = statusBar
         // Nil is success: never `?? reason` (it turned every start into "isn't ready" while the
         // microphone recorded on, with no stop button: 2026-10-24, as the dock's once did).
-        notch.model.voiceStart = { [weak self] in
-            guard let self else { return "Deckhand isn't ready." }
-            return coordinator.startCardRecording()
+        let voice = ChatModel.Voice(
+            start: { [weak self] in
+                guard let self else { return "Deckhand isn't ready." }
+                return coordinator.startCardRecording()
+            },
+            finish: { [weak self] in
+                guard let self else { return .failure(AskCoordinator.CardVoiceError(message: "Deckhand isn't ready.")) }
+                return await coordinator.finishCardRecording()
+            },
+            cancel: { [weak self] in self?.coordinator.cancelCardRecording() },
+            level: { [weak self] in self?.coordinator.cardMicrophoneLevel ?? 0 })
+        notchChat.model.voice = voice
+        chat.model.voice = voice
+        coordinator.onCardRecordingDropped = { [weak self] in
+            self?.notchChat.model.voiceDrops += 1
+            self?.chat.model.voiceDrops += 1
         }
-        notch.model.voiceFinish = { [weak self] in
-            guard let self else { return .failure(AskCoordinator.CardVoiceError(message: "Deckhand isn't ready.")) }
-            return await coordinator.finishCardRecording()
-        }
-        notch.model.voiceCancel = { [weak self] in self?.coordinator.cancelCardRecording() }
-        coordinator.onCardRecordingDropped = { [weak self] in self?.notch.model.voiceDrops += 1 }
-        notch.model.micLevel = { [weak self] in self?.coordinator.cardMicrophoneLevel ?? 0 }
         notch.model.permissions = permissions
         escape.onVolumeKey = { [weak self] key, fine in self?.notch.handleVolumeKey(key, fine: fine) ?? false }
         escape.onBrightnessKey = { [weak self] key, fine in self?.notch.handleBrightnessKey(key, fine: fine) ?? false }
@@ -242,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return HealthLadder.worst(model: await settings.makeProvider().health(), permissionsOff: off)
         }
         notch.model.checkHealth = checkHealth
-        SoundCues.on = { [settings] in settings.soundCues }
+        SoundCues.on = { [settings] in settings.soundCues && !settings.muted }
         statusBar.checkHealth = checkHealth
         // The notch's Ask is its own conversation, kept like the shelf (`NotchChat`); the
         // overlay chats (⌃⌥, ⌥⌘) are separate and never touch it.
@@ -257,12 +263,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                       excluding: settings.blocklist, ignoreClickBait: settings.ignoreNotchInCaptures) else { return nil }
             return try? await ScreenshotEncoder.encodeInBackground(capture.image).jpeg
         }
+        notchChat.page = { [settings] in
+            let blocked = settings.blocklist
+            return await Task.detached(priority: .userInitiated) { AXInspector.frontOrigin().flatMap { AXInspector.page(of: $0, excluding: blocked) } }.value
+        }
         notchChat.searchSettings = { [weak self] in
             guard let self else { return nil }
             let options = settings.visionOptions
             let why = !settings.visionDescribe ? "Describe multimedia is off"
                 : !options.onBattery && VisionOptions.onBatteryPower ? "I read them while the Mac is plugged in" : nil
             return (settings.notchNote, options, why)
+        }
+        notchChat.model.internet = settings.internet
+        notchChat.lookUp = { [settings] question, earlier, reason in
+            await AskCoordinator.lookUp(question: question, earlier: earlier, reason: reason, provider: settings.makeProvider(), settings: settings)
         }
         notchChat.plan = { [weak self] question in
             if !CGPreflightScreenCaptureAccess() {
@@ -279,17 +293,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         notch.model.askAbout = { [weak self] files in
             guard let self else { return }
             let here = notch.model.tab == .ask && notch.model.tool == .main
-            guard notchChat.ask(about: files, here: here) else {
+            guard notchChat.ask(about: files, from: dropRing.page(excluding: settings.blocklist), here: here) else {
                 ShelfDrop.say?("still answering: drop it again in a moment", .error)
                 return
             }
             if !here { notch.showLookup() }
         }
         notch.start()
+        KeepAwake.shared.resume()
         coordinator.backgroundJobs = backgroundJobs
         backgroundJobs.onDone = { [weak self] _ in
             guard let self else { return }
-            SoundCues.play(.done, enabled: settings.soundCues)
+            SoundCues.play(.done, enabled: settings.soundCues && !settings.muted)
         }
         backgroundJobs.onChange = { [weak self] entries in
             self?.statusBar?.updateBackgroundJobs(entries)
@@ -519,10 +534,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 try? png.write(to: URL(fileURLWithPath: path))
             }
         }
-        // Cleaning mode on ("start") or off ("stop"): live tests.
+        // Cleaning mode on ("start", with its page open) or off ("stop"): live tests.
         DistributedNotificationCenter.default().addObserver(forName: .init("org.clickbait.debug.cleaning"), object: nil, queue: .main) { note in
             let start = (note.object as? String) == "start"
-            MainActor.assumeIsolated { if start { ToolHooks.tool(.cleaning) } else { CleaningMode.shared.stop() } }
+            MainActor.assumeIsolated { if start { CleaningMode.shared.start() } else { CleaningMode.shared.stop() } }
         }
         // Next Up's view of the calendar, logged: live tests.
         DistributedNotificationCenter.default().addObserver(forName: .init("org.clickbait.debug.nextup"), object: nil, queue: .main) { [weak self] _ in
@@ -783,13 +798,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         chat.companionPoint = { [weak self] in self?.overlay.companionTriangleCenter ?? NSEvent.mouseLocation }
         chat.model.onSend = { [weak self] text in
             guard let self else { return }
-            // Out of the way the moment Enter is pressed, before thinking starts (it used to
-            // wait ~1–2 s, until the message had been sorted).
-            chat.tuck()
-            coordinator.sendTyped(text)
-            // Refused without a word (busy, nothing to send to): back at once.
-            if !coordinator.isBusy, coordinator.state != .thinking { chat.untuck() }
+            // Your bubble at once and the dots under it, the chat staying where it is, as Lookup's
+            // does (user's ask, 2026-12-27): it used to tuck away until the answer came.
+            chat.model.addUser(text)
+            chat.model.isBusy = true
+            SoundCues.play(.sent)
+            guard coordinator.sendTyped(text) else {  // refused without a word: yours to send again
+                chat.model.messages.removeLast()
+                chat.model.draft = text
+                chat.model.isBusy = false
+                return
+            }
         }
+        chat.model.onClear = { [weak self] in
+            guard let self else { return }
+            overlay.endGuide()
+            coordinator.newChat()
+            chat.model.messages = []
+            chat.model.doing = nil
+            chat.model.isBusy = false
+        }
+        chat.model.internet = settings.internet
+        // The question again, from the web this time; the button says when it switches Internet Mode on.
+        chat.model.onLookUp = { [weak self] in
+            guard let self, !chat.model.isBusy else { return }
+            let asked = chat.model.messages.filter { $0.role == .user }.map(\.text)
+            guard let question = asked.last(where: WebLookup.hasSubject) ?? asked.last else { return }
+            if !settings.internet.isOn { settings.internet.toggle() }
+            chat.model.onSend?(WebLookup.explicitlyAsks(question) ? question : "Look up: \(question)")
+        }
+        coordinator.takesHarderThinking = { [weak self] in
+            guard let self, chat.isOpen, chat.model.thinksHarder else { return false }
+            chat.model.thinksHarder = false
+            return true
+        }
+        coordinator.isChatShowing = { [weak self] in self?.chat.isShowing ?? false }
+        coordinator.onChatDoing = { [weak self] in self?.chat.model.doing = $0 }
         chat.model.onClose = { [weak self] in self?.closeChat() }
         // C5: keep a line (Remember) or the whole chat (Save) — only on the user's click.
         // C5: keep a line (Remember) or the whole chat (Save), in either chat.
@@ -804,15 +848,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             chat.model.isBusy = true
         }
         coordinator.onChatUserMessage = { [weak self] message in
-            self?.overlay.endGuide()
-            self?.chat.model.addUser(message)
-            self?.chat.model.isBusy = true
-            self?.chat.tuck()  // out of the way while the answer comes; the companion pulses
+            guard let self else { return }
+            overlay.endGuide()
+            // Typed: its bubble is there already.
+            if let last = chat.model.messages.last, last.role == .user, last.text == message {} else { chat.model.addUser(message) }
+            chat.model.isBusy = true
         }
         confirm.onAnswer = { [weak self] yes in self?.coordinator.answerConfirmation(yes) }
         coordinator.onConfirmRequest = { [weak self] question in
             guard let self else { return }
-            SoundCues.play(.needsYou, enabled: settings.soundCues)
+            SoundCues.play(.needsYou, enabled: settings.soundCues && !settings.muted)
             readyPillShown = false  // a real question replaces the offer
             coordinator.answerOffer(false)
             confirm.show(question, at: overlay.companionTopLeft)
@@ -862,6 +907,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             chat.model.setAssistant(text)
             chat.model.isBusy = false
+            if chat.isShowing { return }  // read there, as in Lookup
             chat.park()
             // Not over a green result already saying it, nor next to a card asking it, nor
             // when the notch shows the conversation.
@@ -873,10 +919,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                   !last.text.contains(credit) else { return }
             chat.model.replaceLastAssistant(last.text + "\n\n" + credit)
         }
+        coordinator.onChatWeb = { [weak self] pages, offers in
+            guard let self, chat.isOpen else { return }
+            if offers { chat.model.offerLookUp() } else { chat.model.setSources(pages) }
+        }
         coordinator.onChatError = { [weak self] message in
             guard let self else { return }
             chat.model.addError(message)
             chat.model.isBusy = false
+            if chat.isShowing { return }
             chat.park()
             overlay.show(.error(message))
         }
@@ -948,7 +999,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         coordinator.onTour = { [weak self] parts in self?.overlay.tour(parts) }
         coordinator.onPointersRefined = { [weak self] pointers in self?.overlay.retarget(pointers) }
-        coordinator.onInstantPointer = { [weak self] pointers in self?.overlay.guide(to: pointers) }
+        coordinator.onInstantPointer = { [weak self] pointers in
+            self?.chat.park()  // it may be over what's pointed at
+            self?.overlay.guide(to: pointers)
+        }
         overlay.levelSource = { [weak coordinator] in coordinator?.microphoneLevel ?? 0 }
         coordinator.onSnipMarking = { [weak self] marking in self?.overlay.setSnipping(marking) }
         coordinator.onSnipAnswering = { [weak self] on in self?.overlay.setSnipAnswering(on) }
@@ -995,13 +1049,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 chat.model.setAssistant(response.displayText)
                 if !pillSays {
                     chat.untuck()
-                } else if chat.isTucked {
+                } else if chat.isTucked || !pointers.isEmpty {
                     chat.park()  // kept in the conversation; a double tap brings it back
                 }
             }
             // The answer is in: the chat waits no longer, open or parked out of sight (a pointing
             // answer parks it first, and left busy it ignored the next question: test drive).
             chat.model.isBusy = false
+            if chat.isShowing, coordinator.state != .speaking { SoundCues.play(.answered) }
             // Already pointing (instantly, before the model): don't start over. The reply's
             // own few words label the pointer when they fit ("Share's up here!").
             if !pointers.isEmpty {
@@ -1066,26 +1121,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// pill), waiting while ClickBait is busy (listening, thinking, speaking), pointing or
     /// touring, or walking through something; given up after 2 minutes.
     private func announceFinished(_ entries: [BackgroundJobs.Entry]) {
-        for entry in entries where !announcedJobs.contains(entry.id) {
-            guard case .done(let summary) = entry.job.status, !summary.hasPrefix("your chat about") else { continue }
-            announcedJobs.insert(entry.id)
-            let id = entry.id
-            let tone = entry.job.kind.tone
+        for job in DonePill.news(in: entries.map(\.job), announced: &announcedJobs) {
+            guard case .done(let summary) = job.status else { continue }
+            let id = job.id
+            let tone = job.kind.tone
             // Not the answer: a short note that it's done, fitting the task (`DonePill`); the
             // card has the answer. The morning card keeps its greeting.
             let headline: String
-            if entry.job.question == "Good morning" {
-                headline = entry.job.answer.isEmpty ? summary : JobSummary.headline(from: entry.job.answer)
+            if job.question == "Good morning" {
+                headline = job.answer.isEmpty ? summary : JobSummary.headline(from: job.answer)
             } else {
-                headline = DonePill.line(for: DonePill.task(kind: entry.job.kind, question: entry.job.question, answer: entry.job.answer),
+                headline = DonePill.line(for: DonePill.task(kind: job.kind, question: job.question, answer: job.answer),
                                          after: lastDoneLine)
                 lastDoneLine = headline
             }
             showWhenQuiet(headline, tone: tone, for: .seconds(120), while: { [weak self] in
-                self?.backgroundJobs.entries.contains(where: { $0.id == id }) ?? false  // gone, or opened there
+                self?.backgroundJobs.entries.contains(where: { $0.id == id && !$0.job.isWorking }) ?? false  // gone, or asked something more
             })
         }
-        announcedJobs.formIntersection(entries.map(\.id))
     }
 
     /// Shows a result pill once nothing else is being said, pointed at or walked through;
@@ -1097,6 +1150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard stillWanted() else { return }
                 if !coordinator.isBusy, !overlay.isGuiding, !overlay.isTutoring, !overlay.isShowingWords {
                     overlay.showJobResult(text, tone: tone)
+                    Log.app.notice("Job done: said so by the companion")
                     return
                 }
                 try? await Task.sleep(for: .milliseconds(500))
@@ -1114,7 +1168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NearbyMacs.shared.onReceived = { [weak self] from, files in
             guard let self else { return }
-            SoundCues.play(.done, enabled: settings.soundCues)
+            SoundCues.play(.done, enabled: settings.soundCues && !settings.muted)
             overlay.showJobResult("got \(files.count == 1 ? "1 file" : "\(files.count) files") from \(from) ✓ in Downloads", tone: .idle, force: true)
             NSWorkspace.shared.activateFileViewerSelecting(files)
         }
@@ -1150,22 +1204,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.activateFileViewerSelecting([file])
         }
         ScreenRecorder.shared.onProblem = { [weak self] text in self?.overlay.showJobResult(text, tone: .error, force: true) }
-        CleaningMode.shared.lock = { [weak self] on in 
-            self?.escape.lockKeys = on
-            self?.notch.model.onResize()  // to the cleaning card's size, and back
-        }
-        // While cleaning, clicks only on the notch (its Done); Core Graphics' points are top-left.
-        escape.clickAllowed = { [weak self] point in
-            guard let self else { return true }
-            let primary = NSScreen.screens.first?.frame.height ?? 0
-            let flipped = CGPoint(x: point.x, y: primary - point.y)
-            return notch.visibleFrames.contains { $0.contains(flipped) }
-        }
         ToolHooks.tool = { [weak self] action in
             guard let self else { return }
             switch action {
-            case .cleaning:
-                CleaningMode.shared.start()  // in the notch, which stays open on its card
             case .note:
                 notch.makeRoom()
                 FloatingNote.shared.toggle(notch.model.note)
@@ -1324,10 +1365,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let tone: CompanionTone = notice.tool == .claude ? .claude : .codex
         switch notice.kind {
         case .finished:
-            SoundCues.play(.done, enabled: settings.soundCues)
+            SoundCues.play(.done, enabled: settings.soundCues && !settings.muted)
             overlay.showJobResult(notice.line, tone: tone, force: !coordinator.isBusy)
         case .needsYou(let detail):
-            SoundCues.play(.needsYou, enabled: settings.soundCues)
+            SoundCues.play(.needsYou, enabled: settings.soundCues && !settings.muted)
             guard !coordinator.isBusy, coordinator.pendingAction == nil, let app = notice.app, app != front,
                   let running = NSRunningApplication.runningApplications(withBundleIdentifier: app).first else {
                 overlay.showJobResult(notice.line, tone: tone, force: true)
@@ -1706,21 +1747,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Log.app.notice("Notch voice test: \(ok ? "ok" : "FAILED", privacy: .public) \(what, privacy: .public)")
             }
             // 1. Start: success is nil, and the microphone is on.
-            let reason = notch.model.voiceStart()
+            let reason = notchChat.model.voice.start()
             check(reason == nil && coordinator.isCardRecording, "start → recording (got \(reason ?? "nil"))")
             try? await Task.sleep(for: .seconds(1))
             // 2. Stop: a result, and the microphone is off.
-            let result = await notch.model.voiceFinish()
+            let result = await notchChat.model.voice.finish()
             if case .failure(let error) = result { check(false, "stop → \(error.message)") } else { check(true, "stop → heard") }
             check(!coordinator.isCardRecording, "stop → microphone off")
             // 3. Dictation takes the microphone from a recording.
-            _ = notch.model.voiceStart()
+            _ = notchChat.model.voice.start()
             let dictation = coordinator.startDictation()
             check(dictation == nil && !coordinator.isCardRecording, "dictation takes over (got \(dictation ?? "nil"))")
             _ = await coordinator.finishDictation(prompt: "")
             coordinator.endDictation()
             // 4. Esc stops a recording.
-            _ = notch.model.voiceStart()
+            _ = notchChat.model.voice.start()
             _ = overlay.onEscape?()
             check(!coordinator.isCardRecording, "Esc stops the recording")
             Log.app.notice("Notch voice test: \(failures.isEmpty ? "PASS" : "FAIL: " + failures.joined(separator: "; "), privacy: .public)")

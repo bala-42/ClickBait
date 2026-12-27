@@ -49,7 +49,7 @@ public enum Brain: String, CaseIterable, Sendable, Identifiable {
         case .light: "quickest to fit. good for everyday questions."
         case .standard: "sees your screen well, answers in a few seconds."
         case .big: "thinks things through, and best at naming what's in a picture. slower."
-        case .galaxy: "the most capable. for macs with 32 GB or more."
+        case .galaxy: "the most capable. best with 32 GB of memory or more."
         }
     }
 
@@ -114,8 +114,8 @@ public enum Brain: String, CaseIterable, Sendable, Identifiable {
     public func fitNote(macMemoryGB: Double) -> String? {
         if macMemoryGB < minimumMacGB {
             return minimumMacGB > macMemoryGB * 1.5
-                ? "needs \(Int(minimumMacGB)) GB · too big for this mac"
-                : "this mac has \(Int(macMemoryGB)) GB, it would be slow"
+                ? "needs a mac with \(Int(minimumMacGB)) GB of memory · too big for this one"
+                : "fits in this mac's \(Int(macMemoryGB)) GB of memory, but leaves only ~\(Int(macMemoryGB - memoryGB)) GB for everything else"
         }
         return nil
     }

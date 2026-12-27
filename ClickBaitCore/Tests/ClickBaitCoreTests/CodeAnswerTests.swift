@@ -32,6 +32,9 @@ struct CodeAnswerTests {
         var ask = AskRequest(question: "write a game", screenshotJPEG: .init(), screenshotWidth: 0, screenshotHeight: 0, context: ScreenContext())
         ask.codeAnswer = true
         #expect(OllamaProvider.chatBody(for: ask, model: "m")["format"] == nil)
+        #expect(OllamaProvider.chatBody(for: ask, model: "m")["think"] as? Bool == false)
+        ask.thinksHarder = true
+        #expect(OllamaProvider.chatBody(for: ask, model: "m")["think"] as? Bool == true)
         #expect(Prompt.system(for: ask) == CodeAnswer.system)
     }
 }
@@ -67,5 +70,16 @@ struct CodeAnswerStreamTests {
         let parsed = ResponseParser.parse(whole, imageWidth: 1, imageHeight: 1)
         #expect(parsed.response.code == "let a = 1")
         #expect(!parsed.response.speech.contains("`"))
+    }
+
+    /// In a code follow-up the model copied the JSON of its earlier answers, so the code wasn't a block (2026-12-27).
+    @Test func earlierAnswersGoBackAsMarkdown() {
+        var talk = Conversation()
+        talk.append(user: "a snake game", assistantSpeech: "Here it is.", code: "print(\"1\")", language: "python")
+        talk.append(user: "add a button", assistantSpeech: "Added.", code: "print(2)", language: "python")
+        talk.append(user: "how do I run it", assistantSpeech: "Save it, then run it.")
+        let said = CodeAnswer.history(talk.history).filter { $0.role == .assistant }.map(\.content)
+        #expect(said.count == 3 && said[0].hasPrefix("Here it is.") && !said[0].contains("print"))
+        #expect(said[1] == "Added.\n\n```python\nprint(2)\n```" && said[2] == "Save it, then run it.")
     }
 }

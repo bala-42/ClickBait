@@ -78,6 +78,24 @@ public enum CodeAnswer {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// Earlier turns for a code follow-up, answers as the Markdown they were asked for in: kept as ClickBait's
+    /// JSON, the model copied that and its code came out as plain text (user's report, 2026-12-27). Only the newest
+    /// code goes whole: three versions of a program fill the context.
+    public static func history(_ turns: [ChatTurn]) -> [ChatTurn] {
+        var newest = true
+        return Array(turns.reversed().map { turn in
+            guard turn.role == .assistant, let data = turn.content.data(using: .utf8),
+                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let speech = object["speech"] as? String else { return turn }
+            var turn = turn
+            turn.content = speech
+            if let code = object["code"] as? String {
+                turn.content += newest ? "\n\n```\(object["language"] as? String ?? "")\n\(code)\n```" : "\n\n(An earlier version of the code, changed since.)"
+                newest = false
+            }
+            return turn
+        }.reversed())
+    }
+
     /// A code answer as it streams (user's ask, 2026-10-24: a 13 s answer showed nothing until
     /// it was done): the words before the code go out at once as the answer JSON's "speech",
     /// tidied as they come; the code, its language and any words after it close the JSON at

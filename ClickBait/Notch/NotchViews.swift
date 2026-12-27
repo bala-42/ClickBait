@@ -162,7 +162,7 @@ struct NotchView: View {
             // only grows the shape: building it in the spring's frames dropped 2–5 frames each
             // open, up to 686 ms the first time (frame probe, 2026-10-25).
             if keepsOpenPanel {
-                OpenNotch(model: model, music: music, shelf: shelf, settings: settings, top: DeckLayout.top(notch),
+                OpenNotch(model: model, music: music, shelf: shelf, settings: settings, speaker: speaker, top: DeckLayout.top(notch),
                           onTabChange: onTabChange, onCollapse: onCollapse)
                     .frame(width: openFrame.width, height: openFrame.height, alignment: .top)
                     .padding(.horizontal, ear)
@@ -342,6 +342,7 @@ private struct OpenNotch: View {
     let music: MusicBridge
     let shelf: ShelfStore
     @Bindable var settings: AppSettings
+    let speaker: Speaker
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Where the sheet starts: under the camera.
     let top: CGFloat
@@ -428,11 +429,17 @@ private struct OpenNotch: View {
         .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.8)))
         .padding(.top, DeckLayout.cardTop(top))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // Mirror / prompter's is the black and white of its "Start prompter" pill (user's ask, 2026-12-27).
+        .cardMenus(tint: model.tab == .mirror ? .white : model.tab.note, top: DeckLayout.cardTop(top))
     }
 
     /// Where answers come from, the keys and Settings: beside every card's ✕.
     @ViewBuilder private var corner: some View {
         InternetSwitch(internet: settings.internet)
+        NotchHeaderIcon(symbol: settings.muted ? "speaker.slash.fill" : "speaker.wave.2", label: settings.muted ? "Unmute Deckhand" : "Mute Deckhand", on: settings.muted) {
+            settings.muted.toggle()
+            if settings.muted { speaker.stop() }
+        }
         NotchHeaderIcon(symbol: model.showsKeys ? "info.circle.fill" : "info.circle", label: "Shortcuts", on: model.showsKeys) {
             model.showsKeys.toggle()
         }
@@ -516,14 +523,12 @@ private struct OpenNotch: View {
         model.tool = .main
     }
 
-    /// The pages that aren't cards: the morning, cleaning.
+    /// The page that isn't a card: the morning.
     private var page: some View {
         VStack(spacing: 0) {
             header.frame(height: Paper.strip).background(Paper.ink.opacity(0.07))
             Group {
                 switch model.tab {
-                // Cleaning: its card, whatever page this was, so Done is always there.
-                case _ where CleaningMode.shared.on: CleaningCard(cleaning: .shared).transition(.opacity)
                 case .home where model.morning != nil: MorningCard(text: model.morning ?? "").fitsNotch(model).transition(.opacity)
                 default: EmptyView()
                 }
@@ -1317,23 +1322,34 @@ struct InternetSwitch: View {
     var body: some View {
         let on = internet.isOn, ink = stripInk ?? Paper.ink
         Button { internet.toggle() } label: {
-            HStack(spacing: 4) {
-                Image(systemName: on ? "globe" : "lock.fill").font(.system(size: 12, weight: .bold))
-                Text(on ? "Online" : "On this Mac").font(.system(size: 12, weight: .semibold))
+            // Both are always there, so the pill keeps one width and nothing beside it moves: one rolls
+            // out as the other rolls in (user's report, 2026-12-27: "ugly and choppy").
+            ZStack {
+                words("On this Mac", "lock.fill").foregroundStyle(ink)
+                    .opacity(on ? 0 : 1).offset(y: on && !reduceMotion ? -14 : 0)
+                words("Online", "globe").foregroundStyle(NotchPalette.well)
+                    .opacity(on ? 1 : 0).offset(y: on || reduceMotion ? 0 : 14)
             }
-            .foregroundStyle(on ? NotchPalette.well : ink)
             .padding(.horizontal, 9)
             .frame(height: 20)
-            .background(on ? ink : .clear, in: Capsule())
-            .overlay(Capsule().strokeBorder(on ? .clear : ink.opacity(stripInk == nil ? 0.35 : 0.6), lineWidth: 1))
+            .background { Capsule().fill(ink).opacity(on ? 1 : 0) }
+            .overlay(Capsule().strokeBorder(ink.opacity(stripInk == nil ? 0.35 : 0.6), lineWidth: 1))
+            .clipShape(Capsule())
             .contentShape(Capsule())
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: on)
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : Look.Motion.reveal, value: on)
         }
         .buttonStyle(.plain)
         .help(on ? "Online: lookups and thumbnails can go online. Click for local only." : "Local: nothing leaves this Mac. Click to go online.")
         .accessibilityLabel("Internet Mode")
         .accessibilityValue(on ? "on" : "off")
         .accessibilityAddTraits(.isToggle)
+    }
+
+    private func words(_ text: String, _ symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .bold))
+            Text(text).font(.system(size: 12, weight: .semibold))
+        }
     }
 }
 

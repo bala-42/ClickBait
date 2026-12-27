@@ -7,7 +7,7 @@ import SwiftUI
 /// What the gallery's pages reach in the rest of the app (set by the app delegate).
 @MainActor
 enum ToolHooks {
-    /// Tools' Cleaning mode and floating note (set by the app delegate).
+    /// Tools' floating note and markup (set by the app delegate).
     static var tool: (ToolAction) -> Void = { _ in }
     /// Capture's tools (set by the app delegate).
     static var capture: (CaptureTool) -> Void = { _ in }
@@ -290,8 +290,8 @@ private struct EmptyPage: View {
 // MARK: Keep awake
 
 /// Keep awake (user's ask, 2026-11-02): a tap keeps the Mac and its screen
-/// awake for an hour, another until turned off, a third lets it sleep again — macOS's own power
-/// assertion, dropped when ClickBait quits. With the lid closed too if asked (user's ask, 2026-12-26).
+/// awake (so it doesn't lock itself either) for an hour, another until turned off, a third lets it sleep again — macOS's own power
+/// assertion, dropped when ClickBait quits and taken up again when it's back. With the lid closed too if asked (user's ask, 2026-12-26).
 @MainActor @Observable
 final class KeepAwake {
     static let shared = KeepAwake()
@@ -305,8 +305,16 @@ final class KeepAwake {
     @ObservationIgnored private let lidSleep = LidSleep()
     @ObservationIgnored private var assertion: IOPMAssertionID = 0
     @ObservationIgnored private var ticker: Task<Void, Never>?
+    @ObservationIgnored private let store: UserDefaults
+    private static let key = "keepAwakeUntil"
 
-    private init() {}
+    init(store: UserDefaults = .standard) { self.store = store }
+
+    /// Deckhand is back: awake again if it was when it went (an update let the Mac lock, user's report, 2026-12-27).
+    func resume() {
+        guard let end = store.object(forKey: Self.key) as? Date else { return }
+        if end > .now { start(until: end == .distantFuture ? nil : end) } else { store.removeObject(forKey: Self.key) }
+    }
 
     /// Off → an hour → until off → off. What it says.
     func next() -> String {
@@ -343,6 +351,7 @@ final class KeepAwake {
                                         IOPMAssertionLevel(kIOPMAssertionLevelOn), "Deckhand: Keep awake" as CFString, &assertion)
         }
         (on, endsAt) = (true, end)
+        store.set(end ?? .distantFuture, forKey: Self.key)
         ticker?.cancel()
         ticker = Task { @MainActor [weak self] in
             while let self, !Task.isCancelled, on {
@@ -362,6 +371,12 @@ final class KeepAwake {
     }
 
     func stop() {
+        pause()
+        store.removeObject(forKey: Self.key)
+    }
+
+    /// Deckhand is quitting: let go, and remember it for `resume`.
+    func pause() {
         ticker?.cancel()
         dropLid()
         if on { IOPMAssertionRelease(assertion) }

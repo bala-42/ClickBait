@@ -53,6 +53,8 @@ public struct AskRequest: Sendable {
     public var selectedText: String?
     /// Earlier turns of this bubble's chat (empty for the first message).
     public var history: [ChatTurn]
+    /// Think it through before answering (the chat's light bulb): slower, better at logic.
+    public var thinksHarder = false
     /// Set when the user circled or boxed part of the screen (hold ⌥⌘): the screenshot
     /// is then a close-up of that part with the shape drawn on it in red.
     public var snip: SnipKind?
@@ -94,9 +96,13 @@ public struct AskRequest: Sendable {
     public var dictation: String?
     /// The field's text just before it, so it carries on from there.
     public var dictationBefore: String?
+    /// Something made from nothing (`ScreenNeed.makesFromScratch`), or more about it: no screen, no app or page name.
+    public var isMaking = false
     /// fn+⌃ writing (`DictationWriting`, `Prompt.writingSystem`): the request as said, the text
     /// it works on (a selection, the draft, the last result) and the window's text for context.
     public var writeInstruction: String?
+    /// Whom it's written as: an email is signed with it.
+    public var writeAs: String?
     public var writeSubject: String?
     public var writeScreen: String?
     /// For that step: words read on this Mac near the pointer (never sent anywhere but Ollama),

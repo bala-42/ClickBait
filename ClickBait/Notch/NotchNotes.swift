@@ -6,10 +6,13 @@ import SwiftUI
 /// row where each one's drawing draws itself. Pointed at, one straightens, the others make room
 /// and a lined yellow page slides out from behind it.
 enum NoteLayout {
-    static let size = CGSize(width: 270, height: 164)
-    static let plan = CGSize(width: 218, height: 190)
+    /// Grown for reading (user's ask, 2026-12-27: the yellow page's steps came out at 10 pt; now 13).
+    static let size = CGSize(width: 304, height: 176)
+    static let plan = CGSize(width: 264, height: 224)
     /// How much of the yellow page shows, and how far each side moves for it.
-    static let reach: CGFloat = 192, room: CGFloat = 95
+    static let reach: CGFloat = 236, room: CGFloat = 118
+    /// The yellow page's top against its note's: a lower note's rises, to stay on the screen.
+    static func planTop(low: Bool) -> CGFloat { low ? size.height - plan.height + 4 : -4 }
 
     typealias Place = (x: CGFloat, y: CGFloat, tilt: Double, turn: Double, scale: CGFloat)
 
@@ -27,8 +30,8 @@ enum NoteLayout {
             let spots: [(CGFloat, Double)] = [(136, 3), (156, 5), (142, -3), (150, -4)], spot = last ? spots[3] : spots[index]
             return (column * 300, spot.0, spot.1, turn, 1)
         }
-        let spots: [(CGFloat, Double)] = [(80, 3), (86, -2.5), (78, 3.5), (236, -3), (232, 3), (238, -4)], spot = spots[index]
-        return (column * 288, spot.0, spot.1, turn, 0.86)
+        let spots: [(CGFloat, Double)] = [(78, 3), (84, -2.5), (77, 3.5), (244, -3), (241, 3), (246, -3.5)], spot = spots[index]
+        return (column * 318, spot.0, spot.1, turn, 0.93)
     }
 
     /// How long after they're thrown the last note's drawing is done (`ToolFan`'s wait, then `ToolSketch`'s strokes).
@@ -59,7 +62,7 @@ extension ToolCard {
                        "Every app at its level", "Music down, calls up")
         case .mic: ("Switch the microphone off", "for every app", ["Click to mute", "Click again to talk"],
                     "A mic nobody hears", "In calls and everywhere else")
-        case .cleaning: ("Lock the keys and wipe them", "no stray typing", ["The keys and clicks lock", "Wipe everything down", "Click Done in the notch"],
+        case .cleaning: ("Lock the keys and wipe them", "no stray typing", ["Lock the keys", "Wipe until they turn white", "Click Done"],
                          "A clean Mac", "And nothing typed by accident")
         case .uninstall: ("Remove an app properly", "leftovers too", ["Choose the app", "See what it left behind", "Say yes to move it all"],
                           "All of it in the Trash", "Put it back if you change your mind")
@@ -128,7 +131,7 @@ struct ToolFan: View {
         let aside = front.map { (index < $0 ? -NoteLayout.room : NoteLayout.room) * place.scale } ?? 0
         let spin = Double(place.x > 0 ? -1 : 1) * (abs(place.x) > 300 ? 42 : 30)
         return PaperNote(card: card, state: card.state(micMuted: model.micMuted),
-                         picked: picked, blank: grown, drawn: there || grown, wait: NoteLayout.landed + place.turn * 0.08) { model.use(card) }
+                         picked: picked, blank: grown, drawn: there || grown, wait: NoteLayout.landed + place.turn * 0.08, low: index >= across) { model.use(card) }
             .onHover { inside in
                 if inside { model.picked = .tool(card) } else if model.picked == .tool(card) { model.picked = nil }
             }
@@ -185,6 +188,8 @@ private struct PaperNote: View {
     let drawn: Bool
     /// Before its drawing starts: it has landed.
     let wait: Double
+    /// In the second row.
+    let low: Bool
     let action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -193,20 +198,20 @@ private struct PaperNote: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 7) {
-                    Image(systemName: card.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(Self.blue)
-                    Text(state ?? card.kind).font(.system(size: 12)).foregroundStyle(Paper.soft).lineLimit(1)
+                    Image(systemName: card.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(Self.blue)
+                    Text(state ?? card.kind).font(.system(size: 14)).foregroundStyle(Paper.soft).lineLimit(1)
                 }
                 .padding(.horizontal, 15)
-                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38, alignment: .leading)
                 .background(Paper.stripColor)
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 7) {
-                        Text(words.headline).font(.system(size: 16, weight: .bold)).lineLimit(3)
+                        Text(words.headline).font(.system(size: 18, weight: .bold)).lineLimit(3)
                             .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        HandText(text: words.hand, size: 14).foregroundStyle(Self.blue)
+                        HandText(text: words.hand, size: 16.5).foregroundStyle(Self.blue)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    ToolSketch(card: card, drawn: drawn, wait: wait).padding(.top, 6)
+                    ToolSketch(card: card, drawn: drawn, wait: wait).scaleEffect(1.14).frame(width: 100, height: 75).padding(.top, 4)
                 }
                 .padding(EdgeInsets(top: 13, leading: 15, bottom: 0, trailing: 13))
                 Spacer(minLength: 0)
@@ -224,7 +229,7 @@ private struct PaperNote: View {
                     .opacity(picked ? 1 : 0)
                     .animation(.easeOut(duration: 0.05).delay(picked ? 0 : 0.15), value: picked)
                     .rotationEffect(.degrees(picked ? -2.5 : 0))
-                    .offset(x: picked ? -NoteLayout.reach : 20, y: -4)
+                    .offset(x: picked ? -NoteLayout.reach : 20, y: NoteLayout.planTop(low: low))
             }
             // The pointer may be over the yellow page too: the note moved out from under it.
             .padding(.leading, picked ? NoteLayout.reach : 0)
@@ -251,19 +256,19 @@ private struct PlanPage: View {
             label("✦ WHAT HAPPENS")
             ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Text("\(index + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(Color(hex: 0x7A5A12))
-                        .frame(width: 17, height: 17).background(Color(hex: 0xFBE9A9), in: Circle())
-                    Text(step).font(.system(size: 11.5)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Text("\(index + 1)").font(.system(size: 12, weight: .bold)).foregroundStyle(Color(hex: 0x7A5A12))
+                        .frame(width: 20, height: 20).background(Color(hex: 0xFBE9A9), in: Circle())
+                    Text(step).font(.system(size: 14)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }
             }
             label("YOU'LL GET").padding(.top, 3)
-            Text(get).font(.system(size: 12, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+            Text(get).font(.system(size: 15, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
                 .overlay {
                     BrushStroke(base: HandRing(), width: 2.8, amount: out ? 1 : 0).fill(Color(hex: 0x2C8BE8))
                         .padding(.horizontal, -8).padding(.vertical, -4)
                         .animation(reduceMotion ? nil : out ? .easeInOut(duration: 0.45).delay(0.35) : nil, value: out)
                 }
-            Text(more).font(.system(size: 10.5)).foregroundStyle(Color(hex: 0x6B5B33)).lineLimit(2)
+            Text(more).font(.system(size: 13)).foregroundStyle(Color(hex: 0x6B5B33)).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(LinedPage.ink)
@@ -277,20 +282,20 @@ private struct PlanPage: View {
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).font(.system(size: 9.5, weight: .bold)).tracking(1).foregroundStyle(Color(hex: 0x9A7414))
+        Text(text).font(.system(size: 11.5, weight: .bold)).tracking(1).foregroundStyle(Color(hex: 0x9A7414))
     }
 }
 
 /// Over the notes: what they are, and ✕ back to the gallery.
 struct NotesHead: View {
-    static let size = CGSize(width: 360, height: 50)
+    static let size = CGSize(width: 410, height: 50)
     let title: String
     let onClose: () -> Void
 
     var body: some View {
         VStack(spacing: 3) {
-            Text(title).font(.system(size: 13.5, weight: .semibold))
-            Text("Point at one to see what it does. Click to use it.").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+            Text(title).font(.system(size: 15, weight: .semibold))
+            Text("Point at one to see what it does. Click to use it.").font(.system(size: 13)).foregroundStyle(.white.opacity(0.7))
         }
         .foregroundStyle(.white)
         .frame(width: Self.size.width, height: Self.size.height)

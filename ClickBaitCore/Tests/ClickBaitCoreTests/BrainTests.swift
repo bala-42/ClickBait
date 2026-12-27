@@ -30,9 +30,9 @@ struct BrainTests {
     }
 
     @Test func saysWhenABrainIsTooBigForThisMac() {
-        #expect(Brain.galaxy.fitNote(macMemoryGB: 24) == "this mac has 24 GB, it would be slow")
-        #expect(Brain.galaxy.fitNote(macMemoryGB: 8) == "needs 32 GB · too big for this mac")
-        #expect(Brain.big.fitNote(macMemoryGB: 8) == "needs 16 GB · too big for this mac")
+        #expect(Brain.galaxy.fitNote(macMemoryGB: 24) == "fits in this mac's 24 GB of memory, but leaves only ~13 GB for everything else")
+        #expect(Brain.galaxy.fitNote(macMemoryGB: 8) == "needs a mac with 32 GB of memory · too big for this one")
+        #expect(Brain.big.fitNote(macMemoryGB: 8) == "needs a mac with 16 GB of memory · too big for this one")
         #expect(Brain.standard.fitNote(macMemoryGB: 24) == nil)
     }
 }

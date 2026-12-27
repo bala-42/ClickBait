@@ -38,7 +38,7 @@ struct DropRingView: View {
         }
         .scaleEffect(model.open ? 1 : 0.08)
         .opacity(model.open ? 1 : 0)
-        .offset(model.open ? offset(DropRing.degrees(option, in: model.options), DropRing.bubbles) : model.origin)
+        .offset(model.open ? offset(DropRing.degrees(option, in: model.options), DropRing.bubbles(model.options.count)) : model.origin)
     }
 
     private func choice(_ index: Int, _ name: String) -> some View {
@@ -50,7 +50,7 @@ struct DropRingView: View {
                 .scaleEffect(on ? 1 / Self.grown : 1)
         }
         .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
-        .offset(offset(DropRing.degrees(option, in: model.options, choice: index, of: model.choices.count), (DropRing.choicesFrom + DropRing.choicesTo) / 2))
+        .offset(offset(DropRing.degrees(option, in: model.options, choice: index, of: model.choices.count), DropRing.choices(model.options.count)))
     }
 
     /// `aimed`: letting go does this one. It grows inside a solid ring, and pulses once dropped on.

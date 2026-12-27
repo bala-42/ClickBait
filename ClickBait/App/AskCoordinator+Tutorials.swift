@@ -596,13 +596,17 @@ extension AskCoordinator {
     /// Internet Mode's fixed steps: the search words (local model, text only), then the
     /// sources at once (~4 s at most), then the passages closest to the question. Only the
     /// cleaned search words and page addresses leave the Mac (spec decisions 4–5).
-    func lookUp(question: String, reason: WebLookup.Reason, selectedText: String?, capture: ScreenCapture,
-                        history: [ChatTurn], provider: any LLMProvider) async -> WebLookupResult {
-        let start = ContinuousClock.now
-        var result = WebLookupResult(needsScreen: WebLookup.refersToScreen(question))
+    /// `screen`: what the question may be about; nil from Lookup, whose chat isn't about the screen.
+    static func lookUp(question: String, earlier: String?, reason: WebLookup.Reason, selectedText: String? = nil,
+                       screen: (capture: ScreenCapture, context: ScreenContext, pid: pid_t?)? = nil,
+                       provider: any LLMProvider, settings: AppSettings) async -> WebLookupResult {
+        let start = ContinuousClock.now, context = screen?.context ?? ScreenContext()
+        // The excerpts are chosen with it once the pages are in; loading it takes 2–5 s (measured 2026-12-27).
+        Task { _ = await Embedder.vectors([question], as: .query, within: 10) }
+        var result = WebLookupResult(needsScreen: screen != nil && WebLookup.refersToScreen(question))
         // What's on screen near the pointer, read on this Mac, for the query step only.
         var screenWords = ""
-        if result.needsScreen {
+        if result.needsScreen, let capture = screen?.capture {
             let boxes = await TextReader.read(capture.image)
             let mouse = NSEvent.mouseLocation
             let pointer = Point(x: (mouse.x - capture.displayFrame.minX) * capture.backingScale,
@@ -615,7 +619,6 @@ extension AskCoordinator {
         }
         let onScreen = [screenWords, context.windowTitle ?? "", selectedText ?? ""].joined(separator: "\n")
         let screenNames = OnDeviceLanguage.personalNames(in: onScreen)
-        let earlier = history.last(where: { $0.role == .user }).map { Self.spokenQuestion(in: $0.content) }
 
         var ask = AskRequest(question: question, screenshotJPEG: Data(), screenshotWidth: 0, screenshotHeight: 0,
                              context: context, selectedText: selectedText)
@@ -632,9 +635,9 @@ extension AskCoordinator {
 
         // A page the user means ("summarise this page") or named, if it's https.
         var pages = Array(URLGuard.addresses(in: question))
-        if question.range(of: #"\bthis\s+(?:page|article|site|website|post|doc|documentation)\b"#,
+        if let screen, question.range(of: #"\bthis\s+(?:page|article|site|website|post|doc|documentation)\b"#,
                           options: [.regularExpression, .caseInsensitive]) != nil {
-            let pid = frontmostPID
+            let pid = screen.pid
             let found = await Task.detached(priority: .userInitiated) { () -> String? in
                 var trace = ""
                 return AXInspector.pageAddress(frontmostPID: pid, trace: &trace)?.address
@@ -656,14 +659,13 @@ extension AskCoordinator {
                                                                   searxngAvailable: searxng)
         let outcome = await settings.web.lookUp(query: query, sources: sources, pages: Array(pages.prefix(2)))
         guard !Task.isCancelled else { return result }
-        let documents = outcome.documents
-        result.passages = await OnDeviceLanguage.pickPassagesByMeaning(documents, question: question + " " + query)
         // Off-topic hits (a weak search's best guesses) are neither used nor credited.
-        let kept = result.passages.filter { WebRelevance.isRelevant(title: $0.title, text: $0.text, query: query.isEmpty ? question : query) }
-        if kept.count < result.passages.count {
-            Log.ask.notice("Lookup: dropped \(result.passages.count - kept.count, privacy: .public) off-topic passage(s)")
+        let documents = outcome.documents.filter { $0.source.isExact || WebRelevance.isAbout($0, query: query.isEmpty ? question : query) }
+        if documents.count < outcome.documents.count {
+            Log.ask.notice("Lookup: dropped \(outcome.documents.count - documents.count, privacy: .public) off-topic page(s)")
         }
-        result.passages = kept
+        result.passages = await OnDeviceLanguage.pickPassagesByMeaning(documents, question: question + " " + query,
+                                                                    budget: screen == nil ? 4_800 : PassagePicker.defaultBudget)
         var seen = Set<URL>()
         let cited = result.passages.filter { seen.insert($0.url).inserted }.prefix(3)
         if !cited.isEmpty {
@@ -677,6 +679,7 @@ extension AskCoordinator {
             (failed: \(outcome.failed.map(\.rawValue).joined(separator: ","), privacy: .public)); \
             \(documents.count, privacy: .public) docs → \(result.passages.count, privacy: .public) passages, \
             \(result.passages.reduce(0) { $0 + $1.text.count }, privacy: .public) chars; \
+            fetched in \(outcome.timings.map { "\($0.key.rawValue) \($0.value.formatted(.units(allowed: [.milliseconds])))" }.joined(separator: ", "), privacy: .public); \
             \(String(describing: ContinuousClock.now - start), privacy: .public) in all
             """)
         return result

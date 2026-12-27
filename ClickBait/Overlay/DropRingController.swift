@@ -36,7 +36,7 @@ final class DropRingController {
     }
 
     static let places: [(name: String, place: Place)] = [("Desktop", .desktop), ("Documents", .documents), ("Downloads", .downloads)]
-    private static let side = 2 * (DropRing.choicesTo + 15)
+    private static let side = 2 * (DropRing.farthest + 15)
 
     private let model = Model()
     private let shelf: ShelfStore
@@ -53,6 +53,8 @@ final class DropRingController {
     /// The drag pasteboard as it was at the press: a new count means something is being dragged.
     private var atPress = NSPasteboard(name: .drag).changeCount
     private var watch: Task<Void, Never>?
+    /// Where this drag started: its window, and what in it. Its words are read only if it's asked about.
+    private var origin: Task<AXInspector.Origin?, Never>?
 
     init(shelf: ShelfStore, overlay: OverlayController, confirm: ConfirmController, ask: @escaping ([URL]) -> Void) {
         (self.shelf, self.overlay, self.confirm, self.ask) = (shelf, overlay, confirm, ask)
@@ -71,11 +73,18 @@ final class DropRingController {
         close()  // still folding up from the last one
         atPress = NSPasteboard(name: .drag).changeCount
         shakes = Self.still
+        origin = nil
+        let place = SnipController.quartzMouse()
         watch?.cancel()
         watch = Task { [weak self] in
+            var tick = 0
             repeat {
                 try? await Task.sleep(for: .milliseconds(12))
                 guard !Task.isCancelled, let self else { return }
+                tick += 1
+                if origin == nil, tick % 8 == 0, NSPasteboard(name: .drag).changeCount != atPress {
+                    origin = Task.detached(priority: .userInitiated) { AXInspector.origin(at: place) }
+                }
                 await follow()
             } while NSEvent.pressedMouseButtons & 1 != 0
             guard let self, model.open else { return }
@@ -97,6 +106,12 @@ final class DropRingController {
         guard across || upright, !CleaningMode.shared.on else { return }
         guard NSPasteboard(name: .drag).changeCount != atPress else { return Log.app.notice("Drop ring: a shake with nothing dragged") }
         await show()
+    }
+
+    /// The page the last drag came from, being read from now; nil when it came from Finder or Deckhand.
+    func page(excluding blocked: AppBlocklist) -> Task<SourcePage?, Never>? {
+        guard let origin else { return nil }
+        return Task.detached(priority: .userInitiated) { await origin.value.flatMap { AXInspector.page(of: $0, excluding: blocked) } }
     }
 
     // MARK: Showing

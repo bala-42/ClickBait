@@ -306,17 +306,21 @@ extension AskCoordinator {
             ? WebLookup.reason(for: question, selectedText: selectedText) : nil
         var webNote: String?
         var webCredit: String?
+        var webPages: [WebPassage] = []
+        var offersLookUp = false
         var lookup: Task<WebLookupResult, Never>?
         if let lookupReason {
             if settings.internet.isOn {
                 let capturedImage = capture
                 setStage(.lookingUp, of: flow)
+                if !queued { onChatDoing?("looking it up…") }
                 lookup = Task {
-                    await lookUp(question: question, reason: lookupReason, selectedText: selectedText,
-                                 capture: capturedImage, history: history, provider: provider)
+                    await Self.lookUp(question: question, earlier: history.last { $0.role == .user }.map { Self.spokenQuestion(in: $0.content) },
+                                      reason: lookupReason, selectedText: selectedText,
+                                      screen: (capturedImage, context, frontmostPID), provider: provider, settings: settings)
                 }
             } else if lookupReason == .asked {
-                webNote = "Internet's off. Switch to 🌐 in the menu bar to look things up."
+                offersLookUp = true
                 Log.ask.notice("Lookup asked for with Internet Mode off: answering locally")
             }
         }
@@ -372,6 +376,7 @@ extension AskCoordinator {
             request.turn = flow.modelTurn
             request.detailed = nextTypedIsDetailed
             nextTypedIsDetailed = false
+            request.thinksHarder = flow.jobID == nil && takesHarderThinking?() == true
             if snip != nil {
                 request.snipWords = flow.snipWords
                 request.snipMarked = flow.snipMarked
@@ -389,6 +394,7 @@ extension AskCoordinator {
                     webNote = "Couldn't reach the web, so this is from what I know."
                 } else {
                     webCredit = result.credit
+                    webPages = result.passages
                     if !result.needsScreen { request.screenshotJPEG = Data(); request.elements = [] }
                 }
             }
@@ -399,6 +405,20 @@ extension AskCoordinator {
                 request.screenshotJPEG = Data()
                 request.elements = []
                 Log.ask.notice("About the world, not the screen: asking without the screenshot")
+            }
+            // Something to make, or more about what was just made: from nothing, so not even the app's or
+            // the page's name, which the model would write about.
+            let talk = queued ? flow.conversation : conversation
+            request.isMaking = ScreenNeed.makesFromScratch(question, selectedText: selectedText, snipped: snip != nil)
+                || (snip == nil && selectedText == nil && !history.isEmpty && talk?.isMaking == true
+                    && !TutorialQuestion.isLocatingRequest(question) && ScreenNeed.inChat(question, talking: true) != .look)
+            if request.isMaking {
+                request.screenshotJPEG = Data()
+                request.elements = []
+                request.context = ScreenContext()
+                // "Add a start button" to a program names no code itself, but the answer is code again.
+                if talk?.hasCode == true { request.codeAnswer = true }
+                Log.ask.notice("Something to make, not the screen: asking without it")
             }
             // The conversation so far wasn't about the screen ("who is Steve Jobs?"), and the
             // follow-up doesn't name it ("elaborate"): no screenshot, or it described the screen.
@@ -424,6 +444,11 @@ extension AskCoordinator {
                 request.history = conversation?.historyReusingScreen ?? history
                 Log.ask.notice("Follow-up on an unchanged screen: reusing the first screenshot")
             }
+            if !queued { onChatDoing?(request.thinksHarder ? "thinking harder…" : nil) }
+            // Kept here, before the answer goes any of its ways: set only where a foreground answer ends, a
+            // job card forgot it, and its follow-ups read the screen (user's report, 2026-12-27).
+            run.conversation.isMaking = request.isMaking
+            run.conversation.lastOffScreen = snip == nil && request.screenshotJPEG.isEmpty && !request.sameScreen
             setStage(request.screenshotJPEG.isEmpty && !request.sameScreen ? .thinking : .readingScreen, of: flow)
             let answerProvider: any LLMProvider
             if settings.internet.isOn, settings.geminiInternetAnswers,
@@ -437,7 +462,7 @@ extension AskCoordinator {
                 answerProvider = provider
             }
             Log.ask.notice("""
-                Asking \(answerProvider.displayName, privacy: .public) with a \(screenshot.width, privacy: .public)x\(screenshot.height, privacy: .public) \
+                Asking \(answerProvider.displayName, privacy: .public) \(request.screenshotJPEG.isEmpty ? "without this screenshot" : "with it", privacy: .public): \(screenshot.width, privacy: .public)x\(screenshot.height, privacy: .public) \
                 JPEG (\(screenshot.jpeg.count / 1024, privacy: .public) KB, downscale \(screenshot.downscale, format: .fixed(precision: 3), privacy: .public))
                 """)
             var text = ""
@@ -460,8 +485,9 @@ extension AskCoordinator {
             }
             // A first highlight or snip explanation, or a clicked suggestion, goes to the dock by itself when slow.
             // Explanations, snips, clicked suggestions and code answers (the slowest) go to the
-            // dock after 1 s or when the user moves on, whichever comes first.
-            if !queued, autoPeels || (history.isEmpty && explaining) || request.codeAnswer { scheduleAutoPeel(flow, run) }
+            // dock after 1 s or when the user moves on, whichever comes first. Code asked for in the
+            // open chat stays in it, as in Lookup.
+            if !queued, autoPeels || (history.isEmpty && explaining) || (request.codeAnswer && isChatShowing?() != true) { scheduleAutoPeel(flow, run) }
             if backgroundJobs?.entries.contains(where: { $0.job.isWorking && $0.id != flow.jobID }) == true {
                 Log.ask.notice("Foreground answer submitted while Ollama is serving a background capsule; Ollama will queue it")
             }
@@ -506,6 +532,11 @@ extension AskCoordinator {
             }
             // A cancelled stream just ends; don't treat it as an (empty) answer.
             guard !Task.isCancelled else { return }
+            if text.isEmpty, request.thinksHarder {
+                onChatError?("I thought about that for too long and ran out of room. Try asking for one part of it.")
+                if state == .thinking { state = .idle }
+                return
+            }
             reply = text
             let firstChunk = firstChunkAt.map { String(describing: $0 - releasedAt) } ?? "none"
             Log.ask.notice("""
@@ -673,7 +704,6 @@ extension AskCoordinator {
         }
         run.conversation.append(user: Prompt.userText(for: request), assistantSpeech: parsed.response.speech,
                                 code: parsed.response.code, language: parsed.response.language)
-        run.conversation.lastOffScreen = snip == nil && request.screenshotJPEG.isEmpty && !request.sameScreen
         if snip == nil, !request.screenshotJPEG.isEmpty {
             run.conversation.remember(.init(jpeg: request.screenshotJPEG, width: screenshot.width, height: screenshot.height,
                                             thumbnail: ScreenChange.thumbnail(of: capture.image)))
@@ -700,14 +730,17 @@ extension AskCoordinator {
         }
         // A reply a pill can say ("Yep, it's on!") opens no chat: the companion says it.
         // Web answers always go to the chat, where their sources can show (spec decision 11).
+        // A fact answered from memory alone, Internet Mode off or not asked: offered, as Lookup does.
+        if snip == nil, lookup == nil, request.screenshotJPEG.isEmpty, !request.sameScreen,
+           WebLookup.chatReason(for: question) != nil || WebLookup.admitsDoubt(parsed.response.speech) { offersLookUp = true }
         if !chatShown, pointers.isEmpty,
-           !PillText.fits(parsed.response.speech, code: parsed.response.code) || webCredit != nil || webNote != nil {
+           !PillText.fits(parsed.response.speech, code: parsed.response.code) || webCredit != nil || webNote != nil || lookupReason == .asked {
             chatShown = true
             onChatOpen?(display)
         }
         onAnswer?(parsed.response, pointers)
         if let webNote { onChatSource?(webNote) }
-        if let webCredit { onChatSource?(webCredit) }
+        if offersLookUp || !webPages.isEmpty { onChatWeb?(webPages, offersLookUp) }
         // A snip stays red and spinning until its parts are pointed at; with nothing more to
         // look for, it ends here.
         if snip != nil, named.isEmpty, !needsPartsLook { onSnipAnswering?(false) }
@@ -1166,7 +1199,7 @@ extension AskCoordinator {
             return .failure("The dock is full")
         }
         Log.ask.notice("File job started: \(title, privacy: .public)")
-        let note = "On it, in the dock"
+        let note = "On it, in the notch"
         // Free at once: left "thinking", ClickBait stayed busy until Esc (user's report, 2026-11-02).
         if speak {
             speaker.speak(note + ".")

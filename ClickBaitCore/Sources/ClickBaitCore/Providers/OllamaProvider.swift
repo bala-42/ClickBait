@@ -90,12 +90,22 @@ public struct OllamaProvider: LLMProvider {
                 if background { await ModelTurns.waitForTurn() } else { ModelTurns.enter() }
                 defer { if !background { ModelTurns.leave() } }
                 do {
-                    let lines = try await HTTPStreaming.lines(
-                        for: try makeChatRequest(request),
-                        session: session,
-                        unreachableMessage: Self.unreachable,
-                        errorMessage: { [model] status, body in Self.error(status: status, body: body, model: model) }
-                    )
+                    func open(_ ask: AskRequest) async throws -> AsyncLineSequence<URLSession.AsyncBytes> {
+                        try await HTTPStreaming.lines(
+                            for: try makeChatRequest(ask),
+                            session: session,
+                            unreachableMessage: Self.unreachable,
+                            errorMessage: { [model] status, body in Self.error(status: status, body: body, model: model) }
+                        )
+                    }
+                    let lines: AsyncLineSequence<URLSession.AsyncBytes>
+                    do {
+                        lines = try await open(request)
+                    } catch LLMError.http(status: 400, message: _) where request.thinksHarder {  // a model that can't think
+                        var plain = request
+                        plain.thinksHarder = false
+                        lines = try await open(plain)
+                    }
                     // A code answer comes as Markdown, handed on as answer JSON as it streams:
                     // its words at once, its code when complete (`CodeAnswer.Stream`).
                     var codeStream = CodeAnswer.Stream()
@@ -204,13 +214,16 @@ public struct OllamaProvider: LLMProvider {
 
     static func options(for ask: AskRequest) -> [String: Any] {
         var options: [String: Any] = ["temperature": 0.1, "num_ctx": contextTokens, "num_predict": maxReplyTokens]
+        if ask.thinksHarder { options["num_predict"] = 2 * maxReplyTokens }  // the thinking counts too
+        // A whole program changed in a follow-up came to 8,300 characters: 2,048 cut it off.
+        if ask.codeAnswer { options["num_predict"] = 2 * maxReplyTokens }
         if ask.listParts { options["num_predict"] = partsReplyTokens }
         if ask.lookupQuery { options["num_predict"] = 60 }
         if ask.suggestNextAfter != nil { options["num_predict"] = 60 }
         if ask.morningBrief != nil { options["num_predict"] = 120; options["temperature"] = 0.4 }
         if ask.routeIntent { options["num_predict"] = 40 }
         if let heard = ask.dictation { options["num_predict"] = 40 + heard.count / 2 }
-        if ask.writeInstruction != nil { options["num_predict"] = 700; options["temperature"] = 0.4 }
+        if ask.writeInstruction != nil { options["num_predict"] = 2_000; options["temperature"] = 0.4 }
         // ~9 tokens a mark ("12": "Neptune",); 15 marks took 138.
         if !ask.markNames.isEmpty { options["num_predict"] = max(partsReplyTokens, ask.markCount * 14) }
         return options
@@ -321,12 +334,12 @@ public struct OllamaProvider: LLMProvider {
             // Newer models (Qwen 3.5, Gemma 4) think before answering unless told not to:
             // ~10 s on a one-line answer, and the thinking can use up the whole reply budget.
             // Models that can't think ignore it.
-            "think": false,
+            "think": ask.thinksHarder,
             // Keep the model in memory between questions; loading takes seconds.
             "keep_alive": Self.keepAlive,
             "options": options(for: ask),
             "messages": [["role": "system", "content": Prompt.system(for: ask)]]
-                + ask.history.map { turn -> [String: Any] in
+                + (ask.codeAnswer ? CodeAnswer.history(ask.history) : ask.history).map { turn -> [String: Any] in
                     var message: [String: Any] = ["role": turn.role.rawValue, "content": turn.content]
                     if !turn.images.isEmpty { message["images"] = turn.images.map { $0.base64EncodedString() } }
                     return message

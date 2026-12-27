@@ -65,6 +65,7 @@ struct NotchHeaderIcon: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
+                .symbolRenderingMode(.monochrome)
                 .font(.system(size: 14))
                 .foregroundStyle(ink ?? (on || hovering ? NotchPalette.text : NotchPalette.secondary))
         }

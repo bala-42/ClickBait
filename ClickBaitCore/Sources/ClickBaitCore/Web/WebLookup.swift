@@ -40,6 +40,40 @@ public enum WebLookup {
         return nil
     }
 
+    /// Lookup's own chat is never about the screen, so with Internet Mode on it checks more kinds of
+    /// facts ("which architect…", "how tall is…"); a sum has nothing to look up.
+    public static func chatReason(for question: String) -> Reason? {
+        let found = reason(for: question)
+        if let found, found != .world { return found }
+        if matches(question, #"\d\s*[x×*+/÷−-]\s*\d|\d\s*(?:%|percent)\s*of\b"#) { return nil }
+        let text = ScreenNeed.withoutLeadIns(ImpliedPointer.normalized(question))
+        guard found == nil else { return found }
+        if !OpenSources.picked(for: question).filter(\.isExact).isEmpty { return .world }
+        return factOpeners.contains(where: { text.hasPrefix($0 + " ") }) && hasSubject(question)
+            && Set(text.split(separator: " ").map(String.init)).isDisjoint(with: ownWords) ? .world : nil
+    }
+
+    static let factOpeners = ["what", "whats", "who", "whos", "whose", "when", "where", "which", "how", "why", "is", "are", "was", "were", "do", "does", "did", "has"]
+    /// About the user, their things, or what was just said: nothing to look up.
+    static let ownWords: Set<String> = ["i", "me", "my", "mine", "we", "our", "you", "your", "it", "this", "that", "these", "those", "he", "she", "they"]
+
+    /// It names something to look up: "how come?", "i dont understand" and "look it up" lean on an earlier question.
+    public static func hasSubject(_ text: String) -> Bool {
+        !WebRelevance.keyWords(directQuery(text).replacingOccurrences(of: "'", with: "")).allSatisfy(chatter.contains)
+    }
+
+    static let chatter: Set<String> = ["you", "me", "we", "come", "dont", "cant", "not", "no", "yes", "ok", "okay", "sure", "really", "understand",
+                                       "get", "mean", "thanks", "thank", "please", "know", "tell", "more", "try", "again", "go", "ahead", "so", "then",
+                                       "still", "nothing", "answer", "question", "wrong", "right", "search", "find", "check", "have", "but", "just",
+                                       "hello", "hi", "hey", "huh", "well", "good", "great", "nope", "yeah", "yep", "im", "could", "would", "elaborate"]
+
+    /// The answer opens by saying it doesn't know: the moment to offer a lookup.
+    public static func admitsDoubt(_ answer: String) -> Bool {
+        matches(normalized(String(answer.prefix(200))), doubtWords)
+    }
+
+    static let doubtWords = #"\bi (?:do not|don't) (?:know|have)\b|\bi(?:'m| am) not (?:sure|certain|aware|familiar)\b|\bi (?:can't|cannot|can not|couldn't) (?:tell|say|find|verify|confirm|look|access|browse|provide)\b|\b(?:did|does) not (?:provide|state|mention|say)\b|\bi need (?:to (?:check|search|look|use)|internet)\b|\breal-time\b|\bmy (?:knowledge|training)\b"#
+
     public static func explicitlyAsks(_ question: String) -> Bool {
         matches(normalized(question), explicitPhrases)
     }

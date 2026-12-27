@@ -16,6 +16,14 @@ struct WebLookupTests {
         #expect(WebLookup.reason(for: question) == nil)
     }
 
+    /// "Look it up" in the pop-up asks the question again this way: a lookup, about the world, never an order.
+    @Test func theLookItUpButtonsWords() {
+        let words = "Look up: who designed the Sydney Opera House?"
+        #expect(WebLookup.reason(for: words) == .asked && !WebLookup.refersToScreen(words))
+        #expect(WebLookup.directQuery(words) == "who designed the sydney opera house")
+        #expect(CommandParser.parse(words, allowedShortcuts: []) == nil && !CommandParser.looksLikeOrder(words))
+    }
+
     @Test func recentFactsErrorsAndDocs() {
         #expect(WebLookup.reason(for: "What's the latest version of Swift?") == .recent)
         #expect(WebLookup.reason(for: "who won the 2026 World Cup") == .recent)
@@ -88,20 +96,35 @@ struct URLGuardTests {
 struct WebSourcePickerTests {
     @Test func picksByTheWords() {
         #expect(WebSourcePicker.sources(question: "why this error?", query: "python ZeroDivisionError division by zero",
-                                        reason: .error, searxngAvailable: false) == [.stackOverflow])
+                                        reason: .error, searxngAvailable: false) == [.stackOverflow, .openWeb])
         #expect(WebSourcePicker.sources(question: "is the fetch API deprecated?", query: "fetch API",
                                         reason: .docs, searxngAvailable: false).contains(.mdn))
         #expect(WebSourcePicker.sources(question: "SwiftUI List selection", query: "SwiftUI List",
                                         reason: .docs, searxngAvailable: false).contains(.appleDocs))
         #expect(WebSourcePicker.sources(question: "who won the 2026 World Cup", query: "2026 FIFA World Cup winner",
-                                        reason: .recent, searxngAvailable: false) == [.wikipedia])
+                                        reason: .recent, searxngAvailable: false) == [.wikipedia, .openWeb])
     }
 
     @Test func recentFactsGoToTheEncyclopaedia() {
         #expect(WebSourcePicker.sources(question: "what's the latest Swift version?", query: "Swift programming language latest version",
-                                        reason: .recent, searxngAvailable: false) == [.wikipedia])
+                                        reason: .recent, searxngAvailable: false) == [.wikipedia, .versions, .openWeb])
         #expect(WebSourcePicker.sources(question: "how do I reverse a list in python? look it up", query: "python reverse list",
-                                        reason: .asked, searxngAvailable: false) == [.stackOverflow])
+                                        reason: .asked, searxngAvailable: false) == [.stackOverflow, .openWeb])
+    }
+
+    @Test func eachKindOfQuestionHasItsSource() {
+        func sources(_ question: String) -> [WebSource] { WebSourcePicker.sources(question: question, query: "", reason: .world, searxngAvailable: false) }
+        #expect(sources("will it rain in Penang tomorrow?") == [.weather] && sources("how much is 100 USD in Singapore dollars?") == [.currency])
+        #expect(sources("what does petrichor mean?").contains(.wiktionary) && sources("who wrote Beloved?").contains(.openLibrary))
+        #expect(sources("does research show creatine helps memory?").contains(.papers) && !sources("who won the 1992 Booker Prize?").contains(.currency))
+        #expect(OpenSources.currencies(in: "100 yen to euros") == ["JPY", "EUR"])
+    }
+
+    @Test func openRepliesAreRead() {
+        let hit: [[String: Any]] = [["url": "https://a.org/x", "title": [["value": "Cast "], ["value": "iron"]], "extract": [["value": "Oil it."]]], ["url": "http://b.org", "title": [], "extract": []]]
+        #expect(OpenSources.mwmbl(hit).map(\.title) == ["Cast iron"])
+        #expect(OpenSources.definitions(["en": [["partOfSpeech": "Noun", "definitions": [["definition": "The <a href=\"/x\">scent</a> of rain."]]]]]) == "Noun: The scent of rain.")
+        #expect(OpenSources.forecast(["current": ["temperature_2m": 25.0]]) == nil)
     }
 
     @Test func searxngLeadsWhenRunning() {
@@ -256,6 +279,12 @@ struct LiveWebTests {
         ("python ZeroDivisionError division by zero", "why this error?", .error),
         ("fetch API", "is the fetch API deprecated?", .docs),
         ("SwiftUI List", "how does SwiftUI List selection work", .docs),
+        ("USAF Pararescue motto", "what is the motto of usaf pararescue", .world),
+        ("weather Singapore tomorrow", "will it rain in Singapore tomorrow", .world),
+        ("USD to SGD exchange rate", "how much is 100 usd in sgd", .world),
+        ("petrichor meaning", "what does petrichor mean", .world),
+        ("creatine memory research", "does research show creatine helps memory", .world),
+        ("The God of Small Things author", "who wrote the novel the god of small things", .world),
     ])
     func looksUp(query: String, question: String, reason: WebLookup.Reason) async {
         let sources = WebSourcePicker.sources(question: question, query: query, reason: reason, searxngAvailable: false)
@@ -265,5 +294,26 @@ struct LiveWebTests {
         print("LIVE \(query): \(sources.map(\.rawValue)) → \(outcome.documents.count) docs, \(passages.count) passages, \(passages.reduce(0) { $0 + $1.text.count }) chars in \(ContinuousClock.now - start); failed \(outcome.failed.map(\.rawValue)); timings \(outcome.timings.mapValues { "\($0)" }); top: \(passages.first.map { "\($0.title) — \($0.text.prefix(90))" } ?? "-")")
         #expect(!outcome.documents.isEmpty)
         #expect(ContinuousClock.now - start < .seconds(5))
+    }
+}
+
+struct LookupChatWebTests {
+    @Test func factsAreCheckedAndSumsAndPrivateThingsAreNot() {
+        for asked in ["Who was the first President of Singapore?", "Which architect designed Marina Bay Sands?", "How tall is Mount Kinabalu in metres?",
+                      "What year was the Merlion statue unveiled?"] { #expect(WebLookup.chatReason(for: asked) == .world, "\(asked)") }
+        #expect(WebLookup.chatReason(for: "look up the Merlion") == .asked && WebLookup.chatReason(for: "what's the latest Swift version?") == .recent)
+        for local in ["What is 17 x 23 + 19 x 21?", "which of my files is bigger?", "what is 15% of 240?", "why is that?", "write a haiku about rain", "help me plan dinner"] {
+            #expect(WebLookup.chatReason(for: local) == nil, "\(local)")
+        }
+    }
+
+    @Test func chatterHasNoSubject() {
+        for chatter in ["how come?", "i dont understand", "I don’t understand", "Look it up", "ok look it up please", "why?"] { #expect(!WebLookup.hasSubject(chatter), "\(chatter)") }
+        for subject in ["as in USAF pararescue motto", "who is Lee Kuan Yew", "look up the Merlion"] { #expect(WebLookup.hasSubject(subject), "\(subject)") }
+    }
+
+    @Test func doubtIsHeard() {
+        for doubt in ["I do not have that information.", "I'm not sure.", "I don’t know who won it.", "I cannot verify that.", "A recent search did not provide the composer.", "I need to check the internet to answer that."] { #expect(WebLookup.admitsDoubt(doubt), "\(doubt)") }
+        for sure in ["Hans Holbein the Younger painted it.", "You don't have to know Swift for this."] { #expect(!WebLookup.admitsDoubt(sure), "\(sure)") }
     }
 }

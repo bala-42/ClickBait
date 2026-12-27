@@ -24,6 +24,12 @@ final class ChatModel {
         var files: [URL] = []
         /// Steps it can be walked through (Lookup's how-tos): shown with "Show me".
         var walkthrough: PendingWalkthrough?
+        /// The web may know better: shown with "Look it up" (Lookup).
+        var offersLookUp = false
+        /// It may be about the screen: shown with "Look at my screen" (Lookup).
+        var offersLook = false
+        /// The pages a looked-up answer came from, behind its small globe (Lookup; not kept).
+        var sources: [WebPassage] = []
     }
 
     var messages: [Message] = []
@@ -35,19 +41,25 @@ final class ChatModel {
     /// Tucked into the companion while an answer is on its way (the panel is hidden but
     /// keeps its place); it grows back out when the answer starts arriving.
     var isTucked = false
-    /// Near the right screen edge: logo at the card's top-right, so it can still sit on the
-    /// companion with the card opening to its left.
-    var isFlipped = false
-    /// The logo's centre measured in the card (from its top-left, y down); nil until laid out.
-    @ObservationIgnored var logoOffset: CGPoint? {
-        didSet { if logoOffset != oldValue { onLogoMove?() } }
-    }
-    @ObservationIgnored var onLogoMove: (() -> Void)?
     /// Where the companion is, as a point in the card (0…1 each way): the card grows out
     /// of it on opening and shrinks back into it on closing.
     var companionAnchor = UnitPoint.topLeading
     /// Bumped to put the cursor in the text field (a chat opened to type into).
     var focusRequest = 0
+
+    /// The field's microphone, through the dock's recorder (set by the app delegate): start (nil, or
+    /// why not), stop and hear, drop, and the loudness for its waveform.
+    struct Voice {
+        var start: @MainActor () -> String? = { "Deckhand isn't ready." }
+        var finish: @MainActor () async -> Result<String, AskCoordinator.CardVoiceError> = {
+            .failure(AskCoordinator.CardVoiceError(message: "Deckhand isn't ready."))
+        }
+        var cancel: @MainActor () -> Void = {}
+        var level: @MainActor () -> Float = { 0 }
+    }
+    @ObservationIgnored var voice = Voice()
+    /// Bumped when its recording was stopped for it (`onCardRecordingDropped`).
+    var voiceDrops = 0
 
     @ObservationIgnored var onSend: ((String) -> Void)?
     /// The notch's chat: its New chat (set) and eye button (`offersLook`); the eye on means a
@@ -67,6 +79,14 @@ final class ChatModel {
     @ObservationIgnored var onRename: ((UUID, String) -> Void)?
     var offersLook = false
     var looksAtScreen = false
+    /// The next question is thought through first (its light bulb).
+    var thinksHarder = false
+    /// What it's doing before the first words ("looking it up…").
+    var doing: String?
+    /// The 🔒/🌐 switch, and "Look it up" under an answer.
+    @ObservationIgnored var internet: InternetMode?
+    @ObservationIgnored var onLookUp: (() -> Void)?
+    @ObservationIgnored var onLook: (() -> Void)?
     @ObservationIgnored var onClose: (() -> Void)?
     /// The header's Remember and Save buttons (C5): shown once there's an answer.
     @ObservationIgnored var onRemember: (() -> Void)?
@@ -80,6 +100,8 @@ final class ChatModel {
         didSet { if cardSize != oldValue { onCardSizeChange?() } }
     }
     @ObservationIgnored var onCardSizeChange: (() -> Void)?
+
+    var hasAsk: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -109,6 +131,20 @@ final class ChatModel {
     /// Puts smart search's finds under the latest reply.
     func setResults(_ items: [SmartSearch.Item]) {
         if let last = messages.indices.last(where: { messages[$0].role == .assistant }) { messages[last].results = items }
+    }
+
+    func setSources(_ passages: [WebPassage]) {
+        guard let last = messages.indices.last, messages[last].role == .assistant else { return }
+        var seen = Set<URL>()
+        messages[last].sources = Array(passages.filter { seen.insert($0.url).inserted }.prefix(3))
+    }
+
+    func offerLookUp() {
+        if let last = messages.indices.last, messages[last].role == .assistant { messages[last].offersLookUp = true }
+    }
+
+    func offerLook() {
+        if let last = messages.indices.last, messages[last].role == .assistant { messages[last].offersLook = true }
     }
 
     func setWalkthrough(_ steps: PendingWalkthrough) {

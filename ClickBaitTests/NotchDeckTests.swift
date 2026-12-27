@@ -112,15 +112,25 @@ struct NotchDeckTests {
         #expect(ring.frame == nil)
     }
 
-    @Test func theChatWindowIsDark() throws {
+    @Test func thePopUpLooksLikeLookup() async throws {
         let chat = ChatModel()
         chat.addUser("write a palindrome check in python")
         chat.setAssistant("Here's a short one.\n\n```python\nprint(word == word[::-1])\n```")
+        chat.addUser("who designed the opera house in Sydney?")
+        chat.setAssistant("I'm not sure, but I think it was Jørn Utzon.")
+        chat.internet = InternetMode()
+        chat.onClear = {}
+        chat.offerLookUp()
         let host = NSHostingView(rootView: ChatView(model: chat))
         host.frame = CGRect(origin: .zero, size: host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
-        host.layoutSubtreeIfNeeded()
+        for _ in 0..<3 {  // the bubbles are measured, then the window fits them, as `ChatController` does
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(300))
+            window.setContentSize(chat.cardSize)
+        }
+        #expect(chat.cardSize.width == ChatView.width && chat.cardSize.height > 300)
         let rep = try #require(host.sharpRep())
         let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
         try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "chat-window.png"))
@@ -150,7 +160,7 @@ struct NotchDeckTests {
             #expect(NotchTimerClock.shared.mode == card.clock)
         }
         NotchTimerClock.shared.choose(.timer)
-        #expect(used == ["screenshot", "recording", "text", "colour", "note", "cleaning", "qr", "markup"])
+        #expect(used == ["screenshot", "recording", "text", "colour", "note", "qr", "markup"])
         model.use(.group(.capture))
         #expect(model.fan == .capture && !model.showsGallery)
         model.browse(.home)
@@ -186,6 +196,41 @@ struct NotchDeckTests {
         for (name, tool) in [("card", NotchController.Model.Tool?.none), ("chat", .main)] {
             try #require(notch.snapshot(.expanded, tab: .ask, chat: model.chat, tool: tool)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "lookup-\(name).png"))
         }
+    }
+
+    /// To look at: Think harder on and off, "Look it up" offline and online, and the brains' storage and memory.
+    @Test func lookupOffersTheWebAndThinking() throws {
+        let (notch, settings) = try makeNotch()
+        let chat = ChatModel(), internet = InternetMode(), folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func draw(_ name: String, _ tool: NotchController.Model.Tool?) throws {
+            try #require(notch.snapshot(.expanded, tab: .ask, chat: chat, tool: tool)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "lookup-\(name).png"))
+        }
+        chat.internet = internet
+        try draw("think-off", nil)
+        chat.thinksHarder = true
+        try draw("think-on", nil)
+        chat.messages = [.init(role: .user, text: "Who won the 1992 Booker Prize?"), .init(role: .assistant, text: "I don't have that information.")]
+        chat.offerLookUp()
+        try draw("offer-offline", .main)
+        internet.toggle()
+        chat.thinksHarder = false
+        try draw("offer-online", .main)
+        chat.addUser("Look it up")
+        (chat.isBusy, chat.doing) = (true, "looking it up…")
+        try draw("looking", .main)
+        (chat.isBusy, chat.doing) = (false, nil)
+        let page = WebPassage(title: "Booker Prize", url: try #require(URL(string: "https://en.wikipedia.org/wiki/Booker_Prize")), text: "", source: .wikipedia)
+        chat.messages.append(.init(role: .assistant, text: "Michael Ondaatje and Barry Unsworth shared it."))
+        chat.setSources([page, page])
+        #expect(chat.messages.last?.sources.count == 1)
+        try draw("sources", .main)
+        let brains = NSHostingView(rootView: BrainPicker(settings: settings).padding(16).frame(width: 520).background(Color(nsColor: .windowBackgroundColor)))
+        brains.frame.size = brains.fittingSize
+        brains.layoutSubtreeIfNeeded()
+        let picture = try #require(brains.bitmapImageRepForCachingDisplay(in: brains.bounds))
+        brains.cacheDisplay(in: brains.bounds, to: picture)
+        try picture.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "brains.png"))
     }
 
     @Test func homesCalendarPicksADayAndTurnsMonths() throws {
@@ -432,15 +477,17 @@ struct NotchDeckTests {
     }
 
     @Test func notesStayInsideTheFan() {
+        func top(_ place: NoteLayout.Place) -> CGFloat { place.y + NoteLayout.size.height / 2 * (1 - place.scale) }
         for group in ToolGroup.allCases {
             let places = group.tools.map(NoteLayout.place)
             #expect(places.map(\.turn).sorted() == (0..<group.tools.count).map(Double.init), "each has its own turn")
             #expect(places.last?.turn == 0 && places.first?.turn == 1)
-            for place in places {
-                let half = NoteLayout.size.width / 2 * place.scale, top = place.y + NoteLayout.size.height / 2 * (1 - place.scale)
+            for (index, place) in places.enumerated() {
+                let page = top(place) + NoteLayout.planTop(low: index >= NoteLayout.across(places.count)) * place.scale
+                let half = NoteLayout.size.width / 2 * place.scale, top = top(place)
                 #expect(abs(place.x) + NoteLayout.room * place.scale + half + 10 < DeckLayout.size.width / 2)
                 #expect(place.x + (NoteLayout.room - NoteLayout.reach) * place.scale - half > -DeckLayout.size.width / 2, "its yellow page")
-                #expect(top > 32 + NotesHead.size.height && top + NoteLayout.plan.height * place.scale + 20 < DeckLayout.size.height)
+                #expect(top > 32 + NotesHead.size.height && page + NoteLayout.plan.height * place.scale + 16 < DeckLayout.size.height)
             }
         }
     }
@@ -530,12 +577,120 @@ struct NotchDeckTests {
         }
     }
 
+    @Test func muteIsKeptAndTurningASwitchOnEndsIt() throws {
+        let defaults = try #require(UserDefaults(suiteName: "NotchDeckTests-\(UUID())")), settings = AppSettings(defaults: defaults)
+        #expect(!settings.muted)
+        settings.muted = true
+        #expect(settings.soundCues && settings.speakAnswers && AppSettings(defaults: defaults).muted)
+        (settings.soundCues, settings.speakAnswers) = (false, false)
+        #expect(settings.muted)
+        settings.soundCues = true
+        #expect(!settings.muted)
+    }
+
+    /// A file from the ring, whatever card was open, ends as one dropped on Lookup does (user's reports, 2026-12-27).
+    @Test func theRingsChatLooksLikeADroppedFiles() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let picture = folder.appending(path: "ring-picture.png")
+        let drawn = NSImage(size: NSSize(width: 300, height: 200), flipped: false) { NSColor.systemTeal.setFill(); $0.fill(); return true }
+        try NSBitmapImageRep(data: #require(drawn.tiffRepresentation))?.representation(using: .png, properties: [:])?.write(to: picture)
+        var dropped: NSBitmapImageRep?
+        for (name, tab, tool, old) in [("dropped", .ask, nil, false), ("ring-toolbox", .toolbox, .kit(.switches), false), ("ring-home", .home, nil, false),
+                                       ("ring-chat", .ask, .main, true)] as [(String, NotchController.Model.Tab, NotchController.Model.Tool?, Bool)] {
+            let (notch, _) = try makeNotch(), chat = ChatModel()
+            notch.model.chat = chat
+            if old { chat.messages = [.init(role: .user, text: "Which painting is this?"), .init(role: .assistant, text: "The Mona Lisa.")] }
+            let film = await notch.film(tab: tab, tool: tool, at: 2.5) {
+                chat.messages = []
+                chat.addUser("ring-picture.png", files: [picture])
+                chat.isBusy = true
+                notch.showLookup()
+            }
+            let shot = try #require(film)
+            try shot.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "way-\(name).png"))
+            guard let dropped else { dropped = shot; continue }
+            var off = 0, all = 0
+            // The open card's panel: the side cards may be lifted.
+            for x in stride(from: shot.pixelsWide / 4, to: shot.pixelsWide * 3 / 4, by: 8) {
+                for y in stride(from: 0, to: shot.pixelsHigh, by: 8) {
+                    all += 1
+                    if let a = dropped.colorAt(x: x, y: y), let b = shot.colorAt(x: x, y: y), abs(a.redComponent - b.redComponent) > 0.2 { off += 1 }
+                }
+            }
+            #expect(Double(off) / Double(all) < 0.005, "\(name): the field, back arrow or answer is missing")
+        }
+    }
+
+    /// From the ring with another card open: the card first, then its chat (user's report, 2026-12-27).
+    @Test func theRingOpensLookupAsAClickDoes() async throws {
+        let (notch, _) = try makeNotch()
+        notch.model.state = .expanded
+        defer { notch.model.state = .collapsed }
+        notch.model.tab = .toolbox
+        notch.model.tool = .kit(.switches)
+        notch.model.chat.addUser("notes.txt")
+        notch.showLookup()
+        #expect(notch.model.tab == .ask && notch.model.tool == nil)
+        #expect(notch.model.sliding != NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(!notch.model.sliding && notch.model.tool == .main)
+        // Again, on its chat: it stays there.
+        notch.showLookup()
+        #expect(notch.model.tool == .main)
+    }
+
+    /// The user was locked out for the whole five minutes (2026-12-27): Done must be found, and work, once locked.
+    @Test func cleaningsDoneWorksOnceLocked() async throws {
+        let cleaning = CleaningMode()
+        cleaning.allowed = true
+        let window = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 620, height: 320), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.alphaValue = 0
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: CleaningPage(cleaning: cleaning).frame(width: 620, height: 320))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(400))
+        let before = try #require(cleaning.done())
+        cleaning.on = true
+        try await Task.sleep(for: .milliseconds(600))
+        let done = cleaning.done()
+        let spot = try #require(done)
+        #expect(spot == before)
+        let primary = try #require(NSScreen.screens.first).frame.height
+        let at = CGPoint(x: spot.midX - window.frame.minX, y: primary - spot.midY - window.frame.minY)
+        #expect(!cleaning.takes(1, key: 0, at: CGPoint(x: spot.midX, y: spot.midY)))
+        for (type, wait) in [(NSEvent.EventType.leftMouseDown, 60), (.leftMouseUp, 300)] {
+            let event = try #require(NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            window.sendEvent(event)
+            try await Task.sleep(for: .milliseconds(wait))
+        }
+        #expect(!cleaning.on)
+    }
+
+    @Test func cleaningTakesAllButDone() {
+        let cleaning = CleaningMode(), outside = CGPoint(x: 5, y: 5), inside = CGPoint(x: 120, y: 110)
+        cleaning.allowed = true
+        #expect(!cleaning.takes(1, key: 0, at: outside))  // Done lost: the click gets through
+        cleaning.start()
+        #expect(!cleaning.on)  // no Done showing (or no Accessibility): it never says it's locked
+        cleaning.done = { CGRect(x: 100, y: 100, width: 80, height: 30) }
+        for type in CleaningMode.taken { #expect(cleaning.takes(type, key: 12, at: outside)) }
+        #expect(cleaning.wiped == [12] && cleaning.padWiped)
+        // A press on Done gets through whole, even let go beside it; one that began elsewhere doesn't.
+        #expect(!cleaning.takes(1, key: 0, at: inside) && !cleaning.takes(6, key: 0, at: outside) && !cleaning.takes(2, key: 0, at: outside))
+        #expect(cleaning.takes(1, key: 0, at: outside) && cleaning.takes(2, key: 0, at: inside) && cleaning.takes(3, key: 0, at: inside))
+        let codes = KeyboardDrawing.rows.flatMap { $0 }.map(\.code)
+        #expect(Set(codes).count == codes.count)
+    }
+
     @Test func toolsDraw() throws {
         let (notch, _) = try makeNotch()
         let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let fronts: [(String, NotchController.Model.Tool?, ToolSpot?)] = [("gallery", nil, .group(.desk))]
-            + ToolGroup.allCases.flatMap { group in [(group.rawValue, .fan(group), nil), ("\(group.rawValue)-picked", .fan(group), .tool(group.tools[1]))] }
+            + ToolGroup.allCases.flatMap { group in [(group.rawValue, .fan(group), nil), ("\(group.rawValue)-picked", .fan(group), .tool(group.tools[1])), ("\(group.rawValue)-low", .fan(group), .tool(group.tools[4]))] }
         for (name, tool, picked) in fronts {
             notch.model.picked = picked
             try #require(notch.snapshot(.expanded, tab: .toolbox, tool: tool)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "box-\(name).png"))
@@ -549,6 +704,13 @@ struct NotchDeckTests {
             if let clock = card.clock { NotchTimerClock.shared.choose(clock) }
             try #require(notch.snapshot(.expanded, tab: .toolbox, tool: .kit(card))).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "tools-\(card).png"))
         }
+        let cleaning = CleaningMode.shared
+        #expect(!cleaning.on)
+        for (name, wiped, on) in [("ready", [], false), ("locked", [12, 13, 14, 15, 0, 1, 2, 3, 49], true)] as [(String, Set<Int>, Bool)] {
+            (cleaning.allowed, cleaning.wiped, cleaning.padWiped, cleaning.on) = (true, wiped, on, on)
+            try #require(notch.snapshot(.expanded, tab: .toolbox, tool: .kit(.cleaning))).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "tools-cleaning-\(name).png"))
+        }
+        (cleaning.wiped, cleaning.padWiped, cleaning.on) = ([], false, false)
         #expect(!QuitAppsPage.open().contains { ["com.apple.finder", Bundle.main.bundleIdentifier].contains($0.bundleIdentifier) })
         let ports = [PortProgram(id: 901, path: "/opt/homebrew/bin/node", name: "node", folder: "my-site", ports: [3000]),
                      PortProgram(id: 902, path: "/opt/homebrew/bin/postgres", name: "postgres", folder: nil, ports: [5432]),
@@ -613,6 +775,43 @@ struct NotchDeckTests {
         #expect(NotchDeck.card(from: .home, by: 1, in: deck) == .ask)
     }
 
+    /// A dropdown opens inside its card, whatever is near its button.
+    @Test func dropdownsStayInTheirCard() {
+        let card = CGRect(x: 100, y: 40, width: 600, height: 340)
+        for button in [CGRect(x: 110, y: 50, width: 90, height: 28), CGRect(x: 640, y: 60, width: 50, height: 28), CGRect(x: 300, y: 340, width: 90, height: 28)] {
+            for rows in [2, 9, 60] {
+                let list = CardMenuList.frame(button: button, size: CGSize(width: 220, height: CGFloat(rows) * CardMenuList.row + 12), in: card)
+                #expect(card.contains(list) && !list.intersects(button), "\(button) \(rows)")
+            }
+        }
+    }
+
+    /// Esc closes an open dropdown and not its card, even when the same press is seen twice.
+    @Test func escClosesTheDropdownFirst() async throws {
+        #expect(!CardMenuList.tookEscape())
+        var closes = 0
+        CardMenuList.close = { closes += 1 }
+        #expect(CardMenuList.tookEscape() && CardMenuList.tookEscape() && closes == 1)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!CardMenuList.tookEscape())
+    }
+
+    /// Each card's dropdown, open, to look at.
+    @Test func dropdownsWearTheirCard() throws {
+        let (notch, settings) = try makeNotch()
+        settings.notchDeckSeen = true
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch"), studio = StudioModel.shared
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let (mode, text) = (studio.mode, studio.text)
+        defer { (studio.mode, studio.text, CardMenuList.pictured) = (mode, text, nil) }
+        (studio.mode, studio.text) = (.prompter, "# Hello\nHi there.\n\n# What it is\nA companion.\n\n# How it helps\nIt points.\n\n# Goodbye\nThanks.")
+        for (name, menu, tab, tool) in [("prompter", "", NotchController.Model.Tab.mirror, NotchController.Model.Tool.main), ("prompter-open", "Jump to a cue", .mirror, .main),
+                                        ("volume-open", "Output", .toolbox, .kit(.volume)), ("agents-open", "Spending over", .toolbox, .kit(.agents))] {
+            CardMenuList.pictured = menu
+            try #require(notch.snapshot(.expanded, tab: tab, tool: tool)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "menu-\(name).png"))
+        }
+    }
+
     @Test func paperDraws() throws {
         let (notch, settings) = try makeNotch()
         settings.notchDeckSeen = true
@@ -659,6 +858,29 @@ struct NotchDeckTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try #require(view.sharpRep()).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "health-heat.png"))
+    }
+
+    /// Keep awake outlives a restart of Deckhand, until its hour is up or it's switched off.
+    @Test func keepAwakeSurvivesARestart() throws {
+        let name = "keep-awake-test-\(UUID().uuidString)", store = try #require(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        func reopened() -> KeepAwake { let awake = KeepAwake(store: store); awake.resume(); return awake }
+        let first = KeepAwake(store: store)
+        _ = first.next()
+        let end = try #require(first.endsAt)
+        first.pause()
+        #expect(!first.on)
+        let second = reopened()
+        let left = try #require(second.endsAt)
+        #expect(second.on && abs(left.timeIntervalSince(end)) < 1)
+        _ = second.next()  // until turned off
+        second.pause()
+        let third = reopened()
+        #expect(third.on && third.endsAt == nil)
+        _ = third.next()  // off
+        #expect(!reopened().on)
+        store.set(Date.now.addingTimeInterval(-5), forKey: "keepAwakeUntil")
+        #expect(!reopened().on)
     }
 
     /// The copy that holds the lid goes when Deckhand lets go of it, however that happens.

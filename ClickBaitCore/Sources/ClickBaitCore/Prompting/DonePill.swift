@@ -9,14 +9,24 @@ public enum DonePill {
     }
 
     static let lines: [Task: [String]] = [
-        .snip: ["your snip's figured out ✓", "worked out what you circled", "snip explained, in the dock ✓"],
+        .snip: ["your snip's figured out ✓", "worked out what you circled", "snip explained, in the notch ✓"],
         .walkthrough: ["steps ready, say show me!", "your walkthrough's planned ✓", "ready to walk you through it"],
-        .files: ["your files are ready ✓", "file job done, in the dock", "all converted, in the dock ✓"],
-        .code: ["your code's ready ✓", "code written, in the dock", "fresh code, in the dock ✓"],
-        .why: ["got the why for you ✓", "the why is in the dock", "figured out why ✓"],
-        .how: ["here's how, in the dock ✓", "worked out the how", "the how-to is ready ✓"],
-        .answer: ["your answer's ready ✓", "done thinking, it's in the dock", "answered, in the dock ✓"],
+        .files: ["your files are ready ✓", "file job done, in the notch", "all converted, in the notch ✓"],
+        .code: ["your code's ready ✓", "code written, in the notch", "fresh code, in the notch ✓"],
+        .why: ["got the why for you ✓", "the why is in the notch", "figured out why ✓"],
+        .how: ["here's how, in the notch ✓", "worked out the how", "the how-to is ready ✓"],
+        .answer: ["your answer's ready ✓", "done thinking, it's in the notch", "answered, in the notch ✓"],
     ]
+
+    /// The jobs to say so for: each once every time it finishes. A follow-up works on the same card, which had
+    /// been announced for good (user's report, 2026-12-27).
+    public static func news(in jobs: [BackgroundJob], announced: inout Set<UUID>) -> [BackgroundJob] {
+        announced.formIntersection(jobs.filter { !$0.isWorking }.map(\.id))
+        return jobs.filter { job in
+            guard case .done(let summary) = job.status, !summary.hasPrefix("your chat about") else { return false }
+            return announced.insert(job.id).inserted
+        }
+    }
 
     /// The kind of task a job was, from what it was and what it asked and got.
     public static func task(kind: BackgroundJob.Kind, question: String, answer: String) -> Task {

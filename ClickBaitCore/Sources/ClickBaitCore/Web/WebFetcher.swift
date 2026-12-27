@@ -117,7 +117,9 @@ public actor WebFetcher {
         switch source {
         case .wikipedia:
             guard let url = WebRequests.wikipedia(query), let data = await get(url, session: session) else { return [] }
-            return WebParsers.wikipedia(data)
+            return await whole(WebParsers.wikipedia(data), session: session, reading: HTMLText.article)
+        case .openWeb, .wiktionary, .openLibrary, .papers, .versions, .weather, .currency:
+            return await OpenSources.fetch(source, query: query, session: session)
         case .stackOverflow:
             guard let url = WebRequests.stackOverflowSearch(query), let data = await get(url, session: session) else { return [] }
             let questions = WebParsers.stackOverflowQuestions(data).prefix(3)
@@ -158,6 +160,28 @@ public actor WebFetcher {
             documents.insert(contentsOf: pages, at: 0)
             return documents
         }
+    }
+
+    /// The best two pages read whole, within 2 s, else what the search said of them: a motto is in the info
+    /// box and a list's winners in its table, and Wikipedia's plain text has neither (user's report, 2026-12-27).
+    static func whole(_ found: [WebDocument], session: URLSession, reading: @escaping @Sendable (String) -> String?) async -> [WebDocument] {
+        var documents = found
+        await withTaskGroup(of: (Int, String?)?.self) { group in
+            for (index, article) in found.prefix(2).enumerated() {
+                group.addTask {
+                    guard let data = await get(article.url, session: session), let html = String(data: data, encoding: .utf8) else { return (index, nil) }
+                    return (index, reading(html))
+                }
+            }
+            group.addTask { try? await Task.sleep(for: .seconds(2)); return nil }
+            var waiting = min(found.count, 2)
+            while waiting > 0, let next = await group.next(), let (index, text) = next {
+                if let text, text.count > 80 { documents[index].text = text }
+                waiting -= 1
+            }
+            group.cancelAll()
+        }
+        return documents
     }
 
     static func page(_ url: URL, source: WebSource, session: URLSession) async -> WebDocument? {

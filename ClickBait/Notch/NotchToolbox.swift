@@ -11,7 +11,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     /// Opens in the middle; the others act on a click.
-    var opens: Bool { [.clipboard, .timer, .pomodoro, .stopwatch, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner].contains(self) }
+    var opens: Bool { [.clipboard, .timer, .pomodoro, .stopwatch, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner, .cleaning].contains(self) }
     /// The timer page's mode it opens on.
     var clock: NotchTimer.Mode? { NotchTimer.Mode(rawValue: rawValue) }
 
@@ -175,7 +175,7 @@ extension NotchController.Model {
     func use(_ card: ToolCard) {
         picked = nil
         switch card {
-        case .clipboard, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner: tool = .kit(card)
+        case .clipboard, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner, .cleaning: tool = .kit(card)
         case .timer, .pomodoro, .stopwatch:
             // One clock: a running one is shown, not stopped (its page's tabs change it).
             if let mode = card.clock, !NotchTimerClock.shared.running { NotchTimerClock.shared.choose(mode) }
@@ -187,7 +187,6 @@ extension NotchController.Model {
         case .text: ToolHooks.capture(.text)
         case .qr: ToolHooks.capture(.qr)
         case .colour: ToolHooks.capture(.colour)
-        case .cleaning: ToolHooks.tool(.cleaning)
         case .mic:
             SystemAudio.setInputMuted(!SystemAudio.inputMuted)
             micMuted = SystemAudio.inputMuted
@@ -311,6 +310,7 @@ struct ToolPage: View {
         case .ports: PortsPage()
         case .windows: WindowsPage()
         case .cleaner: CleanerPage()
+        case .cleaning: CleaningPage()
         default: EmptyView()  // acts on a click
         }
     }

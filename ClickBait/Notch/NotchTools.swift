@@ -60,69 +60,7 @@ private struct LevelBar: View {
     }
 }
 
-enum ToolAction { case cleaning, note, markup }
-
-/// Cleaning mode (Tools), in the notch (user's choice, 2026-11-03: not the whole screen): the
-/// keyboard locked, and clicks and scrolling anywhere but the notch (`InputInterceptor.lockKeys`),
-/// the screen left as it is; the notch stays open on a card with a clock and Done. It ends itself
-/// after five minutes, in case.
-@MainActor @Observable
-final class CleaningMode {
-    static let shared = CleaningMode()
-    @ObservationIgnored var lock: (Bool) -> Void = { _ in }
-    private(set) var startedAt: Date?
-    var on: Bool { startedAt != nil }
-    @ObservationIgnored private var timeout: Task<Void, Never>?
-
-    func start() {
-        guard !on else { return }
-        startedAt = Date()
-        lock(true)
-        Log.app.notice("Cleaning mode on")
-        timeout = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(300))
-            guard !Task.isCancelled else { return }
-            self?.stop()
-        }
-    }
-
-    func stop() {
-        guard on else { return }
-        timeout?.cancel()
-        startedAt = nil
-        lock(false)
-        Log.app.notice("Cleaning mode off")
-    }
-}
-
-/// The notch's card while cleaning: what's locked, how long, and Done.
-struct CleaningCard: View {
-    let cleaning: CleaningMode
-
-    var body: some View {
-        HStack(spacing: 16) {
-            Image(systemName: "sparkles").font(.system(size: 24)).foregroundStyle(Paper.pen)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Cleaning mode").font(.system(size: 13, weight: .semibold))
-                Text("Keyboard and clicks locked — wipe away.").font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
-            }
-            Spacer()
-            TimelineView(.periodic(from: .now, by: 1)) { context in
-                Text(AgentLive.clock(context.date.timeIntervalSince(cleaning.startedAt ?? context.date)))
-                    .font(.system(size: 13, weight: .medium).monospacedDigit()).foregroundStyle(NotchPalette.secondary)
-            }
-            Button { cleaning.stop() } label: {
-                Text("Done").font(.system(size: 13, weight: .semibold)).foregroundStyle(NotchPalette.well)
-                    .padding(.horizontal, 20).frame(height: 30).background(Capsule().fill(NotchPalette.text))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 104)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Paper.ink.opacity(0.06)))
-        .foregroundStyle(NotchPalette.text)
-    }
-}
+enum ToolAction { case note, markup }
 
 /// Uninstaller (Tools): an app chosen on its card (`UninstallPage`), its leftovers found (`AppLeftovers`), and
 /// after a card's yes, the app (quit first) and all of them moved to the Trash — not deleted.

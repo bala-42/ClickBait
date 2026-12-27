@@ -63,4 +63,18 @@ struct DictationWritingTests {
         #expect(DictationWriting.parse(#"{"text": ""}"#) == nil)
         #expect(DictationWriting.parse("sorry") == nil)
     }
+
+    /// A recipe is the whole recipe in any app; a message stays a message, signed.
+    @Test func documentsAreWrittenWhole() {
+        #expect(["write me the recipe for butter chicken", "write a packing list for Japan", "write a short essay about the sky"].allSatisfy(DictationWriting.isDocument))
+        #expect(!["reply with the list of dates", "write an email about the plan", "write her back that I'm late"].contains(where: DictationWriting.isDocument))
+        var ask = AskRequest(question: "", screenshotJPEG: .init(), screenshotWidth: 0, screenshotHeight: 0, context: ScreenContext(appName: "WhatsApp"))
+        ask.writeInstruction = "write me the recipe for butter chicken"
+        ask.writeAs = "Sam"
+        #expect(Prompt.userText(for: ask).contains(DictationWriting.documentStyle) && !Prompt.userText(for: ask).contains("Sam"))
+        ask.writeScreen = "Mum: what's for dinner?"
+        #expect(!Prompt.userText(for: ask).contains("what's for dinner"))
+        ask.writeInstruction = "write her back that I'm late"
+        #expect(Prompt.userText(for: ask).contains("a chat message") && Prompt.userText(for: ask).contains("The user's name: Sam"))
+    }
 }

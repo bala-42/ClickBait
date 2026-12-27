@@ -27,5 +27,7 @@ struct InternetSwitchRenderTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "internet-switch.png"))
         #expect(online.isOn && !local.isOn)
+        // One width both ways, so the icons beside it stay put.
+        #expect(NSHostingView(rootView: InternetSwitch(internet: local)).fittingSize == NSHostingView(rootView: InternetSwitch(internet: online)).fittingSize)
     }
 }

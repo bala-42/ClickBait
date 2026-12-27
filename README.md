@@ -47,7 +47,7 @@ Each group opens into six paper notes. Point at one to see what it does, and cli
 
 ### Lookup
 
-Ask anything, drop in a file or picture, or type "find…" to search your Mac. The answers are written on your Mac.
+Ask anything, drop in a file or picture, or type "find…" to search your Mac. The answers are written on your Mac. Tick **Think harder** for maths, logic or planning. Under a fact it answered offline, it offers to turn on Internet Mode and look it up. A small globe under a looked-up answer lists the pages it came from.
 
 ![A Lookup chat answering with a Swift code block](docs/images/lookup.png)
 
@@ -137,7 +137,7 @@ Your questions, screenshots, voice and chats are handled on your Mac. Deckhand g
 - **Models**, when you click download.
 - **Cover art**, for a song or video that's playing.
 - **Something you drag in from a web page**, to fetch that file.
-- **Internet Mode**, which is off every time Deckhand starts. While it's on and you ask it to look something up, it sends short search words, never your screen or voice, to Wikipedia, Stack Overflow, MDN and Apple's developer docs, and reads the pages it finds.
+- **Internet Mode**, which is off every time Deckhand starts. You turn it on, from the menu bar or a button under an answer. While it's on and you ask for a fact, news or documentation, or tell it to look something up, it sends short search words, never your screen or voice, to free sources that need no account, and reads the pages it finds: Wikipedia, Wiktionary, Mwmbl (open web search), Stack Overflow, MDN, Apple's developer docs, Open Library (books), Europe PMC (health and science papers), endoflife.date and GitHub (software versions), Open-Meteo (weather) and Frankfurter (exchange rates). Each is asked only when the question suits it.
 - **Gemini**, only if you add your own key and switch it on, and only with Internet Mode. Google then gets the search words and the web excerpts to write the answer from, never your screen or chats.
 
 On your own network, other Macs running Deckhand can see yours by name and offer to send it files. Nothing arrives unless you accept.

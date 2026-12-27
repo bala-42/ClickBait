@@ -450,13 +450,13 @@ struct VoiceButton: View {
     let voice: FollowUpPanel.Voice
     let level: () -> Float
     var compact = false
-    /// Lookup's Aqua gel instead of the dock's outline.
-    var gel = false
+    /// Only its symbol, as in a chat's field (user's ask, 2026-12-27), instead of the dock's outline.
+    var plain = false
     let action: () -> Void
 
     var body: some View {
         Group {
-            if gel { button.buttonStyle(AquaButtonStyle(blue: voice == .recording)) } else { button.buttonStyle(PaperButtonStyle(selected: voice == .recording)) }
+            if plain { button.buttonStyle(.plain).font(.system(size: 15, weight: .medium)).foregroundStyle(voice == .recording ? Color(hex: 0x1F6FD0) : AquaInk.color) } else { button.buttonStyle(PaperButtonStyle(selected: voice == .recording)) }
         }
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(voice == .recording ? .isSelected : [])
@@ -475,6 +475,8 @@ struct VoiceButton: View {
                 }
                 if !compact { Text(voice == .recording ? "stop" : "voice") }
             }
+            .frame(minWidth: plain ? 28 : nil, minHeight: plain ? 28 : nil)
+            .contentShape(Rectangle())
         }
     }
 

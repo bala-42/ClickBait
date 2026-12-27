@@ -18,6 +18,11 @@ enum MachineFacts {
         return pages * Double(getpagesize()) / 1_073_741_824
     }
 
+    static var diskGB: Double {
+        let values = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeTotalCapacityKey])
+        return Double(values?.volumeTotalCapacity ?? 0) / 1_000_000_000
+    }
+
     /// Free space on the startup disk for things the user asked for (macOS may clear caches for it).
     static var freeDiskGB: Double {
         let home = URL(fileURLWithPath: NSHomeDirectory())

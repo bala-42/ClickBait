@@ -31,7 +31,7 @@ final class Speaker: NSObject {
     /// `force`: read even with "Read answers aloud" off (the results card's Listen again).
     func speak(_ sentence: String, force: Bool = false) {
         let text = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard settings.speakAnswers || force, !text.isEmpty else { return }
+        guard !settings.muted, settings.speakAnswers || force, !text.isEmpty else { return }
         if let voice = KokoroVoice.name(in: settings.voiceIdentifier), KokoroVoice.isInstalled {
             speakWithKokoro(text, voice: voice)
             return

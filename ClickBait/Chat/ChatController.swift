@@ -48,6 +48,8 @@ final class ChatController {
     #endif
 
     var isOpen: Bool { panel != nil }
+    /// On screen, where the user can read it.
+    var isShowing: Bool { isOpen && !model.isTucked && !isAway && !hostedInNotch }
     /// The conversation is shown in the notch's Ask tab instead of this window.
     var hostedInNotch = false { didSet { (panel as? ChatPanel)?.suppressed = hostedInNotch } }
     /// The centre of the companion's triangle now (AppKit): the card shrinks back into it
@@ -67,6 +69,7 @@ final class ChatController {
         trace("open\(tucked ? " (tucked)" : "") at \(Int(logoCenter.x)),\(Int(logoCenter.y))")
         model.messages = []
         model.draft = ""
+        model.doing = nil
         model.isBusy = false
         model.isClosing = false
 
@@ -91,11 +94,6 @@ final class ChatController {
         panel.contentView = NSHostingView(rootView: ChatView(model: model))
 
         model.onCardSizeChange = { [weak self] in self?.fitToCard() }
-        // The measured logo spot arrived (or moved): re-align with where it opened.
-        model.onLogoMove = { [weak self] in
-            guard let self, let origin, !model.isClosing else { return }
-            alignLogo(to: origin)
-        }
         self.panel = panel
         origin = logoCenter
         alignLogo(to: logoCenter)
@@ -359,6 +357,7 @@ final class ChatController {
     /// Shrinks back into the companion, then goes.
     func close() {
         guard let closing = panel else { return }
+        model.voice.cancel()  // its microphone goes with it
         aim(at: companionPoint?() ?? NSEvent.mouseLocation, in: closing.frame)
         model.isClosing = true
         fadeOut(closing)
@@ -391,17 +390,10 @@ final class ChatController {
         if let origin, !model.isClosing { aim(at: origin, in: panel.frame) }
     }
 
-    /// Puts the panel so the logo's measured centre is on `point` (the companion's triangle).
-    /// Near the right edge the header flips (logo top-right) so it still fits there.
+    /// Puts the panel so the strip's symbol is on `point` (the companion's triangle), or as near as
+    /// the screen lets the whole card be.
     private func alignLogo(to point: CGPoint) {
-        let width = panel?.frame.width ?? ChatView.width
-        let bounds = (NSScreen.screens.first { NSMouseInRect(point, $0.frame, false) } ?? NSScreen.main)?.visibleFrame
-        let flip = bounds.map { point.x - ChatView.logoCenter.x + width > $0.maxX } ?? false
-        if model.isFlipped != flip { model.isFlipped = flip }  // the logo moves; onLogoMove re-aligns
-        var logo = model.logoOffset ?? ChatView.logoCenter
-        // Until the flipped layout has been measured, mirror the unflipped spot.
-        if flip != (logo.x > width / 2) { logo.x = width - logo.x }
-        place(topLeft: CGPoint(x: point.x - logo.x, y: point.y + logo.y))
+        place(topLeft: CGPoint(x: point.x - ChatView.logoCenter.x, y: point.y + ChatView.logoCenter.y))
         logAlignment()
     }
 
@@ -410,15 +402,14 @@ final class ChatController {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
             guard let self, let panel, !model.isTucked, let companion = companionPoint?() else { return }
-            let logo = model.logoOffset ?? ChatView.logoCenter
+            let logo = ChatView.logoCenter
             let shown = CGPoint(x: panel.frame.minX + logo.x, y: panel.frame.maxY - logo.y)
             Log.app.notice("""
                 Chat logo at (\(Int(shown.x), privacy: .public), \(Int(shown.y), privacy: .public)), companion at \
                 (\(Int(companion.x), privacy: .public), \(Int(companion.y), privacy: .public)): off by \
                 (\(Int(shown.x - companion.x), privacy: .public), \(Int(shown.y - companion.y), privacy: .public)); \
                 panel \(Int(panel.frame.width), privacy: .public)×\(Int(panel.frame.height), privacy: .public), \
-                card \(Int(self.model.cardSize.width), privacy: .public)×\(Int(self.model.cardSize.height), privacy: .public), \
-                logo offset \(self.model.logoOffset == nil ? "assumed" : "measured", privacy: .public)
+                card \(Int(self.model.cardSize.width), privacy: .public)×\(Int(self.model.cardSize.height), privacy: .public)
                 """)
         }
     }

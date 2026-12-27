@@ -98,6 +98,13 @@ final class AskCoordinator {
     @ObservationIgnored var onTour: (([ScreenPointer]) -> Void)?
     /// A tour's names were checked against Wikipedia: its credit line, for the chat.
     @ObservationIgnored var onChatSource: ((String) -> Void)?
+    /// The answer's web pages, for its globe; or (true) the web may know better: offer to look it up.
+    @ObservationIgnored var onChatWeb: (([WebPassage], Bool) -> Void)?
+    /// What the open chat's dots say: "looking it up…".
+    @ObservationIgnored var onChatDoing: ((String?) -> Void)?
+    @ObservationIgnored var isChatShowing: (() -> Bool)?
+    /// The chat's light bulb was on: this question is thought through first (and it's off again).
+    @ObservationIgnored var takesHarderThinking: (() -> Bool)?
     /// The user started (true) or stopped marking part of the screen with ⌥⌘ held.
     @ObservationIgnored var onSnipMarking: ((Bool) -> Void)? {
         didSet { snipper.onMarkingChange = onSnipMarking }

@@ -9,7 +9,6 @@ import AppKit
 enum SelfTest: String, CaseIterable {
     // Run, then quit; launch side effects are skipped.
     case renderDock = "CLICKBAIT_RENDER_DOCK"
-    case renderChat = "CLICKBAIT_RENDER_CHAT"
     case tourBench = "CLICKBAIT_TOUR_BENCH"
     case askBench = "CLICKBAIT_ASK_BENCH"
     // Run inside a normal launch.
@@ -29,7 +28,6 @@ enum SelfTest: String, CaseIterable {
     var summary: String {
         switch self {
         case .renderDock: "folder: render the agent dock to PNGs"
-        case .renderChat: "folder: render the chat to PNGs (CLICKBAIT_RENDER_TAG names them)"
         case .tourBench: "boxes file: benchmark parts tours (CLICKBAIT_TOUR_BENCH_OUT, _RUNS, _ONLY)"
         case .askBench: "sizes, e.g. 1280,896: benchmark screen answers (CLICKBAIT_ASK_BENCH_OUT, CLICKBAIT_ASK_RUNS)"
         case .greeting: "show the companion's greeting after 2 s"
@@ -67,7 +65,6 @@ enum SelfTest: String, CaseIterable {
             Log.app.notice("Self-test: \(requested.map(\.rawValue).joined(separator: ", "), privacy: .public)")
         }
         AgentDockRender.runIfRequested()  // renders and quits
-        ChatRender.runIfRequested()  // renders and quits; leaves a running ClickBait alone
         if TourBench.runIfRequested(settings: settings) { return true }  // benchmarks tours, then quits
         return AskBench.runIfRequested(settings: settings)  // benchmarks screen answers, then quits
     }

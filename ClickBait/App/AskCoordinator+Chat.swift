@@ -65,21 +65,30 @@ extension AskCoordinator {
         Log.ask.notice("Chat closed")
     }
 
+    /// New chat, in the window that's open: what was said is forgotten.
+    func newChat() {
+        closeChat()
+        conversation = Conversation()
+        chatShown = true
+    }
+
     /// A message typed into the open chat bubble. Replies to typed messages are text only.
-    func sendTyped(_ text: String) {
+    /// False: nothing to send it to, or still busy.
+    @discardableResult
+    func sendTyped(_ text: String) -> Bool {
         let autoPeels = nextTypedIsSuggestion
         nextTypedIsSuggestion = false
         stopRefining()
         tutorial?.stop(message: nil)
-        guard conversation != nil, !isAnswering, state != .listening else { return }
+        guard conversation != nil, !isAnswering, state != .listening else { return false }
         let frontmost = NSWorkspace.shared.frontmostApplication
         if settings.blocklist.isBlocked(bundleID: frontmost?.bundleIdentifier) {
             onChatError?("Deckhand doesn't look at \(frontmost?.localizedName ?? "this app") — it's on your blocklist.")
-            return
+            return true
         }
         guard CGPreflightScreenCaptureAccess() else {
             onChatError?("Screen Recording is off. Open Permissions… from the menu bar icon.")
-            return
+            return true
         }
         let pid = frontmost?.processIdentifier
         frontmostPID = pid
@@ -90,7 +99,7 @@ extension AskCoordinator {
         if NoteReference.asksToSeeNote(text), ActionExecutor.lastNoteID.withLock({ $0 }) != nil {
             onChatUserMessage?(text)
             Task { if let reply = await showLastNote(speak: false) { onChatReply?(reply) } }
-            return
+            return true
         }
         // A typed day answers a reminder's "when?" in the chat.
         if pendingReminder != nil {
@@ -101,7 +110,7 @@ extension AskCoordinator {
                     defer { finishAnswering(answerID) }
                     await resolveReminder(day)
                 }
-                return
+                return true
             }
             dropPendingReminder()
         }
@@ -111,7 +120,7 @@ extension AskCoordinator {
             let reply = MemoryStore.shared.reply(to: command)
             Log.ask.notice("Memory (typed): \(reply.ok ? "done" : "not done", privacy: .public)")
             if reply.ok { onChatReply?(reply.message) } else { onChatError?(reply.message) }
-            return
+            return true
         }
         // Typed orders run like spoken ones ("combine these files"), answered in the chat.
         if settings.commandsEnabled,
@@ -132,7 +141,7 @@ extension AskCoordinator {
                 case .asked(let question): onChatReply?(question)
                 }
             }
-            return
+            return true
         }
 
         let provider = settings.makeProvider()
@@ -177,6 +186,7 @@ extension AskCoordinator {
             await respond(question: text, selectedText: highlighted, capture: capture, encoding: encoding, startedAt: startedAt,
                           speak: false, display: text, elements: elements, autoPeels: autoPeels, highlightIsContext: true)
         }
+        return true
     }
 
     /// Escape while listening or thinking abandons the question.
@@ -389,6 +399,7 @@ extension AskCoordinator {
     /// Starts the microphone for a card's voice panel. Nil, or why it can't.
     func startCardRecording() -> String? {
         guard !isCardRecording else { return nil }
+        if state == .speaking { speaker.stop(); state = .idle }  // answering back mid-sentence
         if let reason = voiceUnavailable() { return reason }
         if let error = startRecorder(for: "Card voice") { return "Couldn't start the microphone: \(error.localizedDescription)" }
         isCardRecording = true

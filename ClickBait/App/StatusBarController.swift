@@ -46,7 +46,13 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         backgroundCapsulesItem.submenu = backgroundCapsulesMenu
         recentItem.submenu = recentMenu
         statusItem.menu = makeMenu()
-        settings.internet.onChange = { [weak self] in self?.showInternetMode() }
+        // Once the notch's switch has moved: changing the menu bar waits on the window server, and held it up.
+        settings.internet.onChange = { [weak self] in
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                self?.showInternetMode()
+            }
+        }
         showInternetMode()
         update(for: .idle)
     }

@@ -49,6 +49,7 @@ struct BrainPicker: View {
     @State private var freeMemory = MachineFacts.freeMemoryGB
     @State private var freeDisk = MachineFacts.freeDiskGB
     private let memory = MachineFacts.memoryGB
+    private let disk = MachineFacts.diskGB
 
     private var chosen: Brain? { Brain.matching(model: settings.ollamaModel) }
     private var recommended: Brain { Brain.recommended(macMemoryGB: memory) }
@@ -56,10 +57,11 @@ struct BrainPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                fact("this mac · \(Int(memory.rounded())) GB memory")
-                fact("\(String(format: "%.1f", freeMemory)) GB free now", warn: freeMemory < (chosen ?? recommended).memoryGB)
-                fact("\(Int(freeDisk)) GB free on disk", warn: freeDisk < 10)
+                fact("storage · \(Int(freeDisk)) of \(Int(disk)) GB free", warn: freeDisk < 10)
+                fact("memory · \(String(format: "%.1f", freeMemory)) of \(Int(memory.rounded())) GB free")
             }
+            Text("storage is where a brain is kept. memory is where it thinks: all of it has to fit there, or answers crawl.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ForEach(Brain.allCases) { brain in card(brain) }
             if let downloading {
                 ProgressView(value: fraction ?? 0)
@@ -104,8 +106,7 @@ struct BrainPicker: View {
                     if isChosen { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.accentColor) }
                 }
                 Text(brain.blurb).font(.callout).foregroundStyle(.secondary)
-                Text(isInstalled ? "downloaded · needs ~\(Int(brain.memoryGB)) GB memory"
-                                 : "\(String(format: "%.1f", brain.downloadGB)) GB download · needs ~\(Int(brain.memoryGB)) GB memory · \(Int(max(0, freeDisk - brain.downloadGB))) GB left after")
+                Text("storage \(String(format: "%.1f", brain.downloadGB)) GB\(isInstalled ? ", downloaded" : ", leaves \(Int(max(0, freeDisk - brain.downloadGB))) GB free") · memory ~\(Int(brain.memoryGB)) GB while it answers")
                     .font(.caption).foregroundStyle(.secondary)
                 if let fit { Text(fit).font(.caption).foregroundStyle(.orange) }
             }

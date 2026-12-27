@@ -145,7 +145,7 @@ final class NotchController {
         }
         var micMuted = false
         /// A card is open in the middle, the others fanned out beside it (`DeckFan`).
-        var onStage: Bool { showsDeck && !CleaningMode.shared.on }
+        var onStage: Bool { showsDeck }
         /// Opened by hand (not the morning greeting or the prompter): its panel is dotted (`NightDots`).
         var darkens: Bool { state == .expanded && morning == nil && NotchController.prompter == nil }
         /// A size of its own for this tab and page (the morning's), else nil: its content's
@@ -157,7 +157,6 @@ final class NotchController {
             let most: (width: Double, height: Double)
             switch tab {
             case .home where morning != nil: most = (420, 220)
-            case _ where tab.isCard: return (NotchPanel.expandedSize.width, 240)  // cleaning
             default: return nil
             }
             guard let content = fitted[pageKey] else { return (most.width + 2 * Self.edge, most.height + Self.sheet) }
@@ -179,25 +178,12 @@ final class NotchController {
         var mood: @MainActor () -> MarkMood = { .idle }
         /// The morning greeting, typed out in a narrow open notch (user's ask, 2026-11-02).
         var morning: String?
-        /// The Ask card's voice button, through the dock's recorder (set by the app delegate):
-        /// start (nil, or why not), stop and hear, drop, and the loudness for its waveform.
-        var voiceStart: @MainActor () -> String? = { "Deckhand isn't ready." }
-        var voiceFinish: @MainActor () async -> Result<String, AskCoordinator.CardVoiceError> = {
-            .failure(AskCoordinator.CardVoiceError(message: "Deckhand isn't ready."))
-        }
-        var voiceCancel: @MainActor () -> Void = {}
-        var micLevel: @MainActor () -> Float = { 0 }
-        /// Return on Lookup's card: its field takes the typing.
-        var typesAsk = 0
-        var hasAsk: Bool { !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         /// Sends what's in Lookup's field; the card turns into the chat.
         func ask() {
-            guard hasAsk, !chat.isBusy else { return }
+            guard chat.hasAsk, !chat.isBusy else { return }
             chat.send()
             tool = .main
         }
-        /// Bumped when the Ask card's recording was stopped for it (`onCardRecordingDropped`).
-        var voiceDrops = 0
         /// Typing in the panel (the ask field, the shelf's note): the pointer leaving doesn't fold it.
         var editing = false
         /// The worst thing wrong right now (`HealthLadder`), read each time the panel opens (set by the app delegate).
@@ -246,7 +232,7 @@ final class NotchController {
         /// Open until ✕ or Esc, not folded when the pointer leaves: the shelf too (user's ask,
         /// 2026-10-25), so files can be dragged in and out at leisure.
         var holdsOpen: Bool {
-            editing || [.settings, .mirror, .monitor, .shelf, .toolbox].contains(tab) || showsChat || CleaningMode.shared.on
+            editing || [.settings, .mirror, .monitor, .shelf, .toolbox].contains(tab) || showsChat
         }
         let note: Note
         init(note: Note) { self.note = note }
@@ -464,7 +450,7 @@ final class NotchController {
             music.follow(false)
             watchEscape(false)
             // The open panel stays built (hidden) now: a recording in its Ask card stops with it.
-            if model.tab == .ask { model.voiceCancel() }
+            if model.tab == .ask { model.chat.voice.cancel() }
         }
         place()
         // Just closed: the pointer has to come onto the handle afresh to open it again.
@@ -1107,11 +1093,22 @@ final class NotchController {
     /// It opens on Lookup's card, which turns into the chat once the window has its final size: put in
     /// before that, on the first opening after a start, the chat's field and back arrow were never
     /// drawn (their report, 2026-12-26).
+    /// Already open on another card, Lookup slides in first as when it's picked by hand, and the chat waits
+    /// until it's still: made on a card still arriving, its field, back arrow and answer were never drawn
+    /// either (their report, 2026-12-27; `slideTime` was too soon). Already on its chat, nothing moves.
     func showLookup() {
-        model.tab = .ask
-        model.tool = nil
-        if model.state != .expanded { apply(.clicked) } else { place() }
+        var arriving = false
+        if model.state != .expanded {
+            model.tab = .ask
+            model.tool = nil
+            apply(.clicked)
+        } else if model.tab != .ask {
+            model.tool = nil
+            browse(to: .ask)
+            arriving = true
+        }
         Task { @MainActor in
+            if arriving { try? await Task.sleep(for: .seconds(Self.motionSettles)) }
             await model.activeDisplay.flatMap { frameTasks[$0] }?.value
             guard model.state == .expanded, model.tab == .ask, model.showsChat else { return }
             model.tool = .main
@@ -1136,7 +1133,7 @@ final class NotchController {
     /// Esc pressed in any app (from `InputInterceptor`, which already sees every key): closes
     /// the open panel, with no global key monitor of its own (adapted from Sentient OS, AGPL-3.0).
     func escapePressed() {
-        if model.state == .expanded { apply(.escape) }
+        if model.state == .expanded, !CardMenuList.tookEscape() { apply(.escape) }
     }
 
     /// Left and right go to the next card, unless they move a cursor. In Toolbox the
@@ -1157,7 +1154,7 @@ final class NotchController {
             }
         }
         switch event.keyCode {
-        case 36, 76 where model.tab == .ask: model.typesAsk += 1
+        case 36, 76 where model.tab == .ask: model.chat.focusRequest += 1
         case 125, 126 where model.tab == .home: HomeDay.shared.step(event.keyCode == 125 ? 1 : -1)
         case 123, 124:
             if let card = NotchDeck.card(from: model.tab, by: event.keyCode == 124 ? 1 : -1, in: model.deck) { browse(to: card) }
@@ -1181,7 +1178,7 @@ final class NotchController {
                 MainActor.assumeIsolated { StudioModel.shared.stopPrompting() }
                 return nil
             }
-            MainActor.assumeIsolated { self?.apply(.escape) }
+            MainActor.assumeIsolated { if !CardMenuList.tookEscape() { self?.apply(.escape) } }
             return nil
         }) { escapeMonitors.append(local) }
     }
@@ -1309,6 +1306,7 @@ final class NotchController {
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
+        window.ignoresMouseEvents = true  // the real pointer lifts no card in the picture
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
         try? await Task.sleep(for: .seconds(1.1))

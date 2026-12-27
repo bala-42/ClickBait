@@ -41,6 +41,42 @@ struct NotchChatTests {
     }
 }
 
+/// Lookup on questions with known answers, through its real code (opt-in, about a minute; online with
+/// `CLICKBAIT_LOOKUP_EVAL=web`, else local): how many are right, and what it offers when it doesn't know.
+@MainActor
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["CLICKBAIT_LOOKUP_EVAL"] != nil))
+struct LookupEvalTests {
+    @Test func facts() async throws {
+        let online = ProcessInfo.processInfo.environment["CLICKBAIT_LOOKUP_EVAL"] == "web"
+        let settings = AppSettings(), internet = InternetMode()
+        if online { internet.toggle() }
+        let questions = [("Who painted The Ambassadors in 1533?", "holbein"), ("What year was the Merlion statue unveiled in Singapore?", "1972"),
+                         ("What is the capital of Burkina Faso?", "ouagadougou"), ("Who wrote the novel The God of Small Things?", "roy"),
+                         ("Which element has atomic number 74?", "tungsten"), ("Who won the 1992 Booker Prize?", "ondaatje|unsworth"),
+                         ("What year did George Town, Penang become a UNESCO World Heritage Site?", "2008"), ("Who directed In the Mood for Love?", "wong kar"),
+                         ("How tall is Mount Kinabalu in metres?", "4[, ]?095"), ("Who was the first President of Singapore?", "yusof"),
+                         ("Which architect designed Marina Bay Sands?", "safdie"), ("Who composed the opera Akhnaten?", "glass"),
+                         ("what is the motto of usaf pararescue", "others may live"), ("Who won the 1987 Balestier Chess Cup?", "not|n't|no "), ("What is the latest version of Swift?", "[67]\\.\\d"),
+                         ("Will it rain in Singapore tomorrow?", "%|likely|yes"), ("How much is 100 US dollars in Singapore dollars?", "12\\d|13\\d"), ("What does petrichor mean?", "rain")]
+        var right = 0
+        for (question, wanted) in questions {
+            let folder = try temporaryFolder()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let chat = NotchChat(folder: folder), start = Date()
+            chat.brain = { Brain.standard.model }
+            chat.model.internet = internet
+            chat.lookUp = { await AskCoordinator.lookUp(question: $0, earlier: $1, reason: $2, provider: settings.makeProvider(), settings: settings) }
+            chat.send(question)
+            while chat.model.isBusy, Date().timeIntervalSince(start) < 60 { try await Task.sleep(for: .milliseconds(50)) }
+            let last = chat.model.messages.last, answer = last?.text ?? ""
+            let good = answer.range(of: wanted, options: [.regularExpression, .caseInsensitive]) != nil
+            right += good ? 1 : 0
+            print("EVAL \(good ? "ok" : "NO") \(String(format: "%.1f", Date().timeIntervalSince(start)))s offer=\(last?.offersLookUp ?? false) \(question.prefix(40)) | \(answer.replacingOccurrences(of: "\n", with: " ").prefix(330))")
+        }
+        print("EVAL == \(online ? "web" : "local") \(right)/\(questions.count)")
+    }
+}
+
 /// Never the user's own chats.
 private func temporaryFolder() throws -> URL {
     let folder = FileManager.default.temporaryDirectory.appending(path: "NotchChats-\(UUID())")
@@ -96,6 +132,89 @@ struct NotchChatsTests {
         #expect(seen[1].hasSuffix(NotchChat.pictureRule) && seen[3].hasSuffix(NotchChat.pictureRule))
         #expect(seen[2] == "Two footballers.")
         #expect(NotchChat.messages([asked]).last?["content"] as? String == "who dat")
+    }
+
+    /// An icon dropped from its page is asked about with the page, which later questions still have.
+    @Test func whatIsDraggedFromAPageIsAskedAboutWithIt() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let page = SourcePage(app: "Google Chrome", title: "bala/deckhand", address: nil, text: "A notch app for the Mac")
+        let turns = [NotchChat.Turn(role: "user", text: "what is it", image: Data([1]), page: page), .init(role: "assistant", text: "Its icon.", image: nil),
+                     .init(role: "user", text: "who made it", image: nil)]
+        let sent = NotchChat.messages(turns).compactMap { $0["content"] as? String }
+        #expect(sent[1].contains("A notch app for the Mac") && !sent[3].contains("A notch app"))
+        let file = folder.appending(path: "notes.txt")
+        try "hello".write(to: file, atomically: true, encoding: .utf8)
+        let chat = NotchChat(folder: folder)
+        chat.brain = { "no-such-model" }
+        chat.ask(about: [file], from: Task { page })
+        #expect(chat.model.isBusy)
+        for _ in 0..<200 where chat.model.isBusy { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!chat.model.isBusy && chat.model.doing == nil)
+        let kept = (try? String(contentsOf: folder.appending(path: "lookup-chats.json"), encoding: .utf8)) ?? ""
+        #expect(!kept.contains("A notch app"))
+    }
+
+    @Test func onlyTheNewestQuestionCarriesItsWebPages() throws {
+        let page = WebPassage(title: "Merlion", url: try #require(URL(string: "https://en.wikipedia.org/wiki/Merlion")), text: "Unveiled in 1972.", source: .wikipedia)
+        let old = NotchChat.Turn(role: "user", text: "first", image: nil, web: [page]), new = NotchChat.Turn(role: "user", text: "second", image: nil, web: [page])
+        let sent = NotchChat.messages([old, .init(role: "assistant", text: "1972.", image: nil), new]).compactMap { $0["content"] as? String }
+        #expect(sent[1] == "first" && sent[2] == "1972.")
+        #expect(sent[3].hasPrefix("second") && sent[3].contains("Unveiled in 1972."))
+    }
+
+    /// It looks at the screen by itself when the words point there, and not otherwise.
+    @Test func looksAtTheScreenOnlyWhenAsked() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let chat = NotchChat(folder: folder)
+        var looks = 0
+        chat.brain = { "no-such-model" }
+        chat.look = { looks += 1; return Data([1]) }
+        func settle() async throws { for _ in 0..<200 where chat.model.isBusy { try await Task.sleep(for: .milliseconds(50)) } }
+        chat.send("who painted the Mona Lisa")
+        try await settle()
+        #expect(looks == 0)
+        chat.model.onLook?()
+        try await settle()
+        #expect(looks == 1 && chat.model.doing == nil)
+        chat.send("what does this error mean?")
+        try await settle()
+        #expect(looks == 2)
+        // With Screen Recording off, the window's words alone will do.
+        chat.look = { nil }
+        chat.page = { SourcePage(app: "Safari", title: "Notes", address: nil, text: "Error 12") }
+        chat.send("summarise this page")
+        try await settle()
+        #expect(!chat.model.messages.contains { $0.text.hasPrefix("I couldn't see the screen") })
+    }
+
+    /// "Look it up" switches Internet Mode on, asks the question before it, and nothing else goes online.
+    @Test func lookItUpAsksTheQuestionBeforeItOnline() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let chat = NotchChat(folder: folder), internet = InternetMode()
+        var looked: [String] = []
+        chat.brain = { "no-such-model" }
+        chat.model.internet = internet
+        chat.lookUp = { question, earlier, reason in looked.append("\(question)|\(earlier ?? "-")|\(reason.rawValue)"); return nil }
+        func settle() async throws { for _ in 0..<200 where chat.model.isBusy { try await Task.sleep(for: .milliseconds(50)) } }
+        chat.model.thinksHarder = true
+        chat.send("Who was the first President of Singapore?")
+        #expect(!chat.model.thinksHarder)  // for that one question
+        try await settle()
+        #expect(looked.isEmpty && !internet.isOn)
+        chat.model.onLookUp?()
+        try await settle()
+        #expect(internet.isOn && looked == ["Who was the first President of Singapore?|-|asked"])
+        chat.send("how come?")
+        try await settle()
+        chat.model.onLookUp?()  // still about the president
+        try await settle()
+        #expect(looked.count == 2 && looked.last == looked.first)
+        chat.send("What is 17 x 23?")
+        try await settle()
+        #expect(looked.count == 2 && chat.model.doing == nil)
     }
 
     @Test func unreadableChatsAreSetAsideNotWrittenOver() throws {

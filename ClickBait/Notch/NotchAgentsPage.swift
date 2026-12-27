@@ -72,13 +72,10 @@ struct NotchAgentsPage: View {
             HStack {
                 Label("Spending", systemImage: "dollarsign.circle").cardTitle()
                 Spacer()
-                Menu(period.rawValue.capitalized) {
-                    ForEach(AgentSummary.Period.allCases, id: \.self) { choice in
-                        Button(choice.rawValue.capitalized) { period = choice }
-                    }
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-                .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
+                CardMenu(name: "Spending over", items: AgentSummary.Period.allCases.map { choice in
+                    .init(title: choice.rawValue.capitalized, chosen: choice == period) { period = choice }
+                }) { Text(period.rawValue.capitalized) }
+                .fixedSize()
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(summary.cost, format: .currency(code: "USD")).font(.system(size: 26, weight: .medium).monospacedDigit())

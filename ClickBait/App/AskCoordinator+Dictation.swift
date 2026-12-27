@@ -52,8 +52,9 @@ extension AskCoordinator {
                              context: ScreenContext(appName: app), selectedText: nil)
         ask.writeInstruction = instruction
         ask.writeSubject = subject
+        ask.writeAs = AppSettings.callsYou()
         ask.writeScreen = screen?.isEmpty == false ? screen : nil
-        return DictationWriting.parse(await Self.reply(from: settings.makeProvider(), to: ask, within: .seconds(30)))
+        return DictationWriting.parse(await Self.reply(from: settings.makeProvider(), to: ask, within: .seconds(90)))
     }
 
     func tidyDictation(_ heard: String, app: String?, screenWords: String, before: String?) async -> String? {

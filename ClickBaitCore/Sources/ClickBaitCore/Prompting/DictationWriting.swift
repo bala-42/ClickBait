@@ -82,6 +82,19 @@ public enum DictationWriting {
         }
     }
 
+    /// Something to read or keep (a recipe, a plan, an essay), not a message: written whole and laid out,
+    /// in any app. In a chat app "relaxed, short" turned "write me the recipe for butter chicken" into
+    /// "butter chicken recipe pls" (user's ask, 2026-12-27).
+    static func isDocument(_ instruction: String) -> Bool {
+        let words = Set(ImpliedPointer.normalized(instruction).split(separator: " ").map(String.init))
+        return words.isDisjoint(with: messages) && !words.isDisjoint(with: documents)
+    }
+
+    static let documents: Set = ["recipe", "recipes", "list", "checklist", "plan", "itinerary", "schedule", "agenda", "guide", "instructions",
+                                 "steps", "essay", "story", "poem", "article", "blog", "report", "speech", "outline", "routine", "review", "summary"]
+    static let messages: Set = ["email", "mail", "reply", "respond", "message", "dm", "back", "him", "her", "them", "tell", "telling", "asking"]
+    static let documentStyle = "a document to read or keep, not a message: the whole thing, laid out in lines and paragraphs as described"
+
     /// The window's words nearest the cursor, up to `limit`: mostly what's before it (the message being
     /// answered), or from the top when the cursor's place isn't known.
     public static func screen(_ parts: [String], cursorAt: Int?, limit: Int = maxScreen) -> String {

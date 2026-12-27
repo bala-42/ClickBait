@@ -11,7 +11,8 @@ public enum ImpliedPointer {
     public static func isLocating(_ question: String) -> Bool {
         // ClickBait's own name holds "click": "ClickBait, who was Ada Lovelace?" isn't pointing.
         let lower = question.lowercased().replacingOccurrences(of: "clickbait", with: " ").replacingOccurrences(of: "deckhand", with: " ")
-        return locatingPhrases.contains { lower.contains($0) }
+        // "A game where the window is 600 wide": to be made, nothing to find.
+        return locatingPhrases.contains { lower.contains($0) } && !ScreenNeed.makesFromScratch(question)
     }
 
     /// The listed element the answer names, if it's a locating question: names in quotes

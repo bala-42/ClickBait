@@ -4,11 +4,17 @@ import Foundation
 /// companion opens into as many options as suit what's dragged, Ask at the top when it can be asked about. Where
 /// each is, what suits which files. Points are from the ring's centre, y up.
 public enum DropRing {
-    public static let centre = 48.0, edge = 138.0
-    /// How far out the options' bubbles are.
-    public static let bubbles = 104.0
-    /// The arc of choices outside an option that has some (Move to, Convert).
-    public static let choicesFrom = 143.0, choicesTo = 219.0, choiceSpan = 32.0
+    /// How far out the options' bubbles are: closer in when there are fewer (user's ask, 2026-12-27), down
+    /// to four, where the pill in the middle just fits.
+    public static func bubbles(_ count: Int) -> Double { 48 + 7 * Double(min(max(count, 4), 8)) }
+    static func centre(_ count: Int) -> Double { min(48, bubbles(count) - 34) }
+    static func edge(_ count: Int) -> Double { bubbles(count) + 34 }
+    /// The arc of choices outside an option that has some (Move to, Convert, Shrink): its middle, and how far it goes.
+    public static func choices(_ count: Int) -> Double { bubbles(count) + 77 }
+    static func choicesTo(_ count: Int) -> Double { bubbles(count) + 115 }
+    /// The farthest any ring goes.
+    public static let farthest = choicesTo(8)
+    public static let choiceSpan = 32.0
     /// Farther than the dock's: a drag wobbles more than a bare pointer.
     static let shakeLeg = 18.0
     /// One way, side to side or up and down. A hand holding a file is slower than a bare pointer.
@@ -98,23 +104,26 @@ public enum DropRing {
         return offered.filter { format in drag.extensions.isEmpty || !drag.extensions.allSatisfy { FileFormat.named($0) == format } }
     }
 
-    /// Shrink's sizes in MB: the ones under the largest file's own. Only for
-    /// pictures and videos, which can be made to fit one; a PDF is just made smaller.
+    /// Shrink's sizes in MB: the four nearest under the largest file's own (user's ask, 2026-12-27), or the
+    /// smallest four when its size isn't known yet. Only for pictures and videos, which can be made to fit
+    /// one; a PDF is just made smaller.
     public static func sizes(for drag: Drag) -> [Int] {
         guard !drag.kinds.isEmpty, drag.kinds.allSatisfy({ $0 == .image || $0 == .video }) else { return [] }
-        return [1, 2, 5, 10].filter { Int64($0) * 1_000_000 < drag.largest ?? .max }
+        let sizes = [1, 2, 5, 10, 20, 25, 50, 100]
+        guard let largest = drag.largest else { return Array(sizes.prefix(4)) }
+        return sizes.filter { Int64($0) * 1_000_000 < largest }.suffix(4)
     }
 
     /// What's under the pointer; nil lets go of it all. `open`: the option whose choices show.
     public static func target(x: Double, y: Double, options: [Option], open: Option?, choices: Int) -> Target? {
         let reach = hypot(x, y)
-        if reach <= centre { return .option(.shelf) }
+        if reach <= centre(options.count) { return .option(.shelf) }
         let angle = (atan2(x, y) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
-        if reach <= edge {
+        if reach <= edge(options.count) {
             guard !options.isEmpty else { return nil }
             return .option(options[Int((angle * Double(options.count) / 360).rounded()) % options.count])
         }
-        guard let open, choices > 0, reach <= choicesTo else { return nil }
+        guard let open, choices > 0, reach <= choicesTo(options.count) else { return nil }
         var off = angle - degrees(open, in: options)
         if off > 180 { off -= 360 } else if off < -180 { off += 360 }
         let index = Int((off / choiceSpan + Double(choices) / 2).rounded(.down))
@@ -128,7 +137,7 @@ public enum DropRing {
 
     /// The ring's centre for a pointer at `x`, `y`: there, or as near as keeps all of it on `screen`.
     public static func place(x: Double, y: Double, on screen: Rect) -> Point {
-        let room = choicesTo + 8
+        let room = farthest + 8
         return Point(x: min(max(x, screen.minX + room), screen.maxX - room), y: min(max(y, screen.minY + room), screen.maxY - room))
     }
 }

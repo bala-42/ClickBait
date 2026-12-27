@@ -306,9 +306,11 @@ public enum Prompt {
     public static func userText(for request: AskRequest) -> String {
         if request.lookupQuery { return lookupText(for: request) }
         if let instruction = request.writeInstruction {
-            let style = Dictation.Style(app: request.context.appName)
-            return ["App: \(request.context.appName ?? "unknown")", "Style: \(style.instruction)",
-                    request.writeScreen.map { "On screen (context; may be cut short):\n\(String($0.prefix(DictationWriting.maxScreen)))" },
+            let document = request.writeSubject == nil && DictationWriting.isDocument(instruction)
+            let style = document ? DictationWriting.documentStyle : Dictation.Style(app: request.context.appName).instruction
+            return ["App: \(request.context.appName ?? "unknown")", "Style: \(style)",
+                    document ? nil : request.writeAs.map { "The user's name: \($0)" },
+                    document && !ScreenNeed.pointsAtSomething(instruction) ? nil : request.writeScreen.map { "On screen (context; may be cut short):\n\(String($0.prefix(DictationWriting.maxScreen)))" },
                     request.writeSubject.map { "Text to rework:\n\(String($0.prefix(DictationWriting.maxSubject)))" },
                     "Request: \(instruction)"]
                 .compactMap { $0 }.joined(separator: "\n\n")
@@ -538,18 +540,28 @@ public enum Prompt {
         You write text for the user, which Deckhand then types into the app they're using.
 
         Reply with ONLY one JSON object: {"text": "..."}
-        - "text" is exactly what should be typed: no greeting to me, no comments, no quotes \
-        around it, no "Here is…".
-        - With "Text to rework": do the request to that text (point form, shorter, more \
-        formal, another language…) and return the whole new version. Keep its facts; add none.
-        - Without it: write what's asked (a reply, a message, a prompt), using "On screen" for \
-        context, such as the email being replied to. Write as the user, in the first person. \
-        A reply comes from the person who received that message, not its sender: never claim \
-        the sender's words, experiences or details as the user's own.
-        - Match the style given. Point form: one point per line, each starting with "• ". \
-        Plain text otherwise, no markdown.
-        - At most about 200 words unless the request asks for more.
-        - Never invent names, numbers, dates or promises that aren't in the request or on screen.
+        - "text" is exactly what should be typed: no greeting to me, no comments, no quotes around \
+        it, no "Here is…".
+        - With "Text to rework": do the request to that text (point form, shorter, more formal, \
+        another language…) and return the whole new version. Keep its facts; add none.
+        - A message (a reply, an email, a chat message, a prompt): use "On screen" for context, such \
+        as the email being replied to. Write as the user, in the first person, in the style given, \
+        at most about 200 words unless the request asks for more. An email has its greeting, its \
+        paragraphs and its sign-off each on their own lines, signed with the user's name if it's \
+        given. A reply comes from the person who received that message, not its sender: never claim \
+        the sender's words, experiences or details as the user's own. Never invent names, numbers, \
+        dates or promises that aren't in the request or on screen.
+        - Anything else to read or keep (a recipe, a list, a plan, a guide, an essay, a story): \
+        write the whole thing from what you know, complete enough to use as it is, with real \
+        amounts, times and details. Leave out what's on screen unless the request is about it. A \
+        recipe, plan or guide opens with its title on a line of its own; then its parts, each under \
+        a short heading that ends with ":", a blank line between parts. Things to have or know: one \
+        per line, each starting with "• ", amounts first, grouped when they belong to different \
+        parts ("For the Chicken:", "For the Sauce:"). Steps in order are always numbered, one per \
+        line, "1. ", "2. ", "3. ", each a full sentence that says how long or until when. An essay \
+        or a story: paragraphs with a blank line between them.
+        - Point form: one point per line, each starting with "• ". Plain text always: no markdown, \
+        no ** or #.
         """
 
     /// A finished background answer's card (text only, ~1 s): what the user might ask next.
@@ -606,7 +618,8 @@ public enum Prompt {
             lines.append("[\(index + 1)] \(passage.title) (\(passage.source.displayName)):")
             lines.append(passage.text)
         }
-        lines.append("Answer from this when it answers the question, and say so plainly if it doesn't. "
+        lines.append("Answer from this when it answers the question. When it doesn't, answer from what you know, "
+                     + "and say plainly if you don't know either. "
                      + "Never mention numbers like [1], links, or \"the web block\".")
         return lines.joined(separator: "\n")
     }

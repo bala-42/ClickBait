@@ -313,7 +313,7 @@ struct AgendaEditor: View {
         }
         .onExitCommand(perform: onCancel)
         .onAppear {
-            LookupField.takeKeyboard()
+            LookupField.takeNotchKeyboard()
             Task {
                 try? await Task.sleep(for: .milliseconds(60))
                 naming = true

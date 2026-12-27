@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ClickBaitCore
 
@@ -29,5 +30,18 @@ struct DonePillTests {
         for line in DonePill.lines[.answer]! {
             #expect(DonePill.line(for: .answer, after: line, using: &random) != line)
         }
+    }
+
+    /// A follow-up works on the same card: its finish is said too (user's report, 2026-12-27).
+    @Test func everyFinishIsSaidOnce() {
+        var job = BackgroundJob(question: "write a snake game", kind: .answer, homeBundleID: nil, homePID: nil, conversation: Conversation())
+        var said: Set<UUID> = []
+        #expect(DonePill.news(in: [job], announced: &said).isEmpty)
+        job.complete(answer: "Here.", conversation: Conversation())
+        #expect(DonePill.news(in: [job], announced: &said).count == 1 && DonePill.news(in: [job], announced: &said).isEmpty)
+        job.reopen(asking: "add a start button")
+        #expect(DonePill.news(in: [job], announced: &said).isEmpty)
+        job.complete(answer: "Added.", conversation: Conversation())
+        #expect(DonePill.news(in: [job], announced: &said).count == 1 && DonePill.news(in: [job], announced: &said).isEmpty)
     }
 }
