@@ -809,6 +809,16 @@ struct NotchDeckTests {
         #expect(shelf.files == Array(files.dropFirst()))
     }
 
+    @Test func clearEmptiesTheShelfAndLeavesTheFiles() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "Shelf-\(UUID()).txt")
+        try Data("x".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let shelf = ShelfStore()
+        shelf.select([file])
+        shelf.removeAll()
+        #expect(shelf.files.isEmpty && shelf.selectedFiles.isEmpty && FileManager.default.fileExists(atPath: file.path))
+    }
+
     @Test func aSideSaysHowManyMoreItHas() throws {
         #expect(DeckFan.more(-1, front: 3, count: 7) == 0 && DeckFan.more(1, front: 3, count: 7) == 0)  // Home, no jobs
         #expect(DeckFan.more(1, front: 0, count: 7) == 2)  // Toolbox
@@ -963,6 +973,9 @@ struct NotchDeckTests {
         }
         notch.shelf.add((1...9).map { URL(fileURLWithPath: "/tmp/holiday photo \($0).png") })
         try #require(notch.snapshot(.expanded, tab: .shelf)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "deck-inventory-files.png"))
+        notch.shelf.add([URL(fileURLWithPath: "/tmp/holiday photo 10.png")])
+        notch.shelf.selectAll()
+        try #require(notch.snapshot(.expanded, tab: .shelf)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "deck-inventory-ticked.png"))
         // Settings, a song playing, and a display with a camera.
         try #require(notch.snapshot(.expanded, tab: .settings)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "page-settings.png"))
         settings.notchDeckSeen = true

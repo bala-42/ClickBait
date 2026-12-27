@@ -1075,12 +1075,21 @@ private struct ShelfView: View {
                 .foregroundStyle(NotchPalette.highlight)
                 .help("Paste what you copied onto the shelf (⌘V)")
             if shelf.files.count > 1 {
-                Button(shelf.selectedFiles.count == shelf.files.count ? "Clear" : "Select all") {
+                Button(shelf.selectedFiles.count == shelf.files.count ? "Deselect" : "Select all") {
                     if shelf.selectedFiles.count == shelf.files.count { shelf.clearSelection() } else { shelf.selectAll() }
                 }
                 .buttonStyle(.plain)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(NotchPalette.highlight)
+            }
+            if !shelf.files.isEmpty {
+                Button("Clear") {
+                    shelf.removeAll()
+                }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(NotchPalette.highlight)
+                    .help("Take everything off the shelf; the files themselves stay where they are")
             }
             if !shelf.selectedFiles.isEmpty {
                 ZStack {

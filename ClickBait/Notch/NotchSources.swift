@@ -787,6 +787,8 @@ final class ShelfStore {
         selectedFiles.remove(url)
     }
 
+    func removeAll() { (files, selectedFiles) = ([], []) }
+
     /// Renames a shelved file on disk, in its own folder, and keeps its place on the shelf and
     /// its selection. A name typed without an extension keeps the file's own; slashes and
     /// colons become dashes; an empty or unchanged name does nothing.
