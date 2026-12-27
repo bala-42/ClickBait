@@ -2,7 +2,7 @@ import ClickBaitCore
 import SwiftUI
 
 /// The ring's look (user's choice, 2026-12-26, after Outpost): bubbles round an open middle, each the
-/// notch's flat dark grey dots with an azure rim and only a symbol. The one under the pointer fills
+/// teleprompter's cream paper (user's ask, 2026-12-27) with no outline (user's ask) and only a symbol. The one under the pointer fills
 /// with its action's colour, Shamrock for files and orange for Ask; the pill in the middle names it.
 struct DropRingView: View {
     let model: DropRingController.Model
@@ -11,7 +11,8 @@ struct DropRingView: View {
     private var tone: CompanionTone { model.target.map { tone($0.option) } ?? .idle }
     /// Ask is the orange of the thinking it starts (user's ask, 2026-12-26).
     private func tone(_ option: DropRing.Option) -> CompanionTone { option == .ask ? .processing : .action }
-    private var azure: Color { CompanionTone.idle.color }
+    private static let grown: CGFloat = 1.08
+    private func choiceName(_ index: Int) -> String { model.choices.indices.contains(index) ? model.choices[index].lowercased() : "" }
 
     var body: some View {
         ZStack {
@@ -31,7 +32,7 @@ struct DropRingView: View {
         let on = model.target?.option == option
         return bubble(60, on: on, aimed: model.target == .option(option), fill: tone(option).color) {
             Image(systemName: symbol(option)).font(.system(size: 25, weight: .semibold))
-                .foregroundStyle(on ? .black : azure)
+                .foregroundStyle(.black)
                 .opacity(on || model.target == nil ? 1 : 0.6)
                 .accessibilityLabel(name(option))
         }
@@ -42,38 +43,32 @@ struct DropRingView: View {
 
     private func choice(_ index: Int, _ name: String) -> some View {
         let option = model.target?.option ?? .convert, on = model.target == .choice(option, index)
-        return bubble(68, on: on, aimed: on, fill: CompanionTone.action.color) {
-            Text(name).font(.system(size: 12, weight: .semibold)).foregroundStyle(on ? .black : .white)
-                .lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 3)
+        return bubble(72, on: on, aimed: on, fill: CompanionTone.action.color) {
+            // The pill's size and small letters (user's ask, 2026-12-27), whatever its bubble does.
+            Text(name.lowercased()).font(.system(size: 12, weight: .semibold)).foregroundStyle(.black)
+                .lineLimit(2).multilineTextAlignment(.center).padding(.horizontal, 1)
+                .scaleEffect(on ? 1 / Self.grown : 1)
         }
         .transition(reduceMotion ? .opacity : .scale(scale: 0.3).combined(with: .opacity))
         .offset(offset(DropRing.degrees(option, in: model.options, choice: index, of: model.choices.count), (DropRing.choicesFrom + DropRing.choicesTo) / 2))
     }
 
-    /// `aimed`: letting go does this one. It grows inside a turning dashed ring, and pulses once dropped on.
+    /// `aimed`: letting go does this one. It grows inside a solid ring, and pulses once dropped on.
     private func bubble(_ size: CGFloat, on: Bool, aimed: Bool, fill: Color, @ViewBuilder label: () -> some View) -> some View {
         ZStack {
-            ZStack { Color(hex: 0x1B1C1F); DotGrid(color: .white.opacity(0.3)).frame(width: size * 2, height: size * 2).scaleEffect(0.5) }
-                .frame(width: size, height: size)
-                .clipShape(Circle())
+            Circle().fill(MoodyLook.cream)
                 .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
             Circle().fill(fill).opacity(on ? 1 : 0)
-            Circle().strokeBorder(on ? fill : azure.opacity(0.7), lineWidth: 1.5)
             label()
             if aimed {
-                // By the clock, so the ring and its see-through copy turn as one.
-                TimelineView(.animation(paused: reduceMotion)) { time in
-                    Circle().stroke(fill, style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                        .rotationEffect(.degrees(reduceMotion ? 0 : (time.date.timeIntervalSinceReferenceDate * 30).truncatingRemainder(dividingBy: 360)))
-                }
-                .padding(-5)
+                Circle().stroke(fill, lineWidth: 2).padding(-5)
                 Circle().stroke(fill, lineWidth: 3)
                     .scaleEffect(model.dropped && !reduceMotion ? 1.4 : 1)
                     .opacity(model.dropped ? 0 : 1)
             }
         }
         .frame(width: size, height: size)
-        .scaleEffect(aimed ? 1.08 : 1)
+        .scaleEffect(aimed ? Self.grown : 1)
     }
 
     /// The companion itself, gliding here from where it was, and its own pill under it. Closing, the real
@@ -97,11 +92,11 @@ struct DropRingView: View {
         case .option(.shelf): return model.count == 1 ? "Inventory" : "\(model.count) files to Inventory"
         case .option(.ask): return "Ask in Lookup"
         case .option(.moveTo): return "Move\(what) to…"
-        case .choice(.shrink, let index): return "Shrink to \(model.choices.indices.contains(index) ? model.choices[index] : "")"
-        case .option(.convert): return "Convert to \(model.choices.first ?? "")"
+        case .choice(.shrink, let index): return "Shrink to \(choiceName(index))"
+        case .option(.convert): return "Convert to \(choiceName(0))"
         case .option(let option): return name(option) + what
-        case .choice(.moveTo, let index): return index < model.places.count ? "To \(model.choices[index])" : "Choose a folder"
-        case .choice(let option, let index): return "\(name(option)) to \(model.choices.indices.contains(index) ? model.choices[index] : "")"
+        case .choice(.moveTo, let index): return index < model.places.count ? "To \(choiceName(index))" : "Choose a folder"
+        case .choice(let option, let index): return "\(name(option)) to \(choiceName(index))"
         }
     }
 
