@@ -87,8 +87,8 @@ extension ToolCard {
                       "It all on one page", "Claude Code and Codex")
         case .undo: ("Bring back what you closed", "files as well", ["Turn it on once", "Pick an app or a file"],
                      "It's back where it was", "Goes back one day")
-        case .devices: ("Connect your headphones", "batteries too", ["Say yes to Bluetooth once", "Click one to connect it"],
-                        "Connected, in one click", "With its battery beside it")
+        case .devices: ("Connect devices and Wi-Fi", "batteries too", ["Click a device to connect it", "Switch Wi-Fi on or off", "See how strong it is"],
+                        "Connected, in one click", "Batteries and signal beside it")
         }
     }
 }
@@ -470,7 +470,14 @@ private struct ToolSketch: View {
                 path.move(to: CGPoint(x: 17, y: 35))
                 path.addCurve(to: CGPoint(x: 71, y: 35), control1: CGPoint(x: 17, y: -6), control2: CGPoint(x: 71, y: -6))
             }
-            return ([(left, pink), (right, pink)], all(band, left, right), (line((38, 45), (42, 50), (51, 38)), green))
+            let waves = Path { path in
+                for (reach, x) in [(CGFloat(16), CGFloat(12)), (8, 6)] {
+                    path.move(to: CGPoint(x: 44 - x, y: 60 - reach))
+                    path.addQuadCurve(to: CGPoint(x: 44 + x, y: 60 - reach), control: CGPoint(x: 44, y: 60 - reach - x * 0.9))
+                }
+                path.addEllipse(in: CGRect(x: 43, y: 58, width: 2, height: 2))
+            }
+            return ([(left, pink), (right, pink)], all(band, left, right), (waves, green))
         }
     }
 }

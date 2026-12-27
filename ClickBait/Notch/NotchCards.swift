@@ -189,7 +189,7 @@ struct DeckFan: View {
         case .ask: return (name, "Ask & find")
         case .music: return (name, music.hasTrack ? "Now playing" : "Nothing playing")
         case .toolbox: return (name, ScreenRecorder.shared.recording ? "Recording" : NotchTimerClock.shared.running ? "Timer running" : "\(ToolCard.allCases.count) tools")
-        case .monitor: return (name, MonitorModel.shared.live ? "Watching a window" : "Mac health")
+        case .monitor: return (name, MonitorModel.shared.live ? "Watching a window" : "Keep an eye")
         default: return (name, "")
         }
     }
@@ -452,24 +452,40 @@ struct CardChoice: View {
     let symbol: String
     let title: String
     let words: String
+    /// Half as high: two share one place.
+    let small: Bool
     let action: () -> Void
     @State private var hovering = false
 
-    init(_ title: String, _ symbol: String, _ words: String, action: @escaping () -> Void) {
-        (self.title, self.symbol, self.words, self.action) = (title, symbol, words, action)
+    init(_ title: String, _ symbol: String, _ words: String, small: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.symbol, self.words, self.small, self.action) = (title, symbol, words, small, action)
     }
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 28, weight: .medium)).foregroundStyle(Paper.ink).frame(height: 34)
-                Spacer(minLength: 0)
-                Text(title).font(.system(size: 18, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
-                Text(words).font(.system(size: 13)).foregroundStyle(Paper.soft).lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.leading).minimumScaleFactor(0.85)
+            Group {
+                if small {
+                    HStack(spacing: 9) {
+                        Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(Paper.ink).frame(width: 24)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(title).font(.system(size: 16, weight: .bold))
+                            Text(words).font(.system(size: 13)).foregroundStyle(Paper.soft)
+                        }
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .padding(.horizontal, 12)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Image(systemName: symbol).font(.system(size: 28, weight: .medium)).foregroundStyle(Paper.ink).frame(height: 34)
+                        Spacer(minLength: 0)
+                        Text(title).font(.system(size: 18, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+                        Text(words).font(.system(size: 13)).foregroundStyle(Paper.soft).lineLimit(2, reservesSpace: true)
+                            .multilineTextAlignment(.leading).minimumScaleFactor(0.85)
+                    }
+                    .padding(16)
+                }
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: small ? .leading : .topLeading)
             .modifier(CardBox(lit: hovering))
             .contentShape(Rectangle())
         }
@@ -502,22 +518,25 @@ struct LookupFront: View {
     }
 }
 
-/// Monitor's front: the Mac's health, read while it shows.
+/// Manager's front (called Monitor until 2026-12-27): the Mac's health, read while it shows, its storage, and a window to watch.
 struct MonitorFront: View {
     let model: NotchController.Model
     @State private var sampler = HealthSampler()
     @State private var awake = KeepAwake.shared
 
     var body: some View {
-        CardFront(label: "Mac health", title: "Everything in view", words: "How your Mac is doing, and a window to keep an eye on.") {
+        CardFront(label: "Mac health", title: "Everything in view", words: "How your Mac is doing, what fills it, and a window to keep an eye on.") {
             CardChoice("Details", "gauge.with.needle", reading) { model.tool = .main }
-            CardChoice("Keep awake", awake.on ? "cup.and.saucer.fill" : "cup.and.saucer",
-                       awake.left.map { $0 == "awake" ? "On until you turn it off" : "On, \($0) left" } ?? "An hour, then until you turn it off") { _ = awake.next() }
-            if KeepAwake.hasLid {
-                CardChoice("Lid closed", awake.lid ? "laptopcomputer.slash" : "laptopcomputer",
-                           awake.lid ? "On, not in a bag" : "Keeps awake with the lid shut") { Task { ToolHooks.say(await awake.toggleLid()) } }
-            }
+            CardChoice("Storage", "internaldrive", sampler.disk.total > 0 ? "\(MacCleaner.size(sampler.disk.free)) free, see what fills the rest" : "What fills it, and what can go") { model.tool = .storage }
             CardChoice("Watch", "macwindow", "A window, or a part you snip") { model.tool = .watch }
+            VStack(spacing: 12) {
+                CardChoice("Keep awake", awake.on ? "cup.and.saucer.fill" : "cup.and.saucer",
+                           awake.left.map { $0 == "awake" ? "Until turned off" : "\($0) left" } ?? "For an hour", small: KeepAwake.hasLid) { ToolHooks.say(awake.next()) }
+                if KeepAwake.hasLid {
+                    CardChoice("Lid closed", awake.lid ? "laptopcomputer.slash" : "laptopcomputer",
+                               awake.lid ? "On, not in a bag" : "Stays awake", small: true) { Task { ToolHooks.say(await awake.toggleLid()) } }
+                }
+            }
         }
         .task {
             while !Task.isCancelled {
@@ -529,7 +548,7 @@ struct MonitorFront: View {
 
     private var reading: String {
         func share(_ name: String, _ value: Double?) -> String { value.map { "\(name) \(Int(($0 * 100).rounded()))%" } ?? "\(name) …" }
-        var parts = [share("CPU", sampler.cpu) + (sampler.temperatures.cpu.map { " at \(MacTemperatures.words($0))" } ?? ""), share("Memory", sampler.memory.map { Double($0.used) / Double($0.total) })]
+        var parts = [share("CPU", sampler.cpu) + (sampler.temperatures.cpu.map { " at \(MacTemperatures.words($0))" } ?? ""), share("RAM", sampler.memory.map { Double($0.used) / Double($0.total) })]
         if let battery = sampler.battery { parts.append(share("Battery", battery.level)) }
         return parts.joined(separator: ", ")
     }

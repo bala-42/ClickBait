@@ -64,8 +64,21 @@ enum MacStats {
         return busiest
     }
 
-    /// Memory in use (app memory, wired and compressed, as Activity Monitor counts it) and all of it.
-    static func memory() -> (used: UInt64, total: UInt64)? {
+    /// The Mac's RAM, split as Activity Monitor splits it, in bytes.
+    struct Memory {
+        var apps: UInt64, system: UInt64, compressed: UInt64
+        /// Files kept at hand, given up the moment an app wants the room.
+        var cached: UInt64
+        /// What didn't fit and went to the disk.
+        var swap: UInt64
+        /// macOS's own: 1 normal, 2 high, 4 very high.
+        var pressure: Int
+        var total: UInt64
+        var used: UInt64 { apps + system + compressed }
+        var free: UInt64 { total - min(total, used + cached) }
+    }
+
+    static func memory() -> Memory? {
         var info = vm_statistics64()
         var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
         let status = withUnsafeMutablePointer(to: &info) {
@@ -73,8 +86,14 @@ enum MacStats {
         }
         guard status == KERN_SUCCESS else { return nil }
         let page = UInt64(getpagesize())
-        let used = (UInt64(info.internal_page_count) - UInt64(info.purgeable_count) + UInt64(info.wire_count) + UInt64(info.compressor_page_count)) * page
-        return (used, ProcessInfo.processInfo.physicalMemory)
+        let given = min(UInt64(info.purgeable_count), UInt64(info.internal_page_count))
+        var swap = xsw_usage(), swapSize = MemoryLayout<xsw_usage>.size
+        var pressure: Int32 = 1, pressureSize = MemoryLayout<Int32>.size
+        sysctlbyname("vm.swapusage", &swap, &swapSize, nil, 0)
+        sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &pressureSize, nil, 0)
+        return Memory(apps: (UInt64(info.internal_page_count) - given) * page, system: UInt64(info.wire_count) * page,
+                      compressed: UInt64(info.compressor_page_count) * page, cached: (UInt64(info.external_page_count) + given) * page,
+                      swap: swap.xsu_used, pressure: Int(pressure), total: ProcessInfo.processInfo.physicalMemory)
     }
 
     /// Free and whole disk (space for important use, as Finder counts it).
@@ -152,7 +171,7 @@ enum MacStats {
 final class HealthSampler {
     private(set) var cpu: Double?
     private(set) var gpu: Double?
-    private(set) var memory: (used: UInt64, total: UInt64)?
+    private(set) var memory: MacStats.Memory?
     private(set) var battery: MacStats.Battery?
     private(set) var network: (down: Double, up: Double)?
     /// Nothing known yet while `total` is 0.

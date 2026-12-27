@@ -43,6 +43,9 @@ public enum HealthFormat {
         return nil
     }
 
+    /// How short of RAM macOS says it is: 1 normal, 2 high, 4 very high.
+    public static func pressure(_ level: Int) -> String { level >= 4 ? "very high" : level >= 2 ? "high" : "normal" }
+
     public static func heat(_ level: Int) -> String {
         ["cool", "warm", "hot", "very hot"][min(3, max(0, level))]
     }

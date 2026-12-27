@@ -2,13 +2,15 @@ import AppKit
 import ClickBaitCore
 import SwiftUI
 
-/// Puts the window in front in a half, third, quarter, sixth or all of a screen, by clicking that part of
+/// Puts the window in front in a half, third, two-thirds, quarter, sixth or all of a screen, by clicking that part of
 /// the screen's picture; with more displays, one picture each (Toolbox, user's ask, 2026-12-26).
 struct WindowsPage: View {
     @State var app = WindowsPage.front()
     @State var allowed = AXInspector.isTrusted
     @State var pointed: Spot?
     @AppStorage("windowsGrid") private var grid = WindowGrid.halves
+    @AppStorage("windowsRows") private var rows = false
+    @AppStorage("windowsSplit") private var split = WindowSplit.even
 
     struct Spot: Equatable { let screen: Int, place: WindowPlace }
 
@@ -47,13 +49,32 @@ struct WindowsPage: View {
                         .accessibilityAddTraits(grid == choice ? .isSelected : [])
                 }
             }
+            if grid.turns {
+                HStack(spacing: 8) {
+                    if grid == .thirds {
+                        ForEach(WindowSplit.allCases, id: \.self) { choice in
+                            let words = Self.words(choice)
+                            Button { (split, pointed) = (choice, nil) } label: { SplitSign(split: choice, rows: rows) }
+                                .buttonStyle(PaperButtonStyle(selected: split == choice, compact: true))
+                                .help(words).accessibilityLabel(words)
+                                .accessibilityAddTraits(split == choice ? .isSelected : [])
+                        }
+                    }
+                    Spacer()
+                    ForEach([false, true], id: \.self) { choice in
+                        Button(choice ? "Horizontal" : "Vertical") { (rows, pointed) = (choice, nil) }
+                            .buttonStyle(PaperButtonStyle(selected: rows == choice, compact: true))
+                            .accessibilityAddTraits(rows == choice ? .isSelected : [])
+                    }
+                }
+            }
             GeometryReader { geometry in
                 let widths = Self.widths(screens.map { (Self.isBuiltIn($0), $0.frame.width / $0.frame.height) }, in: CGSize(width: geometry.size.width, height: geometry.size.height - 24))
                 HStack(alignment: .top, spacing: Self.gap) {
                     ForEach(screens.indices, id: \.self) { index in
                         let size = screens[index].frame.size, here = pointed?.screen == index ? pointed?.place : nil
                         VStack(spacing: 6) {
-                            ScreenPicture(places: grid.places(tall: size.height > size.width), pointed: here, name: screens[index].localizedName) { place, on in
+                            ScreenPicture(places: grid.places(rows: rows, split: split), pointed: here, name: screens[index].localizedName) { place, on in
                                 let spot = Spot(screen: index, place: place)
                                 if on { pointed = spot } else if pointed == spot { pointed = nil }
                             } choose: { move(app, to: $0, of: screens[index]) }
@@ -67,6 +88,14 @@ struct WindowsPage: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private static func words(_ split: WindowSplit) -> String {
+        switch split {
+        case .even: "Three thirds"
+        case .smallFirst: "One third, then two-thirds"
+        case .bigFirst: "Two-thirds, then one third"
         }
     }
 
@@ -92,6 +121,24 @@ struct WindowsPage: View {
         let free = screen.visibleFrame, top = NSScreen.screens.first?.frame.maxY ?? 0
         let frame = place.frame(in: Rect(x: free.minX, y: top - free.maxY, width: free.width, height: free.height))
         if let problem = AXInspector.moveFrontWindow(of: app.processIdentifier, to: frame) { ToolHooks.say("\(app.localizedName ?? "that app") \(problem)") }
+    }
+}
+
+/// A split drawn small, as fractions were too small to read (user's ask, 2026-12-27).
+private struct SplitSign: View {
+    let split: WindowSplit
+    let rows: Bool
+
+    var body: some View {
+        let places = WindowGrid.thirds.places(rows: rows, split: split), size = CGSize(width: 42, height: 18)
+        ZStack(alignment: .topLeading) {
+            ForEach(places, id: \.title) { place in
+                RoundedRectangle(cornerRadius: 2, style: .continuous).padding(1)
+                    .frame(width: place.part.width * size.width, height: place.part.height * size.height)
+                    .offset(x: place.part.x * size.width, y: place.part.y * size.height)
+            }
+        }
+        .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 }
 

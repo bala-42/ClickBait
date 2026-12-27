@@ -1,4 +1,5 @@
 import CoreBluetooth
+import CoreWLAN
 import IOBluetooth
 import IOKit.ps
 import Observation
@@ -116,10 +117,86 @@ final class BluetoothDevices: NSObject, CBCentralManagerDelegate {
     }
 }
 
+/// This Mac's Wi-Fi as macOS tells it without Location, which only the network's name needs.
+struct WiFiState: Equatable {
+    var on = false
+    /// In dBm, nil when not joined to a network.
+    var signal: Int?
+    /// Megabits a second.
+    var speed = 0
+
+    /// Nil without Wi-Fi hardware.
+    static func read() -> WiFiState? {
+        guard let interface = CWWiFiClient.shared().interface() else { return nil }
+        let signal = interface.rssiValue()
+        return WiFiState(on: interface.powerOn(), signal: signal == 0 ? nil : signal, speed: Int(interface.transmitRate()))
+    }
+
+    var words: String {
+        guard on else { return "Off" }
+        guard let signal else { return "On, not connected" }
+        return "\(signal >= -60 ? "Strong" : signal >= -70 ? "Good" : "Weak") signal" + (speed > 0 ? " · \(speed) Mbps" : "")
+    }
+}
+
 struct DevicesPage: View {
     @Bindable var bluetooth = BluetoothDevices.shared
+    @State var wifi: WiFiState?
+    @State private var switching = false
 
     var body: some View {
+        VStack(spacing: 12) {
+            if let wifi { wifiRow(wifi) }
+            devices.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .foregroundStyle(Paper.ink)
+        .task {
+            while !Task.isCancelled {
+                bluetooth.refresh()
+                await readWiFi()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+    }
+
+    /// Off the main thread: macOS can take a while to say.
+    private func readWiFi() async {
+        let now = await Task.detached { WiFiState.read() }.value
+        if !switching, let now { wifi = now }
+    }
+
+    private func wifiRow(_ wifi: WiFiState) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: wifi.on ? "wifi" : "wifi.slash").font(.system(size: 22, weight: .medium)).frame(width: 30).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Wi-Fi").font(.system(size: 16, weight: .bold))
+                Text(wifi.words).font(.system(size: 13)).monospacedDigit().foregroundStyle(Paper.soft)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer()
+            Button("Choose network…") {
+                if let page = URL(string: "x-apple.systempreferences:com.apple.wifi-settings-extension") { NSWorkspace.shared.open(page) }
+            }
+            .buttonStyle(PaperButtonStyle(compact: true))
+            Button(switching ? "Wait…" : wifi.on ? "Turn off" : "Turn on") { turnWiFi(on: !wifi.on) }
+                .buttonStyle(PaperButtonStyle(compact: true))
+                .disabled(switching)
+                .accessibilityLabel(wifi.on ? "Turn Wi-Fi off" : "Turn Wi-Fi on")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private func turnWiFi(on: Bool) {
+        switching = true
+        Task {
+            do { try await ActionExecutor.run(.setWiFi(on)) } catch { ToolHooks.say(error.localizedDescription) }
+            switching = false
+            await readWiFi()
+        }
+    }
+
+    private var devices: some View {
         Group {
             switch bluetooth.access {
             case .allowedAlways where bluetooth.devices.isEmpty:
@@ -134,12 +211,6 @@ struct DevicesPage: View {
                           button: ("Open Settings", {
                               if let page = PermissionKind.bluetooth.settingsURL { NSWorkspace.shared.open(page) }
                           }))
-            }
-        }
-        .task {
-            while !Task.isCancelled {
-                bluetooth.refresh()
-                try? await Task.sleep(for: .seconds(5))
             }
         }
     }

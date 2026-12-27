@@ -95,7 +95,7 @@ final class NotchController {
         /// Drawn already laid out (renders).
         @ObservationIgnored var still = false
         /// What the open card shows in place of its front page.
-        enum Tool: Equatable { case main, watch, kit(ToolCard), fan(ToolGroup) }
+        enum Tool: Equatable { case main, watch, storage, kit(ToolCard), fan(ToolGroup) }
         var tool: Tool?
         /// The tile or note under the pointer or the arrow keys, and whether the microphone is muted (`ToolGallery`, `ToolFan`).
         var picked: ToolSpot?

@@ -30,7 +30,7 @@ extension NotchController.Model.Tab {
         case .mirror: "Studio"
         case .shelf: "Inventory"
         case .ask: "Lookup"
-        case .monitor: "Monitor"
+        case .monitor: "Manager"
         case .toolbox: "Toolbox"
         case .music: "Playback"
         case .settings: "Settings"

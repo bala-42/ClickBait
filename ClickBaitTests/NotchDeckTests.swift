@@ -461,6 +461,8 @@ struct NotchDeckTests {
 
     @Test func keyboardsAndMiceHaveNoDisconnect() {
         #expect(BluetoothDevice.look(name: "Magic Keyboard", major: 0).input)
+        #expect([WiFiState(), .init(on: true), .init(on: true, signal: -52, speed: 866), .init(on: true, signal: -70), .init(on: true, signal: -80)].map(\.words)
+            == ["Off", "On, not connected", "Strong signal · 866 Mbps", "Good signal", "Weak signal"])
         print("ACCESSORIES", BluetoothDevices.accessories())
         #expect(BluetoothDevices.accessories().values.allSatisfy { (0...100).contains($0) })
         #expect(!BluetoothDevice.look(name: "Balaji's AirPods Pro", major: 0).input)
@@ -540,13 +542,15 @@ struct NotchDeckTests {
         for text in ["12 Example Road", " Best wishes,\nSam ", "12 Example Road", "  "] { snippets.add(text) }
         #expect(snippets.all.map(\.text) == ["Best wishes,\nSam", "12 Example Road"])
         #expect(Snippets(file: kept).all == snippets.all)  // there after a restart
-        let grids = try WindowGrid.allCases.map { grid in
-            let defaults = try #require(UserDefaults(suiteName: "ClickBaitTests-windows-\(grid)"))
+        let grids = try (WindowGrid.allCases.map { ($0, false, .even) } + [(.sixths, true, .even), (.thirds, false, .smallFirst), (.thirds, true, .bigFirst)]).map { (grid: WindowGrid, rows: Bool, split: WindowSplit) in
+            let name = "windows-\(grid)\(rows ? "-rows" : "")\(split == .even ? "" : "-\(split)")", defaults = try #require(UserDefaults(suiteName: "ClickBaitTests-\(name)"))
+            defaults.set(rows, forKey: "windowsRows")
+            defaults.set(split.rawValue, forKey: "windowsSplit")
             defaults.set(grid.rawValue, forKey: "windowsGrid")
-            let page = WindowsPage(app: .current, allowed: true, pointed: .init(screen: 0, place: grid.places(tall: false)[1]))
-            return ("windows-\(grid)", AnyView(page.defaultAppStorage(defaults)))
+            let page = WindowsPage(app: .current, allowed: true, pointed: .init(screen: 0, place: grid.places(rows: rows, split: split)[1]))
+            return (name, AnyView(page.defaultAppStorage(defaults)))
         }
-        for (name, page) in [("ports", AnyView(PortsPage(programs: ports))), ("switches-ask", AnyView(SwitchesPage(asking: true))),
+        for (name, page) in [("devices", AnyView(DevicesPage(wifi: .init(on: true, signal: -52, speed: 866)))), ("ports", AnyView(PortsPage(programs: ports))), ("switches-ask", AnyView(SwitchesPage(asking: true))),
                              ("snippets", AnyView(SnippetList(snippets: snippets)))] + grids {
             let view = NSHostingView(rootView: page.padding(20).frame(width: DeckLayout.card.width, height: DeckLayout.card.height - 59).background(Color(hex: 0xF4B8BB)))
             view.appearance = NSAppearance(named: .aqua)
@@ -626,6 +630,9 @@ struct NotchDeckTests {
         await sampler.sample()
         let read = sampler.temperatures
         print("Temperatures: \(read)")
+        let memory = try #require(sampler.memory)
+        print("RAM: \(memory)")
+        #expect(memory.used > 0 && memory.used + memory.cached + memory.free <= memory.total + memory.total / 20 && [1, 2, 4].contains(memory.pressure))
         for value in [read.cpu, read.gpu, read.battery, read.disk].compactMap({ $0 }) { #expect(value > 10 && value < 115) }
         let size = CGSize(width: DeckLayout.card.width - 40, height: 285)
         let view = NSHostingView(rootView: HealthPage(sampler: sampler).frame(width: size.width, height: size.height).padding(20)

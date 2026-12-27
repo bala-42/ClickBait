@@ -86,6 +86,29 @@ struct MarkupCleanerTests {
         try card(CleanerPage(items: found, kind: .leftovers), "cleaner-leftovers")
     }
 
+    @Test func storageOffersBigFilesButNotAppsOrPhotos() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "Home-\(UUID())").resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at: home) }
+        for path in ["Movies/film.mov", "Downloads/small.zip", "Documents/Notes.rtfd/a", "Documents/Notes.rtfd/b", "Desktop/after.dmg", "Downloads/Tool.app/Contents/a",
+                     "Pictures/Photos.photoslibrary/a", "Library/a", ".hidden/a"] {
+            let url = home.appending(path: path)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(repeating: 1, count: path.contains("small") ? 10 : path.contains("rtfd") ? 1_500_000 : 2_000_000).write(to: url)
+        }
+        try FileManager.default.createSymbolicLink(at: home.appending(path: "link.mov"), withDestinationURL: home.appending(path: "Movies/film.mov"))
+        let found = MacCleaner.survey([home], skipping: ["Library"], least: 1_900_000)
+        #expect(found.big.first?.name == "Notes.rtfd")  // one file, both its parts counted
+        #expect(Set(found.big.map(\.name)) == ["film.mov", "Notes.rtfd", "after.dmg"])
+        #expect(found.bytes >= 9_000_000 && found.bytes < 10_000_000)  // the app counts; the photos, Library and hidden don't
+        #expect(MacCleaner.size(802_920_000_000) == "803 GB" && MacCleaner.size(3_200_000_000) == "3.2 GB")
+        let made = [("Holiday film.mov", "Movies", 8_400_000_000), ("Windows 11.utm", "Documents/Virtual machines", 6_100_000_000),
+                    ("Xcode_27.xip", "Downloads", 3_200_000_000), ("interview take 2.wav", "Desktop", 640_000_000)].map { name, folder, bytes in
+            MacCleaner.Item(kind: .big, key: name, name: name, places: [URL(filePath: NSHomeDirectory()).appending(path: "\(folder)/\(name)")], bytes: Int64(bytes), inUse: false)
+        }
+        try card(CleanerPage(whole: true, items: [], files: .init(bytes: 96_000_000_000, big: made), apps: 41_000_000_000, disk: (803_000_000_000, 994_660_000_000), ticked: ["big files/Xcode_27.xip"]), "storage")
+        try card(CleanerPage(whole: true, items: [], apps: 41_000_000_000, disk: (803_000_000_000, 994_660_000_000)), "storage-first")
+    }
+
     @Test func aMonitorIsAlwaysTheBiggerPicture() {
         let room = CGSize(width: 580, height: 260), mac = (builtIn: true, shape: CGFloat(1.54))
         for shape in [CGFloat(1.78), 3.56, 0.5625, 1.25] {

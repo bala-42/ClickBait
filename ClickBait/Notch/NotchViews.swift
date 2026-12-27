@@ -493,6 +493,7 @@ private struct OpenNotch: View {
             }
         case .monitor where tool == .watch:
             MonitorCard(blocked: settings.blocklist.apps.map(\.bundleID))
+        case .monitor where tool == .storage: CleanerPage(whole: true).cardTool()
         case .monitor where tool != nil: HealthPage().cardTool()
         case .monitor: MonitorFront(model: model)
         case .toolbox:

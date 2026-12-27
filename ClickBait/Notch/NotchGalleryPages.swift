@@ -383,8 +383,8 @@ enum ColourText {
 // MARK: Health
 
 /// Health (user's ask, 2026-11-02; it took Keep awake's tile):
-/// CPU, GPU and memory; the battery with its health and cycles; the network both ways; free
-/// disk; their temperatures; what the Mac draws against the charger's rating; and how warm it runs. Keep awake is
+/// CPU, GPU and RAM; the battery with its health and cycles; the network both ways; free
+/// storage; their temperatures; what the Mac draws against the charger's rating; and how warm it runs. Keep awake is
 /// the cup at the top. Read every 2 s while it shows, on this Mac.
 struct HealthPage: View {
     @State var sampler = HealthSampler()
@@ -403,27 +403,32 @@ struct HealthPage: View {
                          help: "Stays awake with the lid closed, until 20% battery or very hot") { Task { ToolHooks.say(await awake.toggleLid()) } }
                 }
             }
-            HStack(spacing: 8) {
-                tile("CPU", "cpu", percent(sampler.cpu), sampler.cpu, heat: sampler.temperatures.cpu)
-                tile("GPU", "display", percent(sampler.gpu), sampler.gpu, heat: sampler.temperatures.gpu)
-                tile("Memory", "memorychip", sampler.memory.map { percent(Double($0.used) / Double($0.total)) } ?? "—",
-                     sampler.memory.map { Double($0.used) / Double($0.total) },
-                     sampler.memory.map { "\(gigabytes($0.used)) of \(gigabytes($0.total))" })
-            }
-            HStack(spacing: 8) {
-                if let battery = sampler.battery {
-                    tile("Battery", battery.charging ? "battery.100.bolt" : "battery.75", percent(battery.level), battery.level, batteryLine(battery), heat: sampler.temperatures.battery)
-                }
-                tile("Network", "network", sampler.network.map { "↓ " + HealthFormat.rate($0.down) } ?? "—", nil,
-                     sampler.network.map { "↑ " + HealthFormat.rate($0.up) })
-            }
-            HStack(spacing: 8) {
-                tile("Available", "internaldrive", sampler.disk.total > 0 ? ByteCountFormatter.string(fromByteCount: sampler.disk.free, countStyle: .file) : "–",
-                     sampler.disk.total > 0 ? 1 - Double(sampler.disk.free) / Double(sampler.disk.total) : nil,
-                     sampler.disk.total > 0 ? "of \(ByteCountFormatter.string(fromByteCount: sampler.disk.total, countStyle: .file))" : nil, heat: sampler.temperatures.disk)
-                if let battery = sampler.battery {
-                    tile("Power", "powerplug", battery.draw.map { "\(Int($0.rounded())) W" } ?? "—", nil,
-                         battery.charger.map { "charger \($0) W" } ?? (battery.onPower ? "on power" : "on battery"))
+            GeometryReader { room in
+                let row = (room.size.height - 16) / 3
+                HStack(spacing: 8) {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            tile("CPU", "cpu", percent(sampler.cpu), sampler.cpu, heat: sampler.temperatures.cpu)
+                            tile("GPU", "display", percent(sampler.gpu), sampler.gpu, heat: sampler.temperatures.gpu)
+                        }
+                        if let battery = sampler.battery {
+                            tile("Battery", battery.charging ? "battery.100.bolt" : "battery.75", percent(battery.level), battery.level, batteryLine(battery), heat: sampler.temperatures.battery)
+                        }
+                        tile("Storage", "internaldrive", sampler.disk.total > 0 ? "\(MacCleaner.size(sampler.disk.free)) free" : "—",
+                             sampler.disk.total > 0 ? 1 - Double(sampler.disk.free) / Double(sampler.disk.total) : nil,
+                             sampler.disk.total > 0 ? "of \(MacCleaner.size(sampler.disk.total))" : nil, heat: sampler.temperatures.disk)
+                    }
+                    VStack(spacing: 8) {
+                        ram.frame(height: max(0, row * 2 + 8))
+                        HStack(spacing: 8) {
+                            tile("Network", "network", sampler.network.map { "↓ " + HealthFormat.rate($0.down) } ?? "—", nil,
+                                 sampler.network.map { "↑ " + HealthFormat.rate($0.up) })
+                            if let battery = sampler.battery {
+                                tile("Power", "powerplug", battery.draw.map { "\(Int($0.rounded())) W" } ?? "—", nil,
+                                     battery.charger.map { "charger \($0) W" } ?? (battery.onPower ? "on power" : "on battery"))
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -459,13 +464,47 @@ struct HealthPage: View {
     }
 
     private func percent(_ value: Double?) -> String { value.map { "\(Int(($0 * 100).rounded()))%" } ?? "—" }
-    private func gigabytes(_ bytes: UInt64) -> String { String(format: "%.0f GB", Double(bytes) / 1_073_741_824) }
+    private func gigabytes(_ bytes: UInt64) -> String { String(format: bytes % 1_073_741_824 == 0 ? "%.0f GB" : "%.1f GB", Double(bytes) / 1_073_741_824) }
+
+    /// RAM and what fills it (user's ask, 2026-12-27: "24 GB" alone read as storage).
+    private var ram: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Label("RAM", systemImage: "memorychip")
+                Spacer(minLength: 0)
+                if let memory = sampler.memory { Text("pressure \(HealthFormat.pressure(memory.pressure))") }
+            }
+            .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
+            if let memory = sampler.memory {
+                let parts = [("Apps", memory.apps), ("macOS", memory.system), ("Compressed", memory.compressed), ("Cached", memory.cached)]
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(gigabytes(memory.used)).font(.system(size: 20, weight: .medium).monospacedDigit())
+                    Text("of \(gigabytes(memory.total)) in use").font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
+                }
+                ShareBar(shares: parts.map { Double($0.1) / Double(memory.total) })
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
+                    GridRow { key(parts[0], 0); key(parts[1], 1) }
+                    GridRow { key(parts[2], 2); key(parts[3], 3) }
+                    GridRow { key(("Free", memory.free), 4); key(("Swap", memory.swap), nil).help("What didn't fit in RAM and went to the disk") }
+                }
+            } else {
+                Text("—").font(.system(size: 20, weight: .medium))
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Paper.ink.opacity(0.06)))
+    }
+
+    private func key(_ part: (String, UInt64), _ shade: Int?) -> some View {
+        ShareKey(name: part.0, value: gigabytes(part.1), shade: shade).frame(minWidth: (shade ?? 1) % 2 == 0 ? 142 : 0, maxWidth: (shade ?? 1) % 2 == 0 ? 142 : .infinity)  // "Compressed" needs the room
+    }
 
     /// A card: the label, with how warm it is at the right (user's ask, 2026-12-26), the big number, a bar when it's a share, and a line under it.
     private func tile(_ title: String, _ symbol: String, _ value: String, _ share: Double?, _ note: String? = nil, heat: Double? = nil) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
-                Label(title, systemImage: symbol)
+                Label(title, systemImage: symbol).lineLimit(1).fixedSize()
                 Spacer(minLength: 0)
                 if let heat {
                     Text(MacTemperatures.words(heat)).monospacedDigit()
@@ -488,6 +527,47 @@ struct HealthPage: View {
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Paper.ink.opacity(0.06)))
+    }
+}
+
+/// A bar split into parts, darkest first; what's left of it is free.
+struct ShareBar: View {
+    let shares: [Double]
+    static func shade(_ index: Int) -> Color { Paper.ink.opacity([0.9, 0.6, 0.38, 0.22, 0.08][min(4, index)]) }
+
+    var body: some View {
+        GeometryReader { room in
+            HStack(spacing: 0) {
+                ForEach(shares.indices, id: \.self) { index in
+                    Rectangle().fill(Self.shade(index)).frame(width: room.size.width * min(1, max(0, shares[index])))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Self.shade(4))
+        }
+        .frame(height: 8)
+        .clipShape(Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
+/// A part's name and size, with its shade in the bar.
+struct ShareKey: View {
+    let name: String
+    let value: String
+    var shade: Int?
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let shade {
+                Circle().fill(ShareBar.shade(shade)).overlay(Circle().strokeBorder(Paper.ink.opacity(0.35), lineWidth: 0.5)).frame(width: 8, height: 8)
+            } else { Color.clear.frame(width: 8, height: 8) }
+            Text(name).foregroundStyle(NotchPalette.secondary)
+            Spacer(minLength: 0)
+            Text(value).monospacedDigit()
+        }
+        .font(.system(size: 13)).lineLimit(1).minimumScaleFactor(0.8)
+        .accessibilityElement(children: .combine)
     }
 }
 

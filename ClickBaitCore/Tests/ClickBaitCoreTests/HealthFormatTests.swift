@@ -9,6 +9,7 @@ struct HealthFormatTests {
         #expect(HealthFormat.batteryHealth(full: 5621, design: 6249) == 90)
         #expect(HealthFormat.batteryHealth(full: nil, design: 6249) == nil)
         #expect(HealthFormat.heat(0) == "cool" && HealthFormat.heat(3) == "very hot")
+        #expect([1, 2, 4].map(HealthFormat.pressure) == ["normal", "high", "very high"])
     }
 
     @Test func aClosedLidSleepsWhenLowOrHot() {
