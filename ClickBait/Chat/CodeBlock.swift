@@ -8,6 +8,8 @@ struct CodeBlock: View {
     let language: String?
     let code: String
     @State private var copied = false
+    /// Said by the companion too (set by the app delegate).
+    static var onCopy: () -> Void = {}
 
     var body: some View {
         let done = copied
@@ -19,6 +21,7 @@ struct CodeBlock: View {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(code, forType: .string)
                     copied = true
+                    Self.onCopy()
                     Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
                 } label: {
                     Label(done ? "Copied" : "Copy", systemImage: done ? "checkmark" : "doc.on.doc")

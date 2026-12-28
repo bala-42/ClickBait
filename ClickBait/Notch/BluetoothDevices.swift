@@ -184,7 +184,7 @@ struct DevicesPage: View {
                 .accessibilityLabel(wifi.on ? "Turn Wi-Fi off" : "Turn Wi-Fi on")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .paperPanel(Color.white.opacity(0.6), corner: 14)
     }
 
     private func turnWiFi(on: Bool) {

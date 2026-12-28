@@ -322,22 +322,21 @@ struct PrompterView: View {
     }
 }
 
-/// The prompter's ring: lavender to lilac (user's ask, 2026-12-25; it was blue), near the
-/// Studio card's own periwinkle.
+/// The prompter's ring, in the Studio card's mint (user's ask, 2026-12-28; it was lilac).
 enum Quicksilver {
-    static let core = Color(hex: 0xE9DDFB)    // the bright highlight
-    static let bright = Color(hex: 0xD3B8F5)
-    static let royal = Color(hex: 0xB18CEB)   // lilac
-    static let deep = Color(hex: 0x7E57C9)    // the edges
-    /// The lilac at full strength, for glows that blur (blurring dulls a colour).
-    static let vivid = Color(hex: 0xA06BF5)
-    /// For a button or pill: lilac with a metallic top light.
+    static let core = Color(hex: 0xE1F5E7)    // the bright highlight
+    static let bright = Color(hex: 0xD2F5DC)
+    static let royal = Color(hex: 0xA6E6B9)   // the card's mint, a little stronger: the blur dulls it
+    static let deep = Color(hex: 0x7FCF98)    // the edges
+    /// The mint at full strength, for glows that blur (blurring dulls a colour).
+    static let vivid = Color(hex: 0x7BE39E)
+    /// For a button or pill: mint with a metallic top light.
     static let fill = LinearGradient(colors: [bright, royal, deep], startPoint: .top, endPoint: .bottom)
 }
 
 /// The voice ring, after Moody's (user's ask, 2026-11-01: "moody has its own softer [look],
 /// respect it"; built afresh): a thick ring of light, heavily blurred, its top arc rising from
-/// the prompter's bottom edge with a dark centre, in lilac. It swells and brightens
+/// the prompter's bottom edge with a dark centre, in mint. It swells and brightens
 /// gently with the voice and settles when you stop — no hard rim, nothing popping.
 /// `level` 0…1 (the voice, smoothed slowly).
 struct QuicksilverRing: View {
@@ -355,20 +354,21 @@ struct QuicksilverRing: View {
                 let energy = min(1, level + breath * 0.05)
                 let diameter = box.size.width * (0.42 + energy * 0.16)
                 let thickness = diameter * (0.07 + energy * 0.05)
-                // Saturated lilacs only: the whitish highlight greyed it under the blur.
-                let light = LinearGradient(colors: [Quicksilver.bright, Quicksilver.royal, Quicksilver.deep],
+                // Faint, and hardly brighter while you speak: the script is read through it (user's ask, 2026-12-28).
+                // Saturated mints only: the whitish highlight greyed it under the blur.
+                let light = LinearGradient(colors: [Quicksilver.royal, Quicksilver.vivid, Quicksilver.deep],
                                            startPoint: .top, endPoint: .bottom)
                 ZStack {
                     // The wide glow round it.
                     Circle()
                         .stroke(Quicksilver.vivid, lineWidth: thickness * 2.6)
                         .blur(radius: thickness * 1.6)
-                        .opacity(0.35 + energy * 0.4)
+                        .opacity(0.14 + energy * 0.14)
                     // The ring itself: thick and soft.
                     Circle()
                         .stroke(light, lineWidth: thickness)
                         .blur(radius: thickness * 0.55)
-                        .opacity(0.45 + energy * 0.55)
+                        .opacity(0.2 + energy * 0.18)
                 }
                 .frame(width: diameter, height: diameter)
                 .padding(thickness * 4)

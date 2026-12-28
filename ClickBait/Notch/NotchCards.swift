@@ -23,16 +23,16 @@ enum DeckLayout {
 }
 
 extension NotchController.Model.Tab {
-    /// The rainbow across the deck, red to violet, in light pastels under black ink (user's ask,
-    /// 2026-12-25); jobs and pages are slate.
+    /// The user's colours (2026-12-28), warm left of Home and cool right of it, in light pastels
+    /// under black ink; jobs and pages are slate.
     var note: Color {
         switch self {
-        case .toolbox: Color(hex: 0xF4B8BB)
-        case .music: Color(hex: 0xF8CDA4)
-        case .shelf: Color(hex: 0xF5DC7D)
-        case .home: Color(hex: 0xB9DFB9)
+        case .toolbox: Color(hex: 0xF28876)  // salmon coral
+        case .music: Color(hex: 0xFBC48F)  // apricot
+        case .shelf: Color(hex: 0xF5DC7D)  // butter
+        case .home: Color(hex: 0xFBB4CF)  // pastel pink
         case .ask: Color(hex: 0xAED4F2)
-        case .mirror: Color(hex: 0xBFC5F4)
+        case .mirror: Color(hex: 0xB5DCC0)  // mint
         case .monitor: Color(hex: 0xDCC0EF)
         default: Color(hex: 0xD5D9E0)
         }
@@ -271,7 +271,7 @@ struct CardTile: View {
         .animation(reduceMotion ? nil : blank ? .easeOut(duration: 0.08) : .easeIn(duration: 0.16).delay(0.16), value: blank)
         .foregroundStyle(Paper.ink)
         .frame(width: DeckLayout.tile.width, height: DeckLayout.tile.height)
-        .background(color)
+        .background { ZStack { color; PaperGrain().opacity(blank ? 0 : 1) } }
         .environment(\.colorScheme, .light)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
@@ -344,7 +344,7 @@ struct OpenCard<Extras: View, Content: View>: View {
         }
         .foregroundStyle(Paper.ink)
         .frame(width: DeckLayout.card.width, height: DeckLayout.card.height)
-        .background { if let mat { CuttingMat(tone: mat) } else { card.note } }
+        .background { if let mat { CuttingMat(tone: mat) } else { ZStack { card.note; PaperGrain() } } }
         .environment(\.colorScheme, mat == nil ? .light : .dark)
         .clipShape(RoundedRectangle(cornerRadius: DeckLayout.corner, style: .continuous))
     }
@@ -443,7 +443,7 @@ struct CardFront<Tiles: View>: View {
 struct CardBox: ViewModifier {
     var lit = false
     func body(content: Content) -> some View {
-        content.background(Color.white.opacity(lit ? 0.68 : 0.42), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        content.paperPanel(Color.white.opacity(lit ? 0.68 : 0.42), corner: 18)
     }
 }
 

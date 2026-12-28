@@ -126,7 +126,7 @@ struct MarkupCleanerTests {
 
     private func card(_ page: some View, _ name: String) throws {
         let size = CGSize(width: DeckLayout.card.width, height: DeckLayout.card.height - 59)
-        try draw(page.padding(20).frame(width: size.width, height: size.height).background(Color(hex: 0xF4B8BB)), size, name)
+        try draw(page.padding(20).frame(width: size.width, height: size.height).background(NotchController.Model.Tab.toolbox.note), size, name)
     }
 
     private func draw(_ page: some View, _ size: CGSize, _ name: String) throws {

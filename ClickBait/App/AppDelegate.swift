@@ -299,6 +299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if !here { notch.showLookup() }
         }
+        Task.detached(priority: .utility) { _ = (PaperGrain.sheet, PaperGrain.paleSheet, MatGrain.sheet) }
         notch.start()
         KeepAwake.shared.resume()
         coordinator.backgroundJobs = backgroundJobs
@@ -424,6 +425,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.overlay.dismissAnswer()
         }
         TakeMeThere.say = { [weak self] text in self?.overlay.showHoverHint(text) }
+        // Never over what it's in the middle of; the button says "Copied" either way.
+        CodeBlock.onCopy = { [weak self] in
+            guard let self, !overlay.looksBusy else { return }
+            overlay.showJobResult("copied to Clipboard", tone: .action, force: true)
+        }
         StudioModel.brain = { [weak self] in self?.settings.ollamaModel ?? "" }
         // Studio's prompter shortcuts, only while it's up: ⌃⌘P, ⌃⌘↑ ↓, ⌃⌘← →.
         // Without Screen Recording macOS gives no windows' names, so none would show: ⌘⇥ stays macOS's.

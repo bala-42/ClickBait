@@ -91,7 +91,7 @@ struct SwitchesPage: View {
                         AskDelete(question: "Gone for good?", yes: { asking = false; act { ToolHooks.say(try await MacSwitches.emptyTrash()) } }, no: { asking = false })
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.white.opacity(0.72), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .paperPanel(Color.white.opacity(0.72), corner: 18)
                 } else {
                     tile("Empty Trash", "trash", says: "Asks first") { asking = true }
                 }
@@ -125,7 +125,7 @@ struct SwitchesPage: View {
                 Text(state).font(.system(size: 13)).foregroundStyle(Paper.soft)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(on == true ? Color.white.opacity(0.72) : Paper.ink.opacity(0.07), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .paperPanel(on == true ? Color.white.opacity(0.72) : Paper.ink.opacity(0.07), corner: 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())

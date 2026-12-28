@@ -56,7 +56,7 @@ struct SnippetList: View {
             }
             .font(.system(size: 13))
             .padding(.horizontal, 12).padding(.vertical, 5)
-            .background(Color.white.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .paperPanel(Color.white.opacity(0.45), corner: 14)
             if snippets.all.isEmpty {
                 Text("Your address, a sign-off, a reply you keep writing. Click one here to paste it.")
                     .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary).multilineTextAlignment(.center)

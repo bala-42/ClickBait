@@ -453,6 +453,7 @@ final class StudioModel {
 
     private func scheduleSave() {
         guard NSClassFromString("XCTestCase") == nil else { return }  // tests must not write over the user's script
+        guard !AppDelegate.isHostingTests else { return }  // tests borrow the prompter, never the user's script
         saveTask?.cancel()
         let text = text
         saveTask = Task {

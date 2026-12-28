@@ -21,6 +21,116 @@ enum Paper {
     static func hand(_ size: CGFloat) -> Font { .custom("BradleyHandITCTT-Bold", size: size) }
 }
 
+/// Paper's grain, laid over a card's colour and under its words (user's ask, 2026-12-28, after
+/// NotchOwl's cards; drawn afresh): a fine tooth, cream flecks and a few dark specks. One picture,
+/// made once and as big as the open card, so moving cards only ever moves it.
+struct PaperGrain: View {
+    /// On white or cream paper, where cream flecks don't show: tan ones.
+    var pale = false
+
+    var body: some View {
+        Color.clear.overlay {
+            if let sheet = pale ? Self.paleSheet : Self.sheet { Image(decorative: sheet, scale: 2) }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    /// Takes a moment to draw: made at launch, off the main thread.
+    nonisolated static let sheet: CGImage? = draw(width: 1280, height: 728)
+    nonisolated static let paleSheet: CGImage? = draw(width: 1280, height: 728, pale: true)
+
+    nonisolated static func draw(width: Int, height: Int, pale: Bool = false) -> CGImage? {
+        guard let context = Dice.canvas(width: width, height: height), let data = context.data else { return nil }
+        var dice = Dice()
+        // The tooth: each dot a little lighter or darker (black, or white at the same strength).
+        let dots = data.bindMemory(to: UInt32.self, capacity: width * height)
+        for index in 0..<(width * height) {
+            let value = dice.next() >> 40, strength = UInt32(value & 0x0F)
+            dots[index] = value & 0x10 == 0 ? strength << 24 : strength &* 0x0101_0101
+        }
+        // The fibres: short and at any angle.
+        func unit() -> CGFloat { dice.unit() }
+        context.setLineCap(.round)
+        for index in 0..<(width * height / 130) {
+            let dark = index % 4 == 0, turn = unit() * .pi, length = 0.5 + unit() * (dark ? 1.5 : 2.5)
+            let start = CGPoint(x: unit() * CGFloat(width), y: unit() * CGFloat(height))
+            context.setStrokeColor(dark ? CGColor(red: 0.15, green: 0.12, blue: 0.1, alpha: 0.06 + unit() * 0.12)
+                : pale ? CGColor(red: 0.62, green: 0.52, blue: 0.36, alpha: 0.1 + unit() * 0.28) : CGColor(red: 1, green: 0.98, blue: 0.86, alpha: 0.08 + unit() * 0.26))
+            context.setLineWidth(1 + unit() * 1.2)
+            context.move(to: start)
+            context.addLine(to: CGPoint(x: start.x + cos(turn) * length, y: start.y + sin(turn) * length))
+            context.strokePath()
+        }
+        return context.makeImage()
+    }
+}
+
+/// A cutting mat's rubber (user's ask, 2026-12-28): pebbled, with old knife cuts, mostly along its
+/// rulings. Made once, as the paper's grain is; repeated on something taller than a card.
+struct MatGrain: View {
+    var body: some View {
+        if let sheet = Self.sheet {
+            Image(decorative: sheet, scale: 2).resizable(resizingMode: .tile).allowsHitTesting(false).accessibilityHidden(true)
+        }
+    }
+
+    nonisolated static let sheet: CGImage? = draw(width: 1280, height: 728)
+
+    nonisolated static func draw(width: Int, height: Int) -> CGImage? {
+        guard let context = Dice.canvas(width: width, height: height) else { return nil }
+        var dice = Dice()
+        for x in stride(from: 0, to: width, by: 4) {
+            for y in stride(from: 0, to: height, by: 4) {
+                let at = CGPoint(x: CGFloat(x) + dice.unit() * 2, y: CGFloat(y) + dice.unit() * 2), wide = 1.4 + dice.unit() * 1.6
+                context.setFillColor(CGColor(gray: 1, alpha: 0.015 + dice.unit() * 0.065))
+                context.fillEllipse(in: CGRect(origin: at, size: CGSize(width: wide, height: wide)))
+            }
+        }
+        for index in 0..<110 {
+            let along = index % 5 == 0 ? dice.unit() * .pi : (index % 2 == 0 ? 0 : .pi / 2) + (dice.unit() - 0.5) * 0.12
+            let from = CGPoint(x: dice.unit() * CGFloat(width), y: dice.unit() * CGFloat(height)), length = 40 + dice.unit() * 260
+            // A cut: its dark slit, and light on the lip beside it.
+            for (shift, colour) in [(0.0, CGColor(gray: 0, alpha: 0.55)), (1.2, CGColor(gray: 1, alpha: 0.06 + dice.unit() * 0.14))] {
+                context.setStrokeColor(colour)
+                context.setLineWidth(1)
+                context.move(to: CGPoint(x: from.x + shift, y: from.y + shift))
+                context.addLine(to: CGPoint(x: from.x + shift + cos(along) * length, y: from.y + shift + sin(along) * length))
+                context.strokePath()
+            }
+        }
+        return context.makeImage()
+    }
+}
+
+/// For the drawn textures: the same throws every time, and something to draw on.
+private struct Dice {
+    private var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+
+    mutating func next() -> UInt64 {
+        seed ^= seed << 13
+        seed ^= seed >> 7
+        seed ^= seed << 17
+        return seed
+    }
+
+    /// 0 up to 1.
+    mutating func unit() -> CGFloat { CGFloat(next() >> 40) / CGFloat(1 << 24) }
+
+    static func canvas(width: Int, height: Int) -> CGContext? {
+        CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    }
+}
+
+extension View {
+    /// A panel on a card: a lighter (or darker) piece of the same paper, grain and all.
+    func paperPanel(_ colour: Color, corner: CGFloat) -> some View {
+        background { ZStack { colour; PaperGrain() }.clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous)) }
+    }
+}
+
 /// The dotted sheet everything is on.
 struct PaperSheet: View {
     var body: some View { ZStack { Paper.sheet; DotGrid() } }
@@ -119,6 +229,7 @@ struct LinedPage: View {
     var body: some View {
         ZStack {
             Self.sheet
+            PaperGrain(pale: true)
             if let top {
                 Canvas { context, size in
                     for y in stride(from: top, to: size.height, by: Self.pitch) {
@@ -188,6 +299,7 @@ struct CuttingMat: View {
             }
             context.fill(ticks, with: .color(tone.opacity(0.6)))
         }
+        .overlay { MatGrain() }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

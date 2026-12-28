@@ -2,7 +2,8 @@ import ClickBaitCore
 import SwiftUI
 
 /// The ring's look (user's choice, 2026-12-26, after Outpost): bubbles round an open middle, each the
-/// teleprompter's cream paper (user's ask, 2026-12-27) with no outline (user's ask) and only a symbol. The one under the pointer fills
+/// teleprompter's cream paper (user's ask, 2026-12-27) with only a symbol, and a thin line round it in the
+/// symbol's shade, no shadow (user's ask, 2026-12-28). The one under the pointer fills
 /// with its action's colour, Shamrock for files and orange for Ask; the pill in the middle names it.
 struct DropRingView: View {
     let model: DropRingController.Model
@@ -29,11 +30,11 @@ struct DropRingView: View {
     }
 
     private func segment(_ option: DropRing.Option) -> some View {
-        let on = model.target?.option == option
-        return bubble(60, on: on, aimed: model.target == .option(option), fill: tone(option).color) {
+        let on = model.target?.option == option, ink = on || model.target == nil ? 1 : 0.6
+        return bubble(60, on: on, aimed: model.target == .option(option), fill: tone(option).color, ink: ink) {
             Image(systemName: symbol(option)).font(.system(size: 25, weight: .semibold))
                 .foregroundStyle(.black)
-                .opacity(on || model.target == nil ? 1 : 0.6)
+                .opacity(ink)
                 .accessibilityLabel(name(option))
         }
         .scaleEffect(model.open ? 1 : 0.08)
@@ -54,11 +55,11 @@ struct DropRingView: View {
     }
 
     /// `aimed`: letting go does this one. It grows inside a solid ring, and pulses once dropped on.
-    private func bubble(_ size: CGFloat, on: Bool, aimed: Bool, fill: Color, @ViewBuilder label: () -> some View) -> some View {
+    private func bubble(_ size: CGFloat, on: Bool, aimed: Bool, fill: Color, ink: Double = 1, @ViewBuilder label: () -> some View) -> some View {
         ZStack {
             Circle().fill(MoodyLook.cream)
-                .shadow(color: .black.opacity(0.35), radius: 5, y: 2)
             Circle().fill(fill).opacity(on ? 1 : 0)
+            Circle().strokeBorder(.black, lineWidth: 1.5).opacity(aimed ? 0 : ink)
             label()
             if aimed {
                 Circle().stroke(fill, lineWidth: 2).padding(-5)

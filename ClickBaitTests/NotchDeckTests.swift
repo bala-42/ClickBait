@@ -19,20 +19,36 @@ struct NotchDeckTests {
         .init(job: BackgroundJob(question: question, kind: kind, homeBundleID: nil, homePID: nil, conversation: Conversation()), task: nil)
     }
 
-    @Test func jobsGoToEitherEndAndKeepTheirSide() throws {
+    @Test func jobsStackPastManagerNewestFirst() throws {
         let (notch, _) = try makeNotch()
+        let seven = NotchController.Model.Tab.cards
         #expect(notch.model.deck == [.toolbox, .music, .shelf, .home, .ask, .mirror, .monitor])
         let newest = entry("b", .answer), oldest = entry("a", .files)
         notch.jobsChanged([newest, oldest])
-        let seven = NotchController.Model.Tab.cards
-        #expect(notch.model.deck == [.job(oldest.id)] + seven + [.job(newest.id)])
-        // A third is nearest the seven; clearing the first moves nobody across.
-        let third = entry("c", .snip), fourth = entry("d", .answer)
-        notch.jobsChanged([third, newest, oldest])
-        #expect(notch.model.deck == [.job(oldest.id), .job(third.id)] + seven + [.job(newest.id)])
-        notch.jobsChanged([newest])
-        notch.jobsChanged([fourth, newest])
-        #expect(notch.model.deck == [.job(fourth.id)] + seven + [.job(newest.id)])
+        #expect(notch.model.deck == seven + [.job(newest.id), .job(oldest.id)])
+        notch.jobsChanged([oldest])
+        #expect(notch.model.deck == seven + [.job(oldest.id)])
+    }
+
+    @Test func paperGrainIsThereButFaint() throws {
+        let clock = ContinuousClock()
+        var sheet: CGImage?
+        let took = clock.measure { sheet = PaperGrain.draw(width: 1280, height: 728) }
+        print("paper grain drawn in \(took)")
+        let rep = NSBitmapImageRep(cgImage: try #require(sheet))
+        #expect(PaperGrain.sheet?.width == Int(DeckLayout.card.width * 2) && PaperGrain.sheet?.height == Int(DeckLayout.card.height * 2))
+        var total = 0.0, marked = 0
+        for x in stride(from: 0, to: 1280, by: 16) {
+            for y in stride(from: 0, to: 728, by: 16) {
+                let alpha = try #require(rep.colorAt(x: x, y: y)).alphaComponent
+                total += alpha
+                if alpha > 0 { marked += 1 }
+            }
+        }
+        #expect(marked > 2_000 && total / 3_680 < 0.1)  // words stay as readable as on the flat colour
+        let mat = clock.measure { sheet = MatGrain.draw(width: 1280, height: 728) }
+        print("mat drawn in \(mat)")
+        #expect(sheet != nil)
     }
 
     @Test func browsingMovesEndsTheHintAndKeepsTheCameraOff() throws {
@@ -731,7 +747,7 @@ struct NotchDeckTests {
         }
         for (name, page) in [("devices", AnyView(DevicesPage(wifi: .init(on: true, signal: -52, speed: 866)))), ("ports", AnyView(PortsPage(programs: ports))), ("switches-ask", AnyView(SwitchesPage(asking: true))),
                              ("snippets", AnyView(SnippetList(snippets: snippets)))] + grids {
-            let view = NSHostingView(rootView: page.padding(20).frame(width: DeckLayout.card.width, height: DeckLayout.card.height - 59).background(Color(hex: 0xF4B8BB)))
+            let view = NSHostingView(rootView: page.padding(20).frame(width: DeckLayout.card.width, height: DeckLayout.card.height - 59).background(NotchController.Model.Tab.toolbox.note))
             view.appearance = NSAppearance(named: .aqua)
             view.frame = CGRect(x: 0, y: 0, width: DeckLayout.card.width, height: DeckLayout.card.height - 59)
             view.layoutSubtreeIfNeeded()
@@ -742,7 +758,7 @@ struct NotchDeckTests {
         let plan = AppRemover.Plan(app: URL(fileURLWithPath: "/Applications/Example.app"), name: "Example", bundleID: "org.example.app",
                                    leftovers: ["Caches/org.example.app", "Preferences/org.example.app.plist"].map { URL(fileURLWithPath: "/Users/me/Library/" + $0) }, bytes: 120_000_000)
         for (name, page) in [("list", UninstallPage(apps: apps)), ("ask", UninstallPage(apps: apps, plan: plan))] {
-            let view = NSHostingView(rootView: page.padding(20).frame(width: DeckLayout.card.width, height: DeckLayout.card.height - 59).background(Color(hex: 0xF4B8BB)))
+            let view = NSHostingView(rootView: page.padding(20).frame(width: DeckLayout.card.width, height: DeckLayout.card.height - 59).background(NotchController.Model.Tab.toolbox.note))
             view.appearance = NSAppearance(named: .aqua)
             view.frame = CGRect(x: 0, y: 0, width: DeckLayout.card.width, height: DeckLayout.card.height - 59)
             view.layoutSubtreeIfNeeded()

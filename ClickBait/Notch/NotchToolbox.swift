@@ -274,7 +274,7 @@ private struct GalleryTile: View {
             }
             .padding(.leading, 12).padding(.trailing, 8)
             .frame(width: ToolGallery.tile.width, height: ToolGallery.tile.height)
-            .background(Color(hex: 0xFBDFE0).opacity(picked ? 1 : 0.75), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .paperPanel(Color(hex: 0xFDE4DF).opacity(picked ? 1 : 0.75), corner: 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())

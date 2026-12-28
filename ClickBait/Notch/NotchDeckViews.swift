@@ -2,12 +2,9 @@ import ClickBaitCore
 import SwiftUI
 
 extension NotchController.Model {
-    /// The cards, left to right (`NotchDeck`): the seven, Home in the middle, and jobs at either
-    /// end while they last, the newest nearest the seven (user's ask, 2026-12-25).
-    var deck: [Tab] {
-        let left = jobs.reversed().filter { !rightJobs.contains($0.id) }, right = jobs.filter { rightJobs.contains($0.id) }
-        return left.map { .job($0.id) } + Tab.cards + right.map { .job($0.id) }
-    }
+    /// The cards, left to right (`NotchDeck`): the seven, Home in the middle, then jobs past
+    /// Manager while they last, the newest next to it (user's ask, 2026-12-28).
+    var deck: [Tab] { Tab.cards + jobs.map { .job($0.id) } }
 
     /// A card is up, with its neighbours beside it (not the morning or the prompter).
     var showsDeck: Bool { tab.isCard && morning == nil && !StudioModel.shared.inNotch }

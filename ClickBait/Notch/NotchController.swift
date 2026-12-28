@@ -73,14 +73,12 @@ final class NotchController {
         }
         enum Tab: Hashable {
             case home, ask, shelf, settings, mirror, music, monitor, toolbox
-            /// A background job's card, at an end of the deck while it lasts.
+            /// A background job's card, past Manager while it lasts.
             case job(UUID)
         }
         /// The dock's jobs, newest first (`jobsChanged`), and what their cards' buttons do
         /// (set by the app delegate).
         var jobs: [BackgroundJobs.Entry] = []
-        /// The jobs right of the seven; the others are left. A job keeps its side while it lasts.
-        var rightJobs: Set<UUID> = []
         var goToJob: @MainActor (UUID) -> Void = { _ in }
         var removeJob: @MainActor (UUID) -> Void = { _ in }
         var askJob: @MainActor (UUID, String) -> Void = { _, _ in }
@@ -774,7 +772,11 @@ final class NotchController {
         // macOS can drop `.canJoinAllSpaces` when a window is reordered, stranding it on one
         // Space; set it again on every placement (adapted from Sentient OS, AGPL-3.0).
         panel.collectionBehavior = Self.collectionBehavior
-        if !panel.isVisible { panel.setFrame(target, display: true); panel.orderFrontRegardless() }
+        if !panel.isVisible {
+            panel.setFrame(target, display: true)
+            // A test's notch opened over the user's screen, a made-up picture in its Lookup (their report, 2026-12-28).
+            if !AppDelegate.isHostingTests { panel.orderFrontRegardless() }
+        }
         if model.state != .expanded, panel.isKeyWindow { panel.resignKey() }
         // Folded, the island is only a small see-through handle (`NotchView`), so it stays
         // visible everywhere (it used to fade out where its black block covered a page).
@@ -973,13 +975,6 @@ final class NotchController {
 
     /// The dock's jobs changed: their cards follow. One that's gone while shown leaves you on Home.
     func jobsChanged(_ entries: [BackgroundJobs.Entry]) {
-        // A new one goes to the side with fewer, left first.
-        let known = Set(model.jobs.map(\.id))
-        var right = model.rightJobs.intersection(entries.map(\.id)), left = known.intersection(entries.map(\.id)).subtracting(right).count
-        for entry in entries.reversed() where !known.contains(entry.id) {
-            if right.count < left { right.insert(entry.id) } else { left += 1 }
-        }
-        if model.rightJobs != right { model.rightJobs = right }
         model.jobs = entries
         guard case .job(let id) = model.tab, !entries.contains(where: { $0.id == id }) else { return }
         model.tab = .home

@@ -110,7 +110,7 @@ struct UninstallPage: View {
                     else { AskDelete(question: "Move it all to the Trash?", yes: { remove(plan) }, no: { self.plan = nil }) }
                 }
                 .frame(height: 36)
-                .background(Color.white.opacity(0.45), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .paperPanel(Color.white.opacity(0.45), corner: 10)
             }
         }
     }
