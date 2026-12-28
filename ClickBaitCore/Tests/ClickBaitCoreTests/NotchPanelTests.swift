@@ -35,7 +35,7 @@ struct NotchPanelTests {
         let plain = NotchPanel.shape(.collapsed, notch: notch, activity: false, hud: false)
         #expect(plain.width == notch.width && plain.height == notch.height)
         let playing = NotchPanel.shape(.collapsed, notch: notch, activity: true, hud: false)
-        #expect(playing.width == notch.width + 80)  // 248 → 356 px
+        #expect(playing.width == notch.width + 128 && playing.height == notch.height)  // no lower than the menu bar
         let open = NotchPanel.shape(.expanded, notch: notch, activity: true, hud: false)
         #expect(open.width == NotchPanel.expandedSize.width && open.height == NotchPanel.expandedSize.height)  // the Nook
         let tray = NotchPanel.shape(.expanded, notch: notch, activity: false, hud: false, shelf: true)

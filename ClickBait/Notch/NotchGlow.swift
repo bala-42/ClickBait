@@ -1,59 +1,40 @@
 import AppKit
 import SwiftUI
 
-/// A light from behind the notch (user's asks, 2026-11-04: "coming from behind the notch", not
+/// A light from behind the folded notch (user's asks, 2026-11-04: "coming from behind the notch", not
 /// filling it): a click-through window just behind the notch's, a little larger, where a soft
 /// blurred shape the notch's size glows and pulses — the black notch in front, the colour spilling
 /// out around it onto the screen. Ruby while the timer's alarm rings; sea-glass teal for a moment
-/// when a Pomodoro phase ends. Reduce Motion: steady.
+/// when a Pomodoro phase ends. Open, the light is behind the card instead (`Backlight` in `OpenNotch`).
 @MainActor
 final class NotchGlow {
     static let ruby = Color(hex: 0xE0115F)
     static let calm = Color(hex: 0x5FC9B8)
-    /// How far the light reaches past the notch.
-    static let reach: CGFloat = 44
 
     private var panel: NSPanel?
-    private var color: Color?
-    private var fade: Task<Void, Never>?
+    private var lit: (color: Color, shape: CGRect)?
 
-    var lit: Bool { color != nil }
-
-    /// Light it (for `seconds`, or until `dim()`), behind `notch` (its window's frame).
-    func light(_ color: Color, behind notch: NSWindow, for seconds: Double? = nil) {
-        self.color = color
-        follow(notch)
-        fade?.cancel()
-        if let seconds {
-            fade = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(seconds))
-                guard !Task.isCancelled else { return }
-                self?.dim()
-            }
+    /// Behind `notch`, around its black `shape` (its window can be larger, ready to open).
+    func light(_ color: Color, behind notch: NSWindow, at shape: CGRect) {
+        let reach = Backlight.reach, panel = self.panel ?? Self.makePanel()
+        self.panel = panel
+        if lit?.color != color || lit?.shape != shape {
+            lit = (color, shape)
+            let view = Backlight(color: color, size: shape.size, corner: 14).padding([.horizontal, .bottom], reach)
+            panel.contentView = NSHostingView(rootView: view)
+            panel.setFrame(CGRect(x: shape.minX - reach, y: shape.minY - reach, width: shape.width + 2 * reach, height: shape.height + reach), display: true)
         }
+        guard !AppDelegate.isHostingTests else { return }
+        panel.alphaValue = 1
+        if !panel.isVisible { panel.orderFrontRegardless() }
+        panel.order(.below, relativeTo: notch.windowNumber)
     }
 
     /// Faded out, left on screen (as the notch's bubbles: one brought back over a full-screen
     /// app stayed hidden there).
     func dim() {
-        fade?.cancel()
-        color = nil
+        lit = nil
         panel?.alphaValue = 0
-    }
-
-    /// Keeps behind the notch as it grows, shrinks or moves.
-    func follow(_ notch: NSWindow) {
-        guard let color else { return }
-        let reach = Self.reach
-        let frame = CGRect(x: notch.frame.minX - reach, y: notch.frame.minY - reach,
-                           width: notch.frame.width + 2 * reach, height: notch.frame.height + reach)
-        let panel = self.panel ?? Self.makePanel()
-        self.panel = panel
-        panel.contentView = NSHostingView(rootView: GlowView(color: color, notch: notch.frame.size, reach: reach))
-        panel.setFrame(frame, display: true)
-        panel.alphaValue = 1
-        if !panel.isVisible { panel.orderFrontRegardless() }
-        panel.order(.below, relativeTo: notch.windowNumber)
     }
 
     private static func makePanel() -> NSPanel {
@@ -70,20 +51,25 @@ final class NotchGlow {
     }
 }
 
-private struct GlowView: View {
+/// Light round a shape `size` big, pulsing; steady with Reduce Motion. A shadow, not a blur: renders leave blurs out.
+struct Backlight: View {
     let color: Color
-    let notch: CGSize
-    let reach: CGFloat
+    let size: CGSize
+    let corner: CGFloat
+    /// How far the light reaches past the shape.
+    static let reach: CGFloat = 44
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bright = false
 
     var body: some View {
-        UnevenRoundedRectangle(bottomLeadingRadius: 18, bottomTrailingRadius: 18)
+        RoundedRectangle(cornerRadius: corner)
             .fill(color)
-            .frame(width: notch.width, height: notch.height)
-            .blur(radius: reach / 2.6)
+            .frame(width: size.width, height: size.height)
+            // Bright at the edge, then fading as far as it reaches.
+            .shadow(color: color, radius: Self.reach / 4)
+            .shadow(color: color, radius: Self.reach / 2)
             .opacity(bright ? 0.95 : 0.55)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .allowsHitTesting(false)
             .onAppear {
                 guard !reduceMotion else { bright = true; return }
                 withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { bright = true }

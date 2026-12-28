@@ -12,7 +12,11 @@ final class NotchTimerClock {
     var mode: NotchTimer.Mode = .timer
     /// The ruler's minute (the countdown's length).
     var minutes = 15
-    private(set) var running = false
+    private(set) var running = false { didSet { if running != oldValue { onRunning?() } } }
+    /// Told when it starts and stops (set by the notch).
+    @ObservationIgnored var onRunning: (() -> Void)?
+    /// Counting down; the stopwatch keeps its page open to be read.
+    var counting: Bool { running && mode != .stopwatch }
     /// When a running countdown ends; nil for the stopwatch.
     private(set) var endsAt: Date?
     /// A countdown's time left while paused.

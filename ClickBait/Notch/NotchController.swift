@@ -55,11 +55,13 @@ final class NotchController {
     final class Model {
         var state: NotchPanel.State = .hidden
         var notch: Rect?
-        /// Music playing: the artwork and visualizer in the wings.
+        /// A countdown is running, or has just ended: the folded notch reaches out a little to show it.
         var activity = false
         /// The timer just ended: the notch glows ruby, folded or open, until the alarm's Stop
         /// (user's asks, 2026-11-02). Set through `ringAlarm()`.
         var alarm = false
+        /// The light from behind: the open card, or the folded notch (`NotchGlow`).
+        var backlight: Color?
         /// The HUD while it shows: the level (0…1), whether muted, and whether it's the
         /// brightness sky (else the volume's Pac-Man).
         var hud: (level: Double, muted: Bool, sky: Bool)?
@@ -214,6 +216,8 @@ final class NotchController {
         /// The display the notch is open on (open, a HUD); every other display's panel
         /// stays folded (user's ask, 2026-10-24: it opened on both monitors). Nil: one display.
         var activeDisplay: UInt32?
+        /// The countdown shows on the display the notch was last used on.
+        func counts(on display: UInt32?) -> Bool { activity && (activeDisplay == nil || display == nil || activeDisplay == display) }
         /// Open and done moving: the open panel's own animations run only then (`notchLive`).
         var settled = false
         /// Closing: the panel and its card stay as they were until they're back in the notch.
@@ -255,7 +259,6 @@ final class NotchController {
     private var frameTasks: [UInt32: Task<Void, Never>] = [:]
     /// Each panel's settled frame: its window is briefly bigger while the shape springs.
     private var targets: [UInt32: CGRect] = [:]
-    private var pausedTask: Task<Void, Never>?
     private var pull = PullGesture()
     private var swipe = SwipeGesture()
     private var lastWheel = 0.0
@@ -302,12 +305,11 @@ final class NotchController {
             guard let settings else { return false }
             return settings.youtubeThumbnailsAlways || settings.internet.isOn
         }
-        music.onChange = { [weak self] in self?.musicChanged() }
+        NotchTimerClock.shared.onRunning = { [weak self] in self?.timerChanged() }
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                                  object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.screensChanged() }
         })
-        // Another app in front may reach up beside the notch (`appOwnsTop`).
         observers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
                                                                             object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.place() }
@@ -411,8 +413,8 @@ final class NotchController {
         if after == .expanded, before != .expanded, model.onStage, model.tab == .home, let job = model.jobs.first(where: { !$0.seen }) {
             model.tab = .job(job.id)
         }
-        // The alarm is ringing: its Stop is in front.
-        if after == .expanded, model.alarm {
+        // The alarm is ringing: its Stop is in front. Opened from the countdown: its clock is.
+        if after == .expanded, model.alarm || before == .collapsed && model.activity && model.tab == .home {
             model.tab = .toolbox
             model.tool = .kit(.timer)
         }
@@ -475,25 +477,6 @@ final class NotchController {
         model.tool = nil
     }
 
-    private func musicChanged() {
-        // Folded, the notch stays folded, music or not: the wings were dead space (user's rule,
-        // 2026-10-25). What's playing shows when the notch is opened.
-        if music.hasTrack, music.isPlaying {
-            pausedTask?.cancel()
-            setActivity(false)
-        } else if !music.hasTrack {
-            setActivity(false)
-        } else {
-            // Paused: the wings stay a moment, then tuck away.
-            pausedTask?.cancel()
-            pausedTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(5))
-                guard !Task.isCancelled, let self, !music.isPlaying else { return }
-                setActivity(false)
-            }
-        }
-    }
-
     /// The timer is done: the notch lights ruby, folded or open, on Toolbox's Timer, and the alarm
     /// rings on, like a phone's, until its Stop or 2 minutes pass (user's asks, 2026-11-02).
     func ringAlarm() {
@@ -504,7 +487,7 @@ final class NotchController {
         NotchTimerClock.shared.ringing = true
         NotchTimerClock.shared.onStopAlarm = { [weak self] in self?.stopAlarm() }
         place()
-        if let panel = activePanel { glow.light(NotchGlow.ruby, behind: panel) }
+        light(NotchGlow.ruby)
         TimerSounds.startAlarm()
         alarmTask?.cancel()
         alarmTask = Task { @MainActor [weak self] in
@@ -583,46 +566,13 @@ final class NotchController {
         alarmTask?.cancel()
         TimerSounds.stopAlarm()
         NotchTimerClock.shared.ringing = false
-        glow.dim()
         model.alarm = false
-        place()
+        light(nil)
     }
 
-    private func setActivity(_ on: Bool) {
-        guard wantsActivity != on else { return }
-        wantsActivity = on
-        place()
-    }
-
-    /// Music is playing; the wings show it unless an app's window is in their place.
-    private var wantsActivity = false
     private var alarmTask: Task<Void, Never>?
     /// The morning greeting, waiting for the notch to be free.
     private var pendingMorning: String?
-    /// An app's window is in the strip beside the notch (`appOwnsTop`).
-    private var topTaken = false
-
-    /// Another app's window reaches the strip beside the notch (the menu bar hides itself, or
-    /// an app is full screen): wings there would cover its content (seen 2026-10-23 over a
-    /// chat window's header). Window bounds need no permission.
-    private static func appOwnsTop(of screen: NSScreen) -> Bool {
-        guard let primary = NSScreen.screens.first,
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-        else { return false }
-        // The strip in Quartz points (top-left origin of the first screen).
-        let inset = screen.safeAreaInsets.top
-        let strip = CGRect(x: screen.frame.minX, y: primary.frame.maxY - screen.frame.maxY, width: screen.frame.width, height: max(inset, 24))
-        let me = ProcessInfo.processInfo.processIdentifier
-        return windows.contains { window in
-            guard window[kCGWindowLayer as String] as? Int == 0,
-                  window[kCGWindowOwnerPID as String] as? Int32 != me,
-                  (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-                  let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) })
-            else { return false }
-            return bounds.width > 100 && bounds.intersects(strip.insetBy(dx: 0, dy: 2))
-        }
-    }
-
     // MARK: Window
 
     /// The built-in display (with the notch), else the main one.
@@ -678,11 +628,6 @@ final class NotchController {
         }
         let primary = Self.screen ?? screens[0]
         model.notch = Self.notch(on: primary)
-        // The window list only matters for the music wings (off since 2026-10-25); read on
-        // every placement, on the main thread, it froze it up to 249 ms (stall trap).
-        topTaken = wantsActivity && Self.appOwnsTop(of: primary)
-        let activity = wantsActivity && !topTaken
-        if model.activity != activity { model.activity = activity }
         let connectedIDs = Set(screens.compactMap(Self.displayID))
         for displayID in panels.keys.filter({ !connectedIDs.contains($0) }) {
             frameTasks.removeValue(forKey: displayID)?.cancel()
@@ -696,16 +641,17 @@ final class NotchController {
             // The ruby alarm takes the HUD's shape: a band under the camera too, so the notch
             // itself lights, not only its wings (user's ask, 2026-11-02).
             let hud = here && model.hud != nil
+            let activity = model.counts(on: Self.displayID(screen))
             guard let displayID = Self.displayID(screen),
                   let notch = Self.notch(on: screen),
                   let frame = NotchPanel.frame(state, screen: Self.rect(screen.frame),
-                                               notch: notch, activity: model.activity, hud: hud,
+                                               notch: notch, activity: activity, hud: hud,
                                                shelf: model.tab == .shelf, settings: model.tab == .settings,
                                                mirror: model.tab == .mirror, chat: model.showsChat, prompter: Self.prompter ?? model.pageSize) else {
                 // Displays without a physical notch still receive the same centered panel.
                 guard let displayID = Self.displayID(screen),
                       let frame = NotchPanel.frame(state, screen: Self.rect(screen.frame),
-                                                   notch: nil, activity: model.activity, hud: hud,
+                                                   notch: nil, activity: activity, hud: hud,
                                                    shelf: model.tab == .shelf, settings: model.tab == .settings,
                                                    mirror: model.tab == .mirror, chat: model.showsChat, prompter: Self.prompter ?? model.pageSize) else { continue }
                 positionPanel(frame, notch: nil, displayID: displayID)
@@ -713,7 +659,10 @@ final class NotchController {
             }
             positionPanel(frame, notch: notch, displayID: displayID)
         }
-        if glow.lit, let panel = activePanel { glow.follow(panel) }
+        // Open, the light is behind the card, drawn in the panel (`OpenNotch`).
+        if let color = model.backlight, model.state == .collapsed, let panel = activePanel, let shape = targets.first(where: { panels[$0.key] === panel })?.value {
+            glow.light(color, behind: panel, at: shape)
+        } else { glow.dim() }
     }
 
     /// The light from behind the notch: the timer's alarm, a Pomodoro phase's end.
@@ -724,8 +673,33 @@ final class NotchController {
 
     /// Pomodoro's calm light behind the notch for a moment, as its chime plays (user's ask, 2026-11-04).
     func glowCalmly() {
-        guard !model.alarm, let panel = activePanel else { return }
-        glow.light(NotchGlow.calm, behind: panel, for: 12)
+        guard !model.alarm else { return }
+        light(NotchGlow.calm, for: 12)
+    }
+
+    private var lightTask: Task<Void, Never>?
+    private func light(_ color: Color?, for seconds: Double? = nil) {
+        lightTask?.cancel()
+        model.backlight = color
+        countdownChanged()
+        guard let seconds else { return }
+        lightTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.light(nil) }
+        }
+    }
+
+    /// Started, the timer folds the notch, which stays a little open with the time left (user's ask, 2026-12-28).
+    private func timerChanged() {
+        countdownChanged()
+        guard NotchTimerClock.shared.counting else { return }
+        model.editing = false
+        apply(.escape)
+    }
+
+    private func countdownChanged() {
+        model.activity = NotchTimerClock.shared.counting || model.backlight != nil
+        place()
     }
 
     /// Folded, with the pointer coming near: the clear window grows to the open size now, so a

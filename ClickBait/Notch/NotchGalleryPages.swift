@@ -62,7 +62,8 @@ final class ClipboardHistory {
         }
     }
 
-    func image(of entry: Entry) -> NSImage? { entry.picture.flatMap { NSImage(contentsOf: folder.appending(path: $0)) } }
+    func file(of entry: Entry) -> URL? { entry.picture.map { folder.appending(path: $0) } }
+    func image(of entry: Entry) -> NSImage? { file(of: entry).flatMap { NSImage(contentsOf: $0) } }
 
     /// Copies an entry back, text as plain text (no formatting). The list stays as it is.
     func copy(_ entry: Entry) {
@@ -333,6 +334,11 @@ final class KeepAwake {
         if end > .now { start(until: end == .distantFuture ? nil : end) } else { store.removeObject(forKey: Self.key) }
     }
 
+    /// How long: "For an hour" offers it while off.
+    var words: String {
+        !on ? "For an hour" : endsAt == nil ? "Until turned off" : "\(left ?? "60 min") left"
+    }
+
     /// Off → an hour → until off → off. What it says.
     func next() -> String {
         if !on { start(until: Date().addingTimeInterval(3600)); return "awake for an hour ✓" }
@@ -428,7 +434,7 @@ struct HealthPage: View {
                 Text("runs \(HealthFormat.heat(sampler.heat))").font(.system(size: 13))
                     .foregroundStyle(sampler.heat >= 2 ? CompanionTone.problem : NotchPalette.secondary)
                 Spacer()
-                pill(awake.left.map { "awake · \($0)" } ?? "keep awake", awake.on ? "cup.and.saucer.fill" : "cup.and.saucer", on: awake.on,
+                pill(awake.on ? "awake · \(awake.words.lowercased())" : "keep awake", awake.on ? "cup.and.saucer.fill" : "cup.and.saucer", on: awake.on,
                      help: "An hour, then until off, then off") { ToolHooks.say(awake.next()) }
                 if KeepAwake.hasLid {
                     pill(awake.lid ? "lid closed too" : "with lid closed", awake.lid ? "laptopcomputer.slash" : "laptopcomputer", on: awake.lid,

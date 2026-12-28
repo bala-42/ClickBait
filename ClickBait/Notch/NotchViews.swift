@@ -114,10 +114,6 @@ struct NotchView: View {
     let onTabChange: (NotchController.Model.Tab) -> Void
     let onCollapse: () -> Void
 
-    @Namespace private var art
-    /// The four squares' marks and their tabs' header badges: the one clicked flies to the
-    /// top left (user's idea, 2026-10-24), and back into its square on the way home.
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Open (or showing a HUD) on this display; the others draw folded.
@@ -125,6 +121,7 @@ struct NotchView: View {
         model.state == .collapsed && model.hud == nil || model.activeDisplay == nil || displayID == nil || model.activeDisplay == displayID
     }
     private var state: NotchPanel.State { isHere ? model.state : .collapsed }
+    private var counting: Bool { model.counts(on: displayID) }
     private var hud: (level: Double, muted: Bool, sky: Bool)? { isHere ? model.hud : nil }
 
     var body: some View {
@@ -132,22 +129,22 @@ struct NotchView: View {
         let prompter = (isHere ? NotchController.prompter : nil) ?? model.pageSize
         let stage = open && isHere && model.onStage, tools = stage && model.fan != nil
         let held = model.holding != nil && (displayID == nil || model.holding == displayID)
-        let look = NotchPanel.shape(state, notch: notch, activity: model.activity, hud: hud != nil,
+        let look = NotchPanel.shape(state, notch: notch, activity: counting, hud: hud != nil,
                                     shelf: model.tab == .shelf, settings: model.tab == .settings, mirror: model.tab == .mirror,
                                     chat: model.showsChat, prompter: prompter)
         let ear = CGFloat(NotchPanel.ear)
         let shape = NotchShape(ear: ear, bottom: CGFloat(look.radius))
         // The open size for this tab, whatever the state: the open content is laid out at it
         // once and keeps it while it fades out, so closing fades instead of cutting off.
-        let openLook = NotchPanel.shape(.expanded, notch: notch, activity: model.activity, hud: false,
+        let openLook = NotchPanel.shape(.expanded, notch: notch, activity: counting, hud: false,
                                         shelf: model.tab == .shelf, settings: model.tab == .settings, mirror: model.tab == .mirror,
                                         chat: model.showsChat, prompter: NotchController.prompter ?? model.pageSize)
         let openFrame = model.onStage ? CGSize(width: DeckLayout.housing, height: DeckLayout.size.height) : CGSize(width: CGFloat(openLook.width), height: CGFloat(openLook.height))
         // Folded with nothing to show: nothing at all, until the pointer is on it: then just the plain handle.
-        let resting = state == .collapsed && !model.activity && hud == nil && !held
+        let resting = state == .collapsed && !counting && hud == nil && !held
             && !(model.folding && (model.activeDisplay == nil || displayID == nil || model.activeDisplay == displayID))
         // Without a notch the folded handle is a slim glass pellet; with one, the notch itself.
-        let pellet = notch == nil && state == .collapsed && !model.activity && hud == nil && !model.folding
+        let pellet = notch == nil && state == .collapsed && !counting && hud == nil && !model.folding
         ZStack(alignment: .top) {
             // Solid almost at once, so the shape grows out of the handle instead of fading in
             // on the same spring (half-see-through for the first frames).
@@ -197,8 +194,8 @@ struct NotchView: View {
                     SkyWings(level: hud.level)
                 } else if let hud = hud {
                     HUDWings(level: hud.level, muted: hud.muted)
-                } else if model.activity {
-                    ActivityWings(music: music, art: art)
+                } else if counting {
+                    CountdownWings()
                         .transition(.opacity)
                 }
             }
@@ -231,7 +228,7 @@ struct NotchView: View {
         // One curve for the whole motion: growing or tab-changing springs, folding is that backwards.
         // (Width and height used to always take the opening spring, even while folding.)
         .animation(reduceMotion || StudioModel.shared.resizing ? nil : spring(open: state != .collapsed),
-                   value: Motion(state: state, tab: model.tab, tool: model.tool, width: look.width, height: look.height, activity: model.activity))
+                   value: Motion(state: state, tab: model.tab, tool: model.tool, width: look.width, height: look.height, activity: counting))
         // Outside every animation, so it simply appears where it is: the window grows as the pointer
         // comes near, and the handle slid along with it (user's report, 2026-12-26).
         .overlay(alignment: .top) {
@@ -239,7 +236,7 @@ struct NotchView: View {
         }
         .environment(\.notchLive, open && model.settled)
         .accessibilityElement(children: open ? .contain : .ignore)
-        .accessibilityLabel(open ? "Deckhand notch" : model.activity ? "Now playing: \(music.title)" : "Deckhand notch, closed")
+        .accessibilityLabel(open ? "Deckhand notch" : counting ? "Timer, \(NotchTimer.readout(NotchTimerClock.shared.shown(at: .now))) left" : "Deckhand notch, closed")
         .accessibilityHint(open ? "" : "Click to open")
         .accessibilityAddTraits(open ? [] : .isButton)
     }
@@ -283,31 +280,26 @@ struct GlassPellet: View {
     }
 }
 
-// MARK: - Closed, music playing
+// MARK: - Closed, counting down
 
-/// The artwork on the left wing, a visualizer on the right (GIF 1.6 s on).
-private struct ActivityWings: View {
-    let music: MusicBridge
-    let art: Namespace.ID
+/// Either side of the camera, never under it: what's running on the left, the time left on the right.
+private struct CountdownWings: View {
+    var clock = NotchTimerClock.shared
 
     var body: some View {
         HStack(spacing: 0) {
-            Group {
-                if music.artwork == nil {
-                    // No cover (a video without Internet Mode's thumbnail): the mark, not a ♪ tile.
-                    Mark(mood: .idle, size: 20)
-                } else {
-                    Artwork(music: music, corner: 5)
-                }
-            }
-                .matchedGeometryEffect(id: "art", in: art)
-                .frame(width: 22, height: 22)
-                .padding(.leading, 8)
+            Image(systemName: clock.mode == .pomodoro && clock.phase != .work ? "cup.and.saucer.fill" : "hourglass")
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: CGFloat(NotchPanel.activityWing))
             Spacer(minLength: 0)
-            Visualizer(playing: music.isPlaying && music.soundOut, color: Paper.chalk)
-                .frame(width: 18, height: 14)
-                .padding(.trailing, 12)
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                Text(clock.running ? NotchTimer.readout(clock.shown(at: context.date)) : "0:00")
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+            }
+            .fixedSize()
+            .frame(width: CGFloat(NotchPanel.activityWing))
         }
+        .foregroundStyle(MoodyLook.cream)
         .frame(maxHeight: .infinity)
     }
 }
@@ -386,6 +378,8 @@ private struct OpenNotch: View {
                     ZStack { if !model.sliding { card.transition(.opacity) } }
                         .animation(.easeOut(duration: 0.15), value: model.sliding)
                 }
+                    // Only from behind the card (user's ask, 2026-12-28); the panel's edge ends it.
+                    .background { if let color = model.backlight { Backlight(color: color, size: DeckLayout.card, corner: DeckLayout.corner) } }
                     .opacity(chatting ? 0 : 1)
                     .blur(radius: chatting && !reduceMotion ? 10 : 0)
                     .scaleEffect(chatting && !reduceMotion ? 1.05 : 1)

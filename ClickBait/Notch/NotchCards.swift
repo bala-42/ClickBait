@@ -460,6 +460,7 @@ struct CardChoice: View {
     let small: Bool
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(_ title: String, _ symbol: String, _ words: String, small: Bool = false, action: @escaping () -> Void) {
         (self.title, self.symbol, self.words, self.small, self.action) = (title, symbol, words, small, action)
@@ -471,13 +472,16 @@ struct CardChoice: View {
                 if small {
                     HStack(spacing: 8) {
                         Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(Paper.ink).frame(width: 24)
+                            .contentTransition(.symbolEffect(.replace))
                         VStack(alignment: .leading, spacing: 1) {
                             Text(title).font(.system(size: 16, weight: .bold))
                             Text(words).font(.system(size: 13)).foregroundStyle(Paper.soft)
                         }
                         .lineLimit(1).minimumScaleFactor(0.8)
+                        .contentTransition(reduceMotion ? .opacity : .numericText())
                     }
                     .padding(.horizontal, 12)
+                    .animation(Look.Motion.reveal, value: [symbol, title, words])
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
                         Image(systemName: symbol).font(.system(size: 28, weight: .medium)).foregroundStyle(Paper.ink).frame(height: 34)
@@ -526,7 +530,7 @@ struct LookupFront: View {
 struct MonitorFront: View {
     let model: NotchController.Model
     @State private var sampler = HealthSampler()
-    @State private var awake = KeepAwake.shared
+    var awake = KeepAwake.shared
 
     var body: some View {
         CardFront(label: "Mac health", title: "Everything in view", words: "How your Mac is doing, what fills it, and a window to keep an eye on.") {
@@ -534,11 +538,11 @@ struct MonitorFront: View {
             CardChoice("Storage", "internaldrive", sampler.disk.total > 0 ? "\(MacCleaner.size(sampler.disk.free)) free, see what fills the rest" : "What fills it, and what can go") { model.tool = .storage }
             CardChoice("Watch", "macwindow", "A window, or a part you snip") { model.tool = .watch }
             VStack(spacing: 12) {
-                CardChoice("Keep awake", awake.on ? "cup.and.saucer.fill" : "cup.and.saucer",
-                           awake.left.map { $0 == "awake" ? "Until turned off" : "\($0) left" } ?? "For an hour", small: KeepAwake.hasLid) { ToolHooks.say(awake.next()) }
+                // The words turn with the state (user's ask, 2026-12-28).
+                CardChoice(awake.on ? "Awake" : "Keep awake", awake.on ? "cup.and.saucer.fill" : "cup.and.saucer", awake.words, small: KeepAwake.hasLid) { ToolHooks.say(awake.next()) }
                 if KeepAwake.hasLid {
-                    CardChoice("Lid closed", awake.lid ? "laptopcomputer.slash" : "laptopcomputer",
-                               awake.lid ? "On, not in a bag" : "Stays awake", small: true) { Task { ToolHooks.say(await awake.toggleLid()) } }
+                    CardChoice(awake.lid ? "Stays awake" : "Lid closed", awake.lid ? "laptopcomputer.slash" : "laptopcomputer",
+                               awake.lid ? "Lid closed too" : "Mac sleeps", small: true) { Task { ToolHooks.say(await awake.toggleLid()) } }
                 }
             }
         }

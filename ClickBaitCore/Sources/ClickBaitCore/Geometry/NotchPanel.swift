@@ -70,9 +70,9 @@ public enum NotchPanel {
     // MARK: Layout — measured from the user's GIF (the design's source of truth, 2026-10-14):
     // 601 frames; its notch is 248 px = 185 pt, so 1 GIF px = 0.746 pt.
 
-    /// The music "live activity": the black grows this much each side of the notch, with the
-    /// artwork on the left wing and a visualizer on the right (GIF: 248 → 356 px).
-    public static let activityWing = 40.0
+    /// The countdown: the black grows this much each side of the camera, the hourglass on the left and
+    /// the time on the right, room for "3:00:00" (user's ask, 2026-12-28; 40 for the music wings it replaced).
+    public static let activityWing = 64.0
     /// The volume HUD's wings, each side of the notch while it shows: the speaker left, the
     /// percentage right, room for "100%" in the arcade font.
     public static let hudWing = 112.0
@@ -101,8 +101,8 @@ public enum NotchPanel {
     /// Without a notch: the folded handle, a slim pellet at the top centre of the screen (user's ask,
     /// 2026-12-25), and exactly where the pointer must be to open it. With one, the notch is the handle.
     public static let handleSize = (width: 140.0, height: 16.0)
-    /// Without a notch: the middle of the volume HUD and the music wings.
-    public static let pillSize = (width: 180.0, height: 26.0)
+    /// Without a notch: the countdown, and the height of the volume HUD's middle.
+    public static let pillSize = (width: 132.0, height: 26.0)
 
     /// Motion: the panel and its cards move as one, on one spring, and close along the same path
     /// (user's report, 2026-12-25: one after another, bouncing, was "choppy and staccato").

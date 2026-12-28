@@ -80,8 +80,6 @@ final class MusicBridge {
     @ObservationIgnored var spotifyArtworkAllowed: () -> Bool = { false }
     /// Whether a YouTube thumbnail may be downloaded now (Internet Mode on).
     @ObservationIgnored var youtubeArtworkAllowed: () -> Bool = { false }
-    /// Playing started or stopped, or the track changed (the notch's music wings follow it).
-    @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var artworkKey: String?
     /// The cover is a stand-in (macOS's small one, or a still): the real one replaces it once it may be downloaded.
@@ -261,7 +259,7 @@ final class MusicBridge {
         }
         if let position { self.position = position; positionAt = .now }
         // Music doesn't say where it is: ask, along with the artwork, when the track changes.
-        if changed || position == nil { refresh() } else { onChange?() }
+        if changed || position == nil { refresh() }
     }
 
     private func clear() {
@@ -274,7 +272,6 @@ final class MusicBridge {
         artwork = nil
         tint = nil
         artworkKey = nil
-        onChange?()
     }
 
     /// One read of what's playing (when the panel opens, a track changes, or an app starts or
@@ -314,7 +311,6 @@ final class MusicBridge {
                 Log.app.notice("Notch music: other app (\(other.app, privacy: .public), picture \(other.artwork != nil, privacy: .public))")
                 show(other)
                 checkSound(audible)
-                onChange?()
                 return
             }
             Log.app.notice("Notch music: \(String(describing: source), privacy: .public) (YouTube \(videoPlaying.map { $0 ? "playing" : "paused" } ?? "none", privacy: .public))")
@@ -327,7 +323,6 @@ final class MusicBridge {
                 if hasTrack || youtubeTab != nil || otherApp != nil || player != nil { clear() }
             }
             checkSound(audible)
-            onChange?()
         }
     }
 
@@ -471,7 +466,6 @@ final class MusicBridge {
             if key != artworkKey { showThumbnail(of: now) } else if artwork == nil { borrowCover(for: key) }
             if now.title != "YouTube", now.title != title { title = now.title }
         }
-        onChange?()
     }
 
     @ObservationIgnored private var following: Task<Void, Never>?

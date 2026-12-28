@@ -827,11 +827,21 @@ struct NotchDeckTests {
         let words = String(repeating: "The quick brown fox jumps over the lazy dog, then does it again. ", count: 30)
         let cards: [(String, ClipboardHistory.Entry, NSImage?)] = [
             ("picture", .init(picture: "a.png", at: day), picture), ("text", .init(text: words, at: day), nil),
+            ("colour", .init(text: "#F49DBB", at: day), nil), ("white", .init(text: "#FFFFFF", at: day), nil),
             ("file", .init(text: "Plan.png", files: ["/Users/me/Desktop/Plan for the garden.png"], at: day), picture),
         ]
         for (name, entry, image) in cards {
             #expect(entry.isWorthPreviewing)
-            let view = NSHostingView(rootView: CopyPreviewCard(entry: entry, image: image, most: most))
+            let card = CopyPreviewCard(entry: entry, image: image, most: most), size = NSHostingView(rootView: card).fittingSize
+            func morph(_ open: CGFloat) -> CopyMorphView { CopyMorphView(card: card, open: open, size: size, companion: CGPoint(x: 11, y: 11)) }
+            if name == "colour" {  // on its way out of the companion
+                let steps = HStack(alignment: .top, spacing: 24) { ForEach([0, 0.05, 0.12, 0.25, 0.5, 0.8, 1], id: \.self) { morph($0) } }
+                let strip = NSHostingView(rootView: steps.padding(24).background(.gray))
+                strip.frame = CGRect(origin: .zero, size: strip.fittingSize)
+                strip.layoutSubtreeIfNeeded()
+                try strip.sharpRep(scale: 1)?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "copied-morph.png"))
+            }
+            let view = NSHostingView(rootView: morph(1))
             view.frame = CGRect(origin: .zero, size: view.fittingSize)
             #expect(view.frame.width <= most.width + 24 && view.frame.height <= most.height + 80)
             view.layoutSubtreeIfNeeded()
@@ -839,6 +849,64 @@ struct NotchDeckTests {
             try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "copied-\(name).png"))
             let spot = try #require(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 3)?.usingColorSpace(.sRGB))
             #expect(image == nil || spot.blueComponent - spot.redComponent > 0.3)  // the picture itself is there
+        }
+    }
+
+    /// Start folds the notch, which stays a little open with the time; the alarm's light is behind the card only.
+    @Test func startingTheTimerFoldsToACountdown() throws {
+        let (notch, _) = try makeNotch(), clock = NotchTimerClock.shared, model = notch.model
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func save(_ rep: NSBitmapImageRep?, _ name: String) throws { try #require(rep).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "\(name).png")) }
+        defer { clock.reset(); clock.choose(.timer); model.backlight = nil }
+        clock.reset()
+        clock.choose(.stopwatch)
+        (model.state, model.tab, model.tool) = (.expanded, .toolbox, .kit(.timer))
+        clock.start()
+        #expect(model.state == .expanded && !model.activity)  // its page is where it's read
+        clock.choose(.timer)
+        clock.start()
+        #expect(model.state == .collapsed && model.activity)
+        model.notch = nil
+        try save(notch.snapshot(.collapsed, activity: true), "countdown-monitor")
+        model.notch = Rect(x: 0, y: 0, width: 185, height: 32)
+        try save(notch.snapshot(.collapsed, activity: true), "countdown-macbook")
+        clock.pause()
+        #expect(!model.activity)
+        model.backlight = NotchGlow.ruby
+        let lit = try #require(notch.snapshot(.expanded, tab: .toolbox, tool: .kit(.timer)))
+        try save(lit, "alarm-open")
+        func red(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+            let scale = CGFloat(lit.pixelsWide) / lit.size.width
+            guard let c = lit.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB) else { return 0 }
+            return c.redComponent - c.greenComponent
+        }
+        let middle = lit.size.width / 2
+        #expect(red(middle - DeckLayout.card.width / 2 - 10, 218) > 0.15)  // beside the card
+        #expect(red(middle - DeckLayout.housing / 2 - 12, 60) < 0.05)  // and nothing past its panel
+    }
+
+    /// The companion's own triangle at one end, the whole card at the other, and never a jump between.
+    @Test func theCompanionGrowsIntoTheCard() {
+        let companion = CGPoint(x: 11, y: 11), whole = CGRect(x: 0, y: 0, width: 240, height: 360)
+        func outline(_ open: CGFloat) -> CGRect {
+            let small = CGRect(x: companion.x - 8, y: companion.y - 8, width: 16, height: 16)
+            func mix(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * open }
+            let rect = CGRect(x: mix(small.minX, 0), y: mix(small.minY, 0), width: mix(16, 240), height: mix(16, 360))
+            return CopyOutline(rect: rect, open: open).path(in: .zero).boundingRect
+        }
+        let triangle = EquilateralTriangle().path(in: CGRect(x: -8, y: -8, width: 16, height: 16))
+            .applying(CGAffineTransform(rotationAngle: CompanionTriangle.restingAngle * .pi / 180)).boundingRect.offsetBy(dx: companion.x, dy: companion.y)
+        let start = outline(0), end = outline(1)
+        for (a, b) in [(start.minX, triangle.minX), (start.minY, triangle.minY), (start.maxX, triangle.maxX), (start.maxY, triangle.maxY)] { #expect(abs(a - b) < 0.5) }
+        for (a, b) in [(end.minX, whole.minX), (end.minY, whole.minY), (end.maxX, whole.maxX), (end.maxY, whole.maxY)] { #expect(abs(a - b) < 0.5) }
+        let corner = CopyOutline(rect: whole, open: 1).path(in: .zero)
+        #expect(corner.contains(CGPoint(x: 4.5, y: 4.5)) && !corner.contains(CGPoint(x: 2.5, y: 2.5)))  // round, not cut off
+        var last = start
+        for step in 1...100 {
+            let next = outline(CGFloat(step) / 100)
+            #expect(next.width > last.width && next.height > last.height && next.height - last.height < 8)
+            last = next
         }
     }
 
@@ -1048,7 +1116,9 @@ struct NotchDeckTests {
         defer { store.removePersistentDomain(forName: name) }
         func reopened() -> KeepAwake { let awake = KeepAwake(store: store); awake.resume(); return awake }
         let first = KeepAwake(store: store)
+        #expect(first.words == "For an hour")
         _ = first.next()
+        #expect(first.words == "60 min left")
         let end = try #require(first.endsAt)
         first.pause()
         #expect(!first.on)
@@ -1058,7 +1128,25 @@ struct NotchDeckTests {
         _ = second.next()  // until turned off
         second.pause()
         let third = reopened()
-        #expect(third.on && third.endsAt == nil)
+        #expect(third.on && third.endsAt == nil && third.words == "Until turned off")
+        // The front's two buttons, on and off, at their size there.
+        let pairs = HStack(spacing: 12) {
+            VStack(spacing: 12) {
+                CardChoice("Keep awake", "cup.and.saucer", "For an hour", small: true) {}
+                CardChoice("Lid closed", "laptopcomputer", "Mac sleeps", small: true) {}
+            }
+            .frame(width: 142)
+            VStack(spacing: 12) {
+                CardChoice("Awake", "cup.and.saucer.fill", third.words, small: true) {}
+                CardChoice("Stays awake", "laptopcomputer.slash", "Lid closed too", small: true) {}
+            }
+            .frame(width: 142)
+        }
+        let view = NSHostingView(rootView: pairs.frame(height: 150).padding(12).background(NotchController.Model.Tab.monitor.note))
+        view.appearance = NSAppearance(named: .aqua)
+        view.frame = CGRect(origin: .zero, size: view.fittingSize)
+        view.layoutSubtreeIfNeeded()
+        try view.sharpRep()?.representation(using: .png, properties: [:])?.write(to: FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch/awake-buttons.png"))
         _ = third.next()  // off
         #expect(!reopened().on)
         store.set(Date.now.addingTimeInterval(-5), forKey: "keepAwakeUntil")

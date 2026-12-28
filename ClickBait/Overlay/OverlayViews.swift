@@ -46,7 +46,7 @@ struct CompanionTriangle: View {
     var flightScale: CGFloat = 1
     nonisolated static let size: CGFloat = 16
     /// Up-left, at the cursor (Clicky's −35°; was −45°).
-    static let restingAngle: Double = -35
+    nonisolated static let restingAngle: Double = -35
     /// Solid colour glow, radius 8 (was opacity 0.6, radius 4); the pulse swells it 4 pt more.
     static let glowOpacity = 1.0
     static let glowRadius: CGFloat = 8
