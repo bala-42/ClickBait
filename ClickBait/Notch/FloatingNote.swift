@@ -68,11 +68,16 @@ struct FloatingNoteView: View {
             }
             .padding(.leading, 12).padding(.trailing, 4)
             .frame(height: 28)
-            .background(NotchController.Model.Tab.shelf.note)
+            .background(Color(hex: 0xF3D650))
             NoteTextView(note: note) { _ in }.padding(.top, 4)
         }
         .foregroundStyle(Paper.ink)
-        .background(LinedPage.sheet)
+        // A Post-it's yellow with the cards' grain, over the strip too (user's ask, 2026-12-29).
+        .background(Color(hex: 0xFCEB7C))
+        .overlay {
+            // Tiled: the note can be made larger than the grain's sheet.
+            if let sheet = PaperGrain.sheet { Image(decorative: sheet, scale: 2).resizable(resizingMode: .tile).allowsHitTesting(false) }
+        }
         .environment(\.colorScheme, .light)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
