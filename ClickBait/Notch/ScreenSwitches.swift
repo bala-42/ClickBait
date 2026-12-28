@@ -11,9 +11,13 @@ final class ScreenSwitches {
     private(set) var spotlight = false
     /// Spotlight is on its way: the next window clicked is the one.
     private(set) var choosing = false
-    /// The companion's words while a window is chosen, and once it is (set by the app delegate).
+    /// The companion's words while a window is chosen, and at each window Spotlight moves to (set by the app delegate).
     @ObservationIgnored var onChoosing: (Bool) -> Void = { _ in }
-    @ObservationIgnored var onChosen: () -> Void = {}
+    @ObservationIgnored var onLit: () -> Void = {}
+    /// The pointer rests on a dimmed window, one click from being the lit one; false when it leaves.
+    @ObservationIgnored var onAiming: (Bool) -> Void = { _ in }
+    @ObservationIgnored private var pointed: CGWindowID?
+    @ObservationIgnored private var aiming = false
     @ObservationIgnored private var clicks: Any?
     @ObservationIgnored private var givingUp: Task<Void, Never>?
     private(set) var keyLight = false
@@ -22,6 +26,8 @@ final class ScreenSwitches {
     @ObservationIgnored private var lights: [NSPanel] = []
     /// The window the dimming is under now.
     @ObservationIgnored private var lit: CGWindowID?
+    /// The last window "locked in" was said for.
+    @ObservationIgnored private var said: CGWindowID?
     @ObservationIgnored private var follower: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var putAway: [NSRunningApplication] = []
@@ -31,14 +37,16 @@ final class ScreenSwitches {
 
     // MARK: Spotlight
 
-    /// How long a click is waited for, and the pill asking for it shows.
-    static let choosingTime = Duration.seconds(120)
+    /// How long a click is waited for.
+    private static let choosingTime = Duration.seconds(30)
 
     /// Off, or on once a window is clicked (user's ask, 2026-12-28).
     func toggleSpotlight() {
         if choosing { return stopChoosing() }
         guard spotlight else { return choose() }
         spotlight = false
+        said = nil
+        aim(at: nil)
         follower?.cancel()
         Self.close(dims)
         dims = []
@@ -57,7 +65,6 @@ final class ScreenSwitches {
                 Task {
                     try? await Task.sleep(for: .milliseconds(150))  // the click brings its window forward first
                     self.startSpotlight()
-                    self.onChosen()
                 }
             }
         }
@@ -106,12 +113,41 @@ final class ScreenSwitches {
     private func follow() {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         let front = Self.front(in: list, app: NSWorkspace.shared.frontmostApplication?.processIdentifier, own: getpid())?.window
+        let under = NSEvent.pressedMouseButtons == 0 ? NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) : 0
+        aim(at: Self.dimmed(CGWindowID(clamping: under), behind: front, in: list, own: getpid()))
         guard front != lit else { return }
         lit = front
         for dim in dims {
             if let front { dim.order(.below, relativeTo: Int(front)) }
             Self.fade(dim, to: front == nil ? 0 : 1)
         }
+        moved(to: front)
+    }
+
+    /// Said at every switch (user's ask, 2026-12-28), not on coming back to the same window from the desktop.
+    func moved(to window: CGWindowID?) {
+        guard let window, window != said else { return }
+        said = window
+        onLit()
+    }
+
+    /// The window under the pointer at each look: resting on one, a look apart, counts, not passing over it.
+    func aim(at window: CGWindowID?) {
+        if window != pointed {
+            pointed = window
+            if aiming { aiming = false; onAiming(false) }
+        } else if window != nil, !aiming {
+            aiming = true
+            onAiming(true)
+        }
+    }
+
+    /// `window` if it's another app window behind the lit one, so under the dimming.
+    static func dimmed(_ window: CGWindowID, behind lit: CGWindowID?, in list: [[String: Any]], own: pid_t) -> CGWindowID? {
+        guard let lit, let front = list.firstIndex(where: { $0[kCGWindowNumber as String] as? CGWindowID == lit }) else { return nil }
+        return list[(front + 1)...].contains {
+            $0[kCGWindowNumber as String] as? CGWindowID == window && $0[kCGWindowLayer as String] as? Int == 0 && $0[kCGWindowOwnerPID as String] as? pid_t != own
+        } ? window : nil
     }
 
     /// The window in use and its app, from the window list (front to back). With Deckhand in front, the top one;

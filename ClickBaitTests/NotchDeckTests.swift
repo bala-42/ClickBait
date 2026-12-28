@@ -777,6 +777,10 @@ struct NotchDeckTests {
         #expect(ScreenSwitches.front(in: list, app: 8, own: 9)?.window == 5)
         #expect(ScreenSwitches.front(in: list, app: 9, own: 9)?.app == 7)  // Deckhand in front: the top one
         #expect(ScreenSwitches.front(in: list, app: 6, own: 9) == nil)  // the desktop: nothing lit
+        #expect(ScreenSwitches.dimmed(5, behind: 4, in: list, own: 9) == 5)
+        #expect(ScreenSwitches.dimmed(3, behind: 4, in: list, own: 9) == nil)  // in front of it
+        #expect(ScreenSwitches.dimmed(4, behind: 4, in: list, own: 9) == nil)
+        #expect(ScreenSwitches.dimmed(5, behind: nil, in: list, own: 9) == nil)
     }
 
     /// Spotlight waits for a window first; the switch again calls it off, with nothing dimmed.
@@ -789,6 +793,82 @@ struct NotchDeckTests {
         screen.toggleSpotlight()
         #expect(!screen.choosing && !screen.spotlight)
         #expect(said == [true, false])
+        var lit = 0
+        screen.onLit = { lit += 1 }
+        for window: CGWindowID? in [1, 1, nil, 1, 2, 1] { screen.moved(to: window) }
+        #expect(lit == 3)  // each switch, not the desktop and back
+        said = []
+        screen.onAiming = { said.append($0) }
+        for window: CGWindowID? in [4, 5, 5, 5, nil, 5] { screen.aim(at: window) }
+        #expect(said == [true, false])  // once it rests there, not in passing
+    }
+
+    /// Clipboard's larger look: a screenshot fits, a small picture isn't blown up, short words don't need one.
+    @Test func copiedThingsPreviewLarger() throws {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982), most = CopyPreview.most(on: screen)
+        #expect(CopyPreviewCard.size(of: CGSize(width: 1512, height: 982), most: most) == CGSize(width: 680, height: 442))
+        #expect(CopyPreviewCard.size(of: CGSize(width: 400, height: 1360), most: most) == CGSize(width: 144, height: 491))
+        #expect(CopyPreviewCard.size(of: CGSize(width: 64, height: 64), most: most) == CGSize(width: 64, height: 64))
+        // By the pointer, never under it, and all on the screen, from anywhere in the notch's list.
+        for x in stride(from: 456.0, through: 1056, by: 50) {
+            for y in stride(from: 560.0, through: 940, by: 38) {
+                let card = CopyPreview.place(CGSize(width: 704, height: 536), at: CGPoint(x: x, y: y), on: screen)
+                #expect(screen.contains(card) && !card.contains(CGPoint(x: x, y: y)))
+            }
+        }
+        let day = Date.now.addingTimeInterval(-300)
+        #expect(!ClipboardHistory.Entry(text: "hello", at: day).isWorthPreviewing)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let drawn = NSImage(size: NSSize(width: 1512, height: 982), flipped: false) { NSColor.systemTeal.setFill(); $0.fill(); return true }
+        let tiff = try #require(drawn.tiffRepresentation)
+        let png = try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
+        let picture = try #require(NSImage(data: png))  // as the history keeps it
+        let words = String(repeating: "The quick brown fox jumps over the lazy dog, then does it again. ", count: 30)
+        let cards: [(String, ClipboardHistory.Entry, NSImage?)] = [
+            ("picture", .init(picture: "a.png", at: day), picture), ("text", .init(text: words, at: day), nil),
+            ("file", .init(text: "Plan.png", files: ["/Users/me/Desktop/Plan for the garden.png"], at: day), picture),
+        ]
+        for (name, entry, image) in cards {
+            #expect(entry.isWorthPreviewing)
+            let view = NSHostingView(rootView: CopyPreviewCard(entry: entry, image: image, most: most))
+            view.frame = CGRect(origin: .zero, size: view.fittingSize)
+            #expect(view.frame.width <= most.width + 24 && view.frame.height <= most.height + 80)
+            view.layoutSubtreeIfNeeded()
+            let rep = try #require(view.sharpRep())
+            try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "copied-\(name).png"))
+            let spot = try #require(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 3)?.usingColorSpace(.sRGB))
+            #expect(image == nil || spot.blueComponent - spot.redComponent > 0.3)  // the picture itself is there
+        }
+    }
+
+    /// The same thing is never in the list twice, whoever puts it back on the clipboard (user's report, 2026-12-28).
+    @Test func copyingFromTheClipboardAddsNothing() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "clipboard-\(UUID())"), board = NSPasteboard(name: .init("clipboard-\(UUID())"))
+        defer { try? FileManager.default.removeItem(at: folder); board.releaseGlobally() }
+        let history = ClipboardHistory(folder: folder, board: board)
+        func copied(_ things: [any NSPasteboardWriting]) { board.clearContents(); board.writeObjects(things); history.check() }
+        func drawn(_ color: NSColor) -> NSImage { NSImage(size: NSSize(width: 60, height: 40), flipped: false) { color.setFill(); $0.fill(); return true } }
+        copied([drawn(.systemTeal)])
+        copied(["one" as NSString])
+        copied([URL(fileURLWithPath: "/tmp/one") as NSURL])
+        copied([drawn(.systemPink)])
+        let before = history.entries
+        #expect(before.count == 4)
+        for entry in before {
+            let now = history.entries
+            history.copy(entry)
+            history.check()
+            #expect(history.entries == now)
+            // Dictation and ⌥⌘ borrow the clipboard and put back what was there.
+            let saved = (board.pasteboardItems ?? []).map { item in item.types.compactMap { type in item.data(forType: type).map { (type, $0) } } }
+            copied(saved.map { parts in
+                let item = NSPasteboardItem()
+                for (type, data) in parts { item.setData(data, forType: type) }
+                return item
+            })
+            #expect(Set(history.entries.map(\.id)) == Set(before.map(\.id)))
+        }
     }
 
     /// Typing, the keys and the menus agree, and money waits for its rates.
@@ -830,13 +910,22 @@ struct NotchDeckTests {
         units.text = "$20 in eur"
         #expect(units.kind == .currency && units.answer == nil && !units.fetching)  // Internet Mode is off: nothing's asked for
         try picture("no-rates")
-        let table = #"{"base":"EUR","date":"DAY","rates":{"USD":1.0695,"GBP":0.83718,"JPY":173.21,"INR":99.3505,"SGD":1.3894,"AUD":1.6412,"CAD":1.5362,"CHF":0.9249}}"#
-        for (name, days) in [("old", 20.0), ("money", 1)] {
+        let table = "[" + ["USD": 1.0695, "GBP": 0.83718, "JPY": 173.21, "INR": 99.3505, "SGD": 1.3894, "AUD": 1.6412, "CAD": 1.5362, "CHF": 0.9249]
+            .map { #"{"date":"DAY","base":"EUR","quote":"\#($0)","rate":\#($1)}"# }.joined(separator: ",") + "]"
+        for (name, days) in [("old", 20.0), ("money", 1), ("live", 0)] {
             let day = Date.now.addingTimeInterval(-days * 86_400).formatted(.iso8601.year().month().day())
             units.keep(try #require(ExchangeRates(answer: Data(table.replacingOccurrences(of: "DAY", with: day).utf8))))
             #expect(units.answer.map { abs($0 - 18.70) < 0.01 } == true && units.rates?.isOld() == (name == "old"))
+            if name == "live" {
+                try #require(units.rates?.isFresh() == true)  // so nothing is asked for
+                var told = 0
+                units.internet?.onTurnOn = { told += 1 }
+                for _ in 0..<3 { units.internet?.toggle() }  // on, off, on
+                #expect(told == 2)
+            }
             try picture(name)
         }
+        #expect(!units.fetching)
         #expect(UnitsModel(file: kept).rates == units.rates)  // there after a restart
         // Every key is found where it's drawn.
         #expect(UnitsMachine.kind(at: .zero) == nil)

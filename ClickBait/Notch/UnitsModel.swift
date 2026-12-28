@@ -75,9 +75,10 @@ final class UnitsModel {
         ToolHooks.say("copied to Clipboard")
     }
 
-    /// The whole table, once a day, only with Internet Mode on: nothing about the amount or the currencies goes out.
-    func refresh() {
-        guard kind == .currency, let internet, internet.isOn, !fetching, rates?.isToday() != true, let address = ExchangeRates.address else { return }
+    /// The whole table, only with Internet Mode on: nothing about the amount or the currencies goes out.
+    /// `always`: Internet Mode was just switched on (user's ask, 2026-12-28); else for money, and not twice in an hour.
+    func refresh(always: Bool = false) {
+        guard always || (kind == .currency && rates?.isFresh() != true), let internet, internet.isOn, !fetching, let address = ExchangeRates.address else { return }
         (fetching, failed) = (true, false)
         internet.record("exchange rates (frankfurter.dev)")
         Task {

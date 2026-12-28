@@ -135,28 +135,29 @@ public struct MeasureUnit: Hashable, Sendable {
 
 /// The day's central bank rates, one table for every currency, so asking for it says nothing about what's looked at.
 public struct ExchangeRates: Codable, Equatable, Sendable {
-    /// The bank's date, "2026-12-24": weekends and holidays have none of their own.
+    /// The dollar's, "2026-12-28".
     public let date: String
     /// Of each for one euro.
     public let rates: [String: Double]
     public let fetched: Date
 
-    public static let address = URL(string: "https://api.frankfurter.dev/v1/latest?base=EUR")
+    /// Many central banks' together: v1 is the European one's alone, which stood still from 24 to 28 December 2026.
+    public static let address = URL(string: "https://api.frankfurter.dev/v2/rates?base=EUR")
 
     /// Frankfurter's answer; nil if it isn't one.
     public init?(answer: Data, fetched: Date = .now) {
-        struct Answer: Decodable { let base: String, date: String, rates: [String: Double] }
-        guard let answer = try? JSONDecoder().decode(Answer.self, from: answer), answer.base == "EUR", Self.day(answer.date) != nil else { return nil }
-        let good = answer.rates.filter { MeasureUnit.currencies.contains($0.key) && $0.value.isFinite && $0.value > 0 }
-        guard good["USD"] != nil else { return nil }
-        (date, rates, self.fetched) = (answer.date, good.merging(["EUR": 1]) { $1 }, fetched)
+        struct Row: Decodable { let base: String, quote: String, date: String, rate: Double }
+        guard let rows = try? JSONDecoder().decode([Row].self, from: answer) else { return nil }
+        let good = rows.filter { $0.base == "EUR" && MeasureUnit.currencies.contains($0.quote) && $0.rate.isFinite && $0.rate > 0 }
+        guard let dollar = good.first(where: { $0.quote == "USD" }), Self.day(dollar.date) != nil else { return nil }
+        (date, rates, self.fetched) = (dollar.date, Dictionary(good.map { ($0.quote, $0.rate) }) { $1 }.merging(["EUR": 1]) { $1 }, fetched)
     }
 
     public var day: Date? { Self.day(date) }
     /// More than a week old: said out loud.
     public func isOld(now: Date = .now) -> Bool { day.map { now.timeIntervalSince($0) > 8 * 86_400 } ?? true }
-    /// Asked for already today.
-    public func isToday(now: Date = .now, calendar: Calendar = .current) -> Bool { calendar.isDate(fetched, inSameDayAs: now) }
+    /// Asked for in the last hour.
+    public func isFresh(now: Date = .now) -> Bool { abs(now.timeIntervalSince(fetched)) < 3600 }
 
     private static func day(_ text: String) -> Date? { try? Date(text, strategy: .iso8601.year().month().day()) }
 }

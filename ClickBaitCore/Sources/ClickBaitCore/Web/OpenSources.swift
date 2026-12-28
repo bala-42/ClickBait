@@ -65,8 +65,8 @@ enum OpenSources {
             return document("Weather in \(name)", "https://open-meteo.com/", "Weather in \(name). \(text)")
         case .currency:
             let codes = currencies(in: query)
-            guard codes.count > 1, let found = await json("https://api.frankfurter.dev/v1/latest", [("base", codes[0]), ("symbols", codes[1])]) as? [String: Any],
-                  let rate = (found["rates"] as? [String: Any])?[codes[1]] as? Double, let date = found["date"] as? String else { return [] }
+            guard codes.count > 1, let found = await json("https://api.frankfurter.dev/v2/rates", [("base", codes[0]), ("quotes", codes[1])]) as? [[String: Any]],
+                  let rate = found.first?["rate"] as? Double, let date = found.first?["date"] as? String else { return [] }
             return document("\(codes[0]) to \(codes[1])", "https://frankfurter.dev/", "1 \(codes[0]) = \(rate) \(codes[1]) on \(date) (central bank reference rate; banks and card companies charge more).")
         case .wiktionary:
             let word = subject(query, without: "define|definition|meaning|etymology|synonyms?|word|english|what|does|mean|the|of|a").lowercased().replacingOccurrences(of: " ", with: "_")

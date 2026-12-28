@@ -18,8 +18,7 @@ struct UnitsPage: View {
                     noRates
                 } else {
                     more
-                    Spacer(minLength: 0)
-                    foot
+                    foot.frame(maxHeight: .infinity, alignment: .bottom)
                 }
             }
         }
@@ -32,7 +31,6 @@ struct UnitsPage: View {
                 typing = true
             }
         }
-        .onChange(of: units.internet?.isOn) { units.refresh() }
     }
 
     private var machine: some View {
@@ -117,8 +115,13 @@ struct UnitsPage: View {
     private var more: some View {
         let also = units.also
         return VStack(alignment: .leading, spacing: 4) {
-            Text("also equals").font(.system(size: 12, weight: .medium)).foregroundStyle(Paper.soft)
-                .opacity(also.isEmpty ? 0 : 1)
+            HStack(spacing: 8) {
+                Text("also equals").font(.system(size: 12, weight: .medium)).foregroundStyle(Paper.soft)
+                    .opacity(also.isEmpty ? 0 : 1)
+                Spacer(minLength: 0)
+                if money, let internet = units.internet { live(internet) }
+            }
+            .frame(height: 24)  // the same for every kind, so the tiles don't move
             Grid(horizontalSpacing: 8, verticalSpacing: 4) {
                 ForEach([0, 3], id: \.self) { row in
                     GridRow {
@@ -129,7 +132,25 @@ struct UnitsPage: View {
                 }
             }
         }
-        .padding(.top, 2)
+    }
+
+    /// Internet Mode, on for the day's rates (user's ask, 2026-12-28).
+    private func live(_ internet: InternetMode) -> some View {
+        Button { internet.toggle(); typing = true } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "globe").font(.system(size: 12, weight: .medium)).offset(y: -0.5)  // it lands a pixel low
+                Text("live rates").font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(internet.isOn ? Color(hex: 0xFDE4DF) : Paper.ink)
+            .padding(.horizontal, 8).frame(height: 24)
+            .background { if internet.isOn { Capsule().fill(Paper.ink) } else { Capsule().strokeBorder(Paper.ink.opacity(0.4), lineWidth: 1) } }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PlayerPressStyle())
+        .help(internet.isOn ? "Turn Internet Mode off: the saved rates stay" : "Turn on Internet Mode for the day's rates")
+        .accessibilityLabel("Live rates")
+        .accessibilityValue(internet.isOn ? "On" : "Off")
+        .accessibilityHint("Turns Internet Mode on or off")
     }
 
     private func tile(_ unit: MeasureUnit, _ value: Double) -> some View {
@@ -153,7 +174,7 @@ struct UnitsPage: View {
     /// Money before its first rates.
     private var noRates: some View {
         VStack(spacing: 4) {
-            Text(units.fetching ? "Getting today's rates…" : units.failed ? "Couldn't get the rates" : "Money needs its rates first").font(.system(size: 15, weight: .bold))
+            Text(units.fetching ? "Getting the latest rates…" : units.failed ? "Couldn't get the rates" : "Money needs its rates first").font(.system(size: 15, weight: .bold))
             Text("They're saved on this Mac, so they work offline after that.")
                 .font(.system(size: 13)).foregroundStyle(Paper.soft).multilineTextAlignment(.center)
             if !units.fetching { getRates.padding(.top, 4) }
@@ -163,7 +184,7 @@ struct UnitsPage: View {
         .paperPanel(Color.white.opacity(0.45), corner: 14)
     }
 
-    /// The only thing here that turns Internet Mode on is this button.
+    /// Internet Mode is only turned on here by this button or `live`'s.
     @ViewBuilder private var getRates: some View {
         if let internet = units.internet, !internet.isOn {
             Button("Turn on Internet Mode") { if !internet.isOn { internet.toggle() } }.buttonStyle(PaperButtonStyle(compact: true))
@@ -180,7 +201,7 @@ struct UnitsPage: View {
                     .fontWeight(old ? .bold : .regular)
                     .foregroundStyle(old ? Paper.ink : Paper.soft)
                 Spacer(minLength: 0)
-                if old || units.failed { getRates } else { copyHint }
+                if units.failed, units.internet?.isOn == true { getRates } else { copyHint }
             } else {
                 copyHint
                 Spacer(minLength: 0)
@@ -194,7 +215,7 @@ struct UnitsPage: View {
     private var copyHint: some View { Text("click on the number to copy.").foregroundStyle(Paper.soft) }
 
     private var rateWords: String {
-        if units.fetching { return "getting today's rates…" }
+        if units.fetching { return "getting the latest rates…" }
         guard let day = units.rates?.day else { return "" }
         let date = day.formatted(.dateTime.day().month(.abbreviated).locale(.current))
         return units.failed ? "rates from \(date), no newer ones" : "rates from \(date)"

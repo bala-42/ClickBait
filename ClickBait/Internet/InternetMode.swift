@@ -14,12 +14,15 @@ final class InternetMode {
     private(set) var recent: [String] = []
 
     @ObservationIgnored var onChange: (() -> Void)?
+    /// Switched on, from wherever.
+    @ObservationIgnored var onTurnOn: (() -> Void)?
 
     func toggle() {
         isOn.toggle()
         if !isOn { recent.removeAll() }
         Log.app.notice("Internet Mode \(self.isOn ? "on 🌐" : "off 🔒", privacy: .public)")
         onChange?()
+        if isOn { onTurnOn?() }
     }
 
     func record(_ lookup: String) {

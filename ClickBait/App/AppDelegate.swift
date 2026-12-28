@@ -277,6 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         notchChat.model.internet = settings.internet
         UnitsModel.shared.internet = settings.internet
+        settings.internet.onTurnOn = { UnitsModel.shared.refresh(always: true) }
         notchChat.lookUp = { [settings] question, earlier, reason in
             await AskCoordinator.lookUp(question: question, earlier: earlier, reason: reason, provider: settings.makeProvider(), settings: settings)
         }
@@ -396,6 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.onNotice = { [weak self] notice in self?.showAgentNotice(notice) }
         wireGallery()
         ClipboardHistory.shared.start()
+        CopyPreview.shared.overlay = overlay
         // The timer bubble's countdown or Pomodoro phase ended: a pill by the cursor.
         NotchTimerClock.shared.onFinish = { [weak self] text, alarm in
             guard let self else { return }
@@ -1256,9 +1258,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ScreenSwitches.shared.onChoosing = { [weak self] on in
             guard on else { self?.overlay.clearShortAnswer(); return }
             self?.notch.makeRoom()
-            self?.overlay.showReadyNote("click the window to focus on", for: ScreenSwitches.choosingTime)
+            self?.overlay.showReadyNote("click the window to focus on", for: .seconds(3))
         }
-        ScreenSwitches.shared.onChosen = { [weak self] in self?.overlay.showJobResult("locked in", tone: .action, force: true, for: .seconds(2)) }
+        // Not over an answer, or while presenting.
+        ScreenSwitches.shared.onLit = { [weak self] in
+            guard !ScreenSwitches.shared.presenting else { return }
+            self?.overlay.showHoverHint(nil)
+            self?.overlay.showJobResult("locked in", tone: .action, for: .seconds(1.2))
+        }
+        ScreenSwitches.shared.onAiming = { [weak self] on in
+            self?.overlay.showHoverHint(on && !ScreenSwitches.shared.presenting ? "click the window to focus on" : nil, for: .seconds(1.5))
+        }
         ToolHooks.capture = { [weak self] tool in
             guard let self else { return }
             notch.makeRoom()

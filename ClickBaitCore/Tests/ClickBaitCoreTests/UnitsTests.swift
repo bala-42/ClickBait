@@ -5,7 +5,7 @@ import Testing
 
 struct UnitsTests {
     let us = Locale(identifier: "en_US"), uk = Locale(identifier: "en_GB"), german = Locale(identifier: "de_DE")
-    let rates = ExchangeRates(answer: Data(#"{"amount":1.0,"base":"EUR","date":"2026-12-24","rates":{"USD":1.0695,"GBP":0.83718,"JPY":173.21,"XXX":9,"INR":-1}}"#.utf8))
+    let rates = ExchangeRates(answer: Data(#"[{"date":"2026-12-23","base":"EUR","quote":"GBP","rate":0.83718},{"date":"2026-12-24","base":"EUR","quote":"USD","rate":1.0695},{"date":"2026-12-24","base":"EUR","quote":"JPY","rate":173.21},{"date":"2026-12-24","base":"EUR","quote":"XXX","rate":9},{"date":"2026-12-24","base":"EUR","quote":"INR","rate":-1}]"#.utf8))
 
     private func said(_ text: String, _ locale: Locale? = nil) -> String? {
         guard let phrase = UnitPhrase(text, locale: locale ?? us) else { return nil }
@@ -64,8 +64,8 @@ struct UnitsTests {
         #expect(try JSONDecoder().decode(ExchangeRates.self, from: JSONEncoder().encode(rates)) == rates)
         let day = try #require(rates.day)
         #expect(!rates.isOld(now: day + 7 * 86_400) && rates.isOld(now: day + 9 * 86_400))
-        #expect(rates.isToday() && !rates.isToday(now: .now + 2 * 86_400))
-        #expect(ExchangeRates(answer: Data("<html>".utf8)) == nil && ExchangeRates(answer: Data(#"{"base":"EUR","date":"soon","rates":{"USD":1}}"#.utf8)) == nil)
+        #expect(rates.isFresh() && !rates.isFresh(now: .now + 2 * 3600) && rates.date == "2026-12-24")
+        #expect(ExchangeRates(answer: Data("<html>".utf8)) == nil && ExchangeRates(answer: Data(#"[{"date":"soon","base":"EUR","quote":"USD","rate":1}]"#.utf8)) == nil)
     }
 
     @Test func theMachineIsDrawnInsideItsBoxAndFoundUnderThePointer() {

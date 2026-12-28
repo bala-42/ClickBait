@@ -176,13 +176,13 @@ final class OverlayController {
 
     /// A hover hint by the companion ("take me there!" over the notch's cover), only while
     /// it has nothing else to say; nil takes it away again, if it's still showing.
-    func showHoverHint(_ text: String?) {
+    func showHoverHint(_ text: String?, for time: Duration = .seconds(6)) {
         if let text {
             guard model.bubble == .idle, !isGuiding, !model.isSnipping, !model.isTutoring else { return }
             setCompanionHidden(false)
             stickyNote = false
             model.bubble = .answer(text)
-            scheduleDismiss(after: .seconds(6))
+            scheduleDismiss(after: time)
         } else if case .answer(let shown) = model.bubble, shown == hoverHintShown {
             model.bubble = .idle
         }

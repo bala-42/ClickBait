@@ -1348,6 +1348,7 @@ struct InternetSwitch: View {
     private func words(_ text: String, _ symbol: String) -> some View {
         HStack(spacing: 4) {
             Image(systemName: symbol).font(.system(size: 12, weight: .bold))
+                .offset(y: symbol == "globe" ? -0.5 : 0)  // it lands a pixel low in its line
             Text(text).font(.system(size: 12, weight: .semibold))
         }
     }
