@@ -111,3 +111,36 @@ https://creativecommons.org/licenses/by/4.0/).
 
 `ClickBait/Sounds` holds recordings from Kenney's Casino Audio and RPG Audio packs (https://www.kenney.nl), public domain under
 CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/), trimmed, softened and mixed with a low tap made for Deckhand. The bubble sounds are made in Deckhand's own code.
+
+## Typewriter sound
+
+`ClickBait/Sounds/typewriter-1.wav` to `typewriter-4.wav` are cut from "WWS Typewriter" by Work With Sounds / Konrad Gutkowski
+(https://commons.wikimedia.org/wiki/File:WWS_Typewriter.ogg), licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: four key strikes cut out, faded at the ends, made mono and equally loud.
+
+## Hairline
+
+The isometric drawing maths and the way the keys sink in Units (`Isometric`, `UnitsMachine`) are adapted from Hairline (https://github.com/lucasmarkes/hairline, commit 034f4bf), moved to Swift and changed by the ClickBait contributors from 2026-12-28.
+
+```
+MIT License
+
+Copyright (c) 2026 Lucas Marques
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

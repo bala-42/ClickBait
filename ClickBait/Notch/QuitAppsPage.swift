@@ -21,7 +21,7 @@ struct QuitAppsPage: View {
             if apps.isEmpty {
                 EmptyNote(symbol: "checkmark.circle", title: "Nothing else is open", words: "Apps you open show here, to quit one or all at once.")
             } else {
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     ScrollView { VStack(spacing: 4) { ForEach(apps, id: \.processIdentifier) { row($0) } } }
                     Group {
                         if let asking {
@@ -55,7 +55,7 @@ struct QuitAppsPage: View {
     }
 
     private func row(_ app: NSRunningApplication) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             if let icon = app.icon { Image(nsImage: icon).resizable().frame(width: 22, height: 22).accessibilityHidden(true) }
             Text(app.localizedName ?? "App").lineLimit(1)
             if app.processIdentifier == front { Text("In front").foregroundStyle(NotchPalette.secondary) }

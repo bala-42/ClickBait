@@ -34,7 +34,6 @@ struct NotchVolumePage: View {
                 Text(problem).font(.system(size: 12)).foregroundStyle(CompanionTone.problem).lineLimit(2)
             }
         }
-        .padding(.horizontal, 12)
         .task {
             while !Task.isCancelled {
                 mixer.refresh()
@@ -66,7 +65,7 @@ struct NotchVolumePage: View {
             }
         }
         .foregroundStyle(NotchPalette.text)
-        .frame(height: 244)
+        .frame(maxHeight: .infinity)
     }
 
     private func appColumn(_ app: SystemAudio.PlayingApp) -> some View {

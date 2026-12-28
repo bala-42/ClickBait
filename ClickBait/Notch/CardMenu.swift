@@ -28,7 +28,7 @@ struct CardMenu<Face: View>: View {
     var body: some View {
         Button { open.toggle() } label: {
             if pill {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     face().lineLimit(1)
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).rotationEffect(.degrees(isOpen ? 180 : 0))
                 }
@@ -80,7 +80,8 @@ struct CardMenuList: View {
     @Environment(\.menuTint) private var tint
 
     static let ink = Color(hex: 0x141518)
-    static let row: CGFloat = 28, line: CGFloat = 9, edge: CGFloat = 6
+    /// `edge` and a row's own 8 make 12, the button's: its words sit right under the button's.
+    static let row: CGFloat = 28, line: CGFloat = 9, edge: CGFloat = 4, gap: CGFloat = 4
     static let widths: ClosedRange<CGFloat> = 130...280
     /// Closes the one that's open, for Esc.
     @MainActor static var close: (() -> Void)?
@@ -106,16 +107,16 @@ struct CardMenuList: View {
     var width: CGFloat {
         let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
         let longest = rows.map { ($0.title as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
-        return min(max(longest.rounded(.up) + 62, Self.widths.lowerBound), Self.widths.upperBound)
+        return min(max(longest.rounded(.up) + 56, Self.widths.lowerBound), Self.widths.upperBound)
     }
 
     /// Under its button, or over it when there's more room there; always inside `card`, scrolling if it must.
     static func frame(button: CGRect, size: CGSize, in card: CGRect) -> CGRect {
-        let below = card.maxY - button.maxY - 6, above = button.minY - card.minY - 6
+        let below = card.maxY - button.maxY - gap, above = button.minY - card.minY - gap
         let down = size.height <= below || below >= above
         let height = min(size.height, max(down ? below : above, row + 2 * edge))
         let x = min(max(button.minX, card.minX), max(card.maxX - size.width, card.minX))
-        return CGRect(x: x, y: down ? button.maxY + 6 : button.minY - 6 - height, width: size.width, height: height)
+        return CGRect(x: x, y: down ? button.maxY + gap : button.minY - gap - height, width: size.width, height: height)
     }
 
     var body: some View {
@@ -124,15 +125,15 @@ struct CardMenuList: View {
                 ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                     if row.apart { Rectangle().fill(tint.opacity(0.25)).frame(height: 1).padding(.vertical, 4).padding(.horizontal, 8) }
                     Button(action: row.action) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).frame(width: 14).opacity(row.chosen ? 1 : 0)
+                        HStack(spacing: 8) {
                             Text(row.title).lineLimit(1).truncationMode(.tail)
                             Spacer(minLength: 0)
+                            if row.chosen { Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).frame(width: 16, alignment: .trailing) }
                         }
                         .font(.system(size: 13, weight: row.chosen ? .semibold : .medium))
                         .foregroundStyle(hovered == index ? Self.ink : tint)
                         .padding(.horizontal, 8).frame(height: Self.row)
-                        .background(hovered == index ? tint : .clear, in: RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous))
+                        .background(hovered == index ? tint : .clear, in: RoundedRectangle(cornerRadius: Paper.corner - Self.edge, style: .continuous))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -161,7 +162,7 @@ extension View {
             GeometryReader { proxy in
                 if let shown {
                     let card = CGRect(x: (proxy.size.width - DeckLayout.card.width) / 2, y: top, width: DeckLayout.card.width, height: DeckLayout.card.height)
-                    let frame = CardMenuList.frame(button: proxy[shown.place], size: CGSize(width: shown.list.width, height: shown.list.height), in: card.insetBy(dx: 10, dy: 10))
+                    let button = proxy[shown.place], frame = CardMenuList.frame(button: button, size: CGSize(width: max(shown.list.width, min(button.width, CardMenuList.widths.upperBound)), height: shown.list.height), in: card.insetBy(dx: 10, dy: 10))
                     ZStack(alignment: .topLeading) {
                         Color.clear.contentShape(Rectangle()).onTapGesture(perform: shown.close).accessibilityHidden(true)
                         shown.list.frame(width: frame.width, height: frame.height).offset(x: frame.minX, y: frame.minY)

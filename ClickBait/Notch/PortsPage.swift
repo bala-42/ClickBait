@@ -29,7 +29,7 @@ struct PortsPage: View {
     }
 
     private func row(_ program: PortProgram) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text(program.ports.prefix(4).map(String.init).joined(separator: ", ") + (program.ports.count > 4 ? " +\(program.ports.count - 4)" : ""))
                 .font(.system(size: 13, weight: .bold).monospacedDigit()).frame(width: 150, alignment: .leading)
                 .help(program.ports.map(String.init).joined(separator: ", "))

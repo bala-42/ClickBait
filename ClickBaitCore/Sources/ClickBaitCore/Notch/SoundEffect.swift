@@ -3,7 +3,7 @@ import Foundation
 /// Deckhand's sounds, by kind (user's asks, 2026-12-27). Cards, notes and pages are recordings (Kenney, public
 /// domain; paper made in code only hissed), softened, with a low tap under each and a little room. A bubble is worked out here: a sine that rises and dies away, as real ones do.
 public enum SoundEffect: CaseIterable, Sendable {
-    public enum Kind: Sendable { case card, note, page, bubble }
+    public enum Kind: Sendable { case card, note, page, key, bubble }
 
     /// Cards: fanned out as the notch opens, gathered as it closes, one sliding past, swept off the shelf.
     case fan, gather, slide, sweep
@@ -13,12 +13,15 @@ public enum SoundEffect: CaseIterable, Sendable {
     case turn, turnBack
     /// Bubbles: the ring's come up, the pointer's on one, it's let go there, a message goes, its answer is in.
     case rise, touch, pop, sent, answered
+    /// A key pressed on Units' machine: an old typewriter's strike.
+    case key
 
     public var kind: Kind {
         switch self {
         case .fan, .gather, .slide, .sweep: .card
         case .deal, .takeOut: .note
         case .turn, .turnBack: .page
+        case .key: .key
         case .rise, .touch, .pop, .sent, .answered: .bubble
         }
     }
@@ -34,6 +37,7 @@ public enum SoundEffect: CaseIterable, Sendable {
         case .takeOut: ["note-out-1", "note-out-2"]
         case .turn: ["page-turn"]
         case .turnBack: ["page-back"]
+        case .key: (1...4).map { "typewriter-\($0)" }
         case .rise, .touch, .pop, .sent, .answered: []
         }
     }
@@ -46,7 +50,7 @@ public enum SoundEffect: CaseIterable, Sendable {
         case .slide: 0.18
         case .gather, .takeOut: 0.22
         case .fan, .sweep: 0.26
-        case .turn, .turnBack: 0.3
+        case .turn, .turnBack, .key: 0.3
         case .rise: 0.36
         case .pop, .sent, .answered: 0.45
         }
@@ -62,7 +66,7 @@ public enum SoundEffect: CaseIterable, Sendable {
         case .pop: Self.bubbles([(0, 480, 1), (0.045, 960, 0.45)], fade: 0.032)
         case .sent: Self.bubbles([(0, 520, 1)], fade: 0.04)
         case .answered: Self.bubbles([(0, 620, 0.8), (0.09, 830, 1)], fade: 0.04)
-        case .fan, .gather, .slide, .sweep, .deal, .takeOut, .turn, .turnBack: []
+        case .fan, .gather, .slide, .sweep, .deal, .takeOut, .turn, .turnBack, .key: []
         }
         // The ends eased so nothing clicks.
         let top = raw.map(abs).max() ?? 1, ease = Double(Self.rate) * 0.003

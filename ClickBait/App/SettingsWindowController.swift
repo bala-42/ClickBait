@@ -47,13 +47,13 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close settings and collapse notch")
                 }
-                .padding(.horizontal, 30)
-                .padding(.top, 26)
-                .padding(.bottom, 14)
+                .padding(.horizontal, 32)
+                .padding(.top, 24)
+                .padding(.bottom, 20)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) { page }
-                        .padding(.horizontal, 30)
-                        .padding(.bottom, 26)
+                        .padding(.horizontal, 32)
+                        .padding(.bottom, 24)
                 }
                 .scrollIndicators(.never)
             }
@@ -83,14 +83,14 @@ struct SettingsView: View {
                         Text("Back").font(.system(size: 13, weight: .medium))
                     }
                     .foregroundStyle(SettingsLook.secondary)
-                    .padding(.horizontal, 11).frame(height: 28)
+                    .padding(.horizontal, 12).frame(height: 28)
                     .background(SettingsLook.card, in: Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(returnLabel)
                 Text("Settings").font(.system(size: 17, weight: .semibold)).foregroundStyle(Paper.ink)
             }
-            .padding(.bottom, 18)
+            .padding(.bottom, 16)
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(SettingsPage.visible) { page in
@@ -98,12 +98,12 @@ struct SettingsView: View {
                             Text(group)
                                 .font(.system(size: 10.5, weight: .semibold)).tracking(1)
                                 .foregroundStyle(SettingsLook.tertiary)
-                                .padding(.leading, 12).padding(.top, page == SettingsPage.visible.first ? 0 : 14).padding(.bottom, 4)
+                                .padding(.leading, 12).padding(.top, page == SettingsPage.visible.first ? 0 : 16).padding(.bottom, 4)
                         }
                         Button { selectedPage = page } label: {
-                            HStack(spacing: 11) {
-                                Image(systemName: page.symbol).font(.system(size: 13)).frame(width: 18)
-                                Text(page.title).font(.system(size: 13, weight: .medium))
+                            HStack(spacing: 8) {
+                                Image(systemName: page.symbol).font(.system(size: 13)).frame(width: 20)
+                                Text(page.title).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.9)
                                 Spacer(minLength: 0)
                             }
                             .foregroundStyle(selectedPage == page ? NotchPalette.well : SettingsLook.secondary)
@@ -121,9 +121,9 @@ struct SettingsView: View {
                 .font(.system(size: 11)).foregroundStyle(SettingsLook.tertiary)
                 .padding(.leading, 12).padding(.top, 8)
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 22)
-        .padding(.bottom, 18)
+        .padding(.horizontal, 12)
+        .padding(.top, 24)
+        .padding(.bottom, 16)
         .background(SettingsLook.sidebar)
     }
 
@@ -210,11 +210,11 @@ struct SettingsView: View {
             }
         case .commands:
             SettingsGroup("Spoken commands") {
-                VStack(alignment: .leading, spacing: 10) { CommandsSettingsSection(settings: settings) }.settingsRow()
+                VStack(alignment: .leading, spacing: 8) { CommandsSettingsSection(settings: settings) }.settingsRow()
             }
         case .voice:
             SettingsGroup("Voice") {
-                VStack(alignment: .leading, spacing: 10) { VoiceSettingsSection(settings: settings, speaker: speaker) }.settingsRow()
+                VStack(alignment: .leading, spacing: 8) { VoiceSettingsSection(settings: settings, speaker: speaker) }.settingsRow()
             }
         case .microphone:
             SettingsGroup("Input device") {
@@ -227,7 +227,7 @@ struct SettingsView: View {
             .onChange(of: settings.microphoneUID) { _, _ in if micTest.isRunning { micTest.start() } }
             .onAppear { microphones = Microphones.all() }
             SettingsGroup("Test") {
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Button(micTest.isRunning ? "Stop" : "Test microphone") {
                         if micTest.isRunning { micTest.stop() } else { micTest.start() }
                     }
@@ -239,14 +239,14 @@ struct SettingsView: View {
             }
             Text(micTest.failure ?? "Speak normally: the bars move as Deckhand hears you. Nothing is kept.")
                 .font(.system(size: 12)).foregroundStyle(micTest.failure == nil ? SettingsLook.tertiary : CompanionTone.problem)
-                .padding(.leading, 4).padding(.top, -12)
+                .padding(.top, -12)
         case .speech:
             SettingsGroup("Speech recognition") {
-                VStack(alignment: .leading, spacing: 10) { SpeechModelSection(settings: settings, speech: speech) }.settingsRow()
+                VStack(alignment: .leading, spacing: 8) { SpeechModelSection(settings: settings, speech: speech) }.settingsRow()
             }
         case .aiModel:
             SettingsGroup("AI model") {
-                VStack(alignment: .leading, spacing: 10) { ProviderSettingsSection(settings: settings) }.settingsRow()
+                VStack(alignment: .leading, spacing: 8) { ProviderSettingsSection(settings: settings) }.settingsRow()
             }
         case .internet:
             SettingsGroup("Internet Mode") {
@@ -264,7 +264,7 @@ struct SettingsView: View {
                 }
             }
             SettingsGroup("Search source") {
-                VStack(alignment: .leading, spacing: 10) { InternetSettingsSection(searxng: searxng) }.settingsRow()
+                VStack(alignment: .leading, spacing: 8) { InternetSettingsSection(searxng: searxng) }.settingsRow()
             }
         case .permissions:
             permissionGroup("Needed to ask and point", PermissionKind.essential)
@@ -286,10 +286,10 @@ struct SettingsView: View {
                     .disabled(chromeScripting == nil)
             }
             Text("macOS asks the first time each is needed. After that, only System Settings can change it: these open the right place.")
-                .font(.system(size: 12)).foregroundStyle(SettingsLook.tertiary).padding(.leading, 4).padding(.top, -12)
+                .font(.system(size: 12)).foregroundStyle(SettingsLook.tertiary).padding(.top, -12)
         case .privacy:
             SettingsGroup("Never look at these apps") {
-                VStack(alignment: .leading, spacing: 10) { BlocklistEditor(blocklist: $settings.blocklist) }.settingsRow()
+                VStack(alignment: .leading, spacing: 8) { BlocklistEditor(blocklist: $settings.blocklist) }.settingsRow()
             }
             SettingsGroup("Screen capture") {
                 ToggleRow("Hide Deckhand in its screenshots", "Its own windows stay out of what it sees. Other apps' recordings are unchanged.",
@@ -393,7 +393,6 @@ struct SettingsGroup<Content: View>: View {
             Text(title.uppercased())
                 .font(.system(size: 10.5, weight: .semibold)).tracking(1)
                 .foregroundStyle(SettingsLook.tertiary)
-                .padding(.leading, 4)
             VStack(alignment: .leading, spacing: 0) { content }
                 .background(SettingsLook.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(SettingsLook.hairline, lineWidth: 1))
@@ -416,11 +415,11 @@ struct RowLabel: View {
     init(_ title: String, _ detail: String, symbol: String? = nil) { (self.title, self.detail, self.symbol) = (title, detail, symbol) }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 8) {
             if let symbol {
                 Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(SettingsLook.secondary).frame(width: 18).padding(.top, 1)
             }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 14, weight: .medium)).foregroundStyle(Paper.ink)
                 Text(detail).font(.system(size: 12)).foregroundStyle(SettingsLook.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -556,7 +555,7 @@ private struct PaperToggleStyle: ToggleStyle {
                 Spacer(minLength: 12)
                 ZStack(alignment: configuration.isOn ? .trailing : .leading) {
                     Capsule().fill(configuration.isOn ? Paper.pen : Paper.ink.opacity(0.25)).frame(width: 40, height: 24)
-                    Circle().fill(configuration.isOn ? NotchPalette.well : .white).frame(width: 18, height: 18).padding(3)
+                    Circle().fill(configuration.isOn ? NotchPalette.well : .white).frame(width: 18, height: 18).padding(4)
                 }
                 .accessibilityHidden(true)
             }
@@ -774,7 +773,7 @@ struct VisionMemorySection: View {
             Divider().overlay(SettingsLook.hairline)
             // Progress, and pausing: one row, like the others.
             HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 4) {
                     RowLabel("\(stats.described.formatted()) of \(stats.pictures.formatted()) pictures and videos described",
                              (stats.active && pausedNote == nil ? "Describing now · " : "")
                                 + ByteCountFormatter.string(fromByteCount: Int64(stats.bytes), countStyle: .file) + " on disk"
@@ -863,7 +862,7 @@ private struct FolderList: View {
     let empty: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 16) {
                 RowLabel(title, detail)
                 Spacer(minLength: 12)
@@ -872,7 +871,7 @@ private struct FolderList: View {
             VStack(spacing: 0) {
                 if folders.isEmpty {
                     Text(empty).font(.system(size: 12)).foregroundStyle(SettingsLook.tertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 9)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 8)
                 }
                 ForEach(Array(folders.enumerated()), id: \.element) { index, folder in
                     if index > 0 { Divider().overlay(SettingsLook.hairline) }
@@ -887,7 +886,7 @@ private struct FolderList: View {
                         }
                         .buttonStyle(.plain).help("Remove \((folder as NSString).lastPathComponent)")
                     }
-                    .padding(.horizontal, 12).padding(.vertical, 7)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
                 }
             }
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Paper.ink.opacity(0.05)))
@@ -1061,10 +1060,10 @@ struct ShortcutKeys: View {
     var compact = false
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             Text(item.how).font(.system(size: compact ? 9.5 : 12)).foregroundStyle(Paper.soft)
             ForEach(Array(item.keys.enumerated()), id: \.offset) { _, key in
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     Text(key.symbol).font(.system(size: compact ? 9 : 11, weight: .semibold))
                     if !key.name.isEmpty { Text(key.name).font(.system(size: compact ? 9 : 11, weight: .medium)) }
                 }
@@ -1085,7 +1084,7 @@ private struct LevelBars: View {
     let level: Float
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 4) {
             ForEach(0..<16, id: \.self) { index in
                 Capsule()
                     .fill(Float(index) / 16 < level ? Paper.pen : Paper.ink.opacity(0.14))

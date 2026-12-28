@@ -169,7 +169,7 @@ struct EmptyNote: View {
                 .frame(width: 210).frame(maxHeight: .infinity)
                 .modifier(CardBox())
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.system(size: 28, weight: .bold)).minimumScaleFactor(0.8)
                 if !words.isEmpty { Text(words).font(.system(size: 15.5)).foregroundStyle(Paper.soft).lineSpacing(2) }
                 if let button {
@@ -183,11 +183,9 @@ struct EmptyNote: View {
                     .buttonStyle(PlayerPressStyle())
                 }
             }
-            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .foregroundStyle(Paper.ink)
-        .padding(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 8))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

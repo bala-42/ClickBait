@@ -171,7 +171,7 @@ struct NotchDeckTests {
             model.toolBack()
             #expect(model.tool == (card.opens ? from : nil), "back from \(card)")
         }
-        for card in [ToolCard.timer, .pomodoro, .stopwatch] {
+        for card in [ToolCard.timer, .pomodoro] {
             model.use(card)
             #expect(NotchTimerClock.shared.mode == card.clock)
         }
@@ -764,6 +764,58 @@ struct NotchDeckTests {
             view.layoutSubtreeIfNeeded()
             try view.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "uninstall-\(name).png"))
         }
+    }
+
+    /// Typing, the keys and the menus agree, and money waits for its rates.
+    @Test func unitsConvertAndShowTheirWorking() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch"), kept = folder.appending(path: "rates-\(UUID()).json")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: kept) }
+        let units = UnitsModel(file: kept)
+        units.internet = InternetMode()
+        func picture(_ name: String, menu: String? = nil) throws {
+            CardMenuList.pictured = menu
+            defer { CardMenuList.pictured = nil }
+            let page = UnitsPage(units: units).cardTool().frame(width: DeckLayout.card.width, height: DeckLayout.card.height - 59)
+                .background { ZStack { NotchController.Model.Tab.toolbox.note; PaperGrain() } }
+            let view = NSHostingView(rootView: page)
+            view.appearance = NSAppearance(named: .aqua)
+            view.frame = CGRect(x: 0, y: 0, width: DeckLayout.card.width, height: DeckLayout.card.height - 59)
+            view.layoutSubtreeIfNeeded()
+            try view.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "units-\(name).png"))
+        }
+        units.text = "5 km to ft"
+        #expect(units.kind == .length && units.answer.map { abs($0 - 16_404.199) < 0.01 } == true && units.also.count == 6)
+        try picture("length")
+        units.chooseTo(MeasureUnit.all(.length)[7])
+        #expect(units.text == "5" && units.to.symbol == "mi")
+        units.swap()
+        #expect(units.from.symbol == "mi" && units.value == 5)
+        units.chooseFrom(units.to)
+        #expect(units.from != units.to)
+        units.text = "12*"
+        #expect(units.answer == nil)
+        units.text = "12*3 kg"
+        #expect(units.kind == .weight && units.value == 36)
+        units.choose(.temperature)
+        units.text = "37"
+        try picture("temperature")
+        units.text = "256 MB to GB"
+        try picture("data")
+        units.text = "$20 in eur"
+        #expect(units.kind == .currency && units.answer == nil && !units.fetching)  // Internet Mode is off: nothing's asked for
+        try picture("no-rates")
+        let table = #"{"base":"EUR","date":"DAY","rates":{"USD":1.0695,"GBP":0.83718,"JPY":173.21,"INR":99.3505,"SGD":1.3894,"AUD":1.6412,"CAD":1.5362,"CHF":0.9249}}"#
+        for (name, days) in [("old", 20.0), ("money", 1)] {
+            let day = Date.now.addingTimeInterval(-days * 86_400).formatted(.iso8601.year().month().day())
+            units.keep(try #require(ExchangeRates(answer: Data(table.replacingOccurrences(of: "DAY", with: day).utf8))))
+            #expect(units.answer.map { abs($0 - 18.70) < 0.01 } == true && units.rates?.isOld() == (name == "old"))
+            try picture(name)
+        }
+        #expect(UnitsModel(file: kept).rates == units.rates)  // there after a restart
+        // Every key is found where it's drawn.
+        #expect(UnitsMachine.kind(at: .zero) == nil)
+        #expect(Set(stride(from: 0.0, to: 236, by: 3).flatMap { x in stride(from: 0.0, to: 196, by: 3).compactMap { UnitsMachine.kind(at: CGPoint(x: x, y: $0)) } }).count == 8)
     }
 
     /// A real server of our own: found by its port, then stopped.

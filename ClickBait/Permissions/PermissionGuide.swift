@@ -285,12 +285,12 @@ struct PermissionGuideView: View {
     let guide: PermissionGuide
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: guide.isDraggingApp ? "arrowshape.up.fill" : "switch.2")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(CompanionTone.action.color)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(guide.kind?.title.uppercased() ?? "")
                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .tracking(1.6)
@@ -319,9 +319,9 @@ struct PermissionGuideView: View {
             AppDragItem(url: PermissionGuide.appURL) { guide.setDragging($0) }
                 .frame(maxWidth: .infinity)
         }
-        .padding(.top, 10)
+        .padding(.top, 8)
         .padding(.bottom, 12)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .fixedSize(horizontal: false, vertical: true)
         .background(RoundedRectangle(cornerRadius: Look.Corner.card, style: .continuous)
@@ -439,7 +439,7 @@ private struct AppDragCard: View {
     let url: URL
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
                 .resizable()
                 .frame(width: 32, height: 32)

@@ -183,7 +183,7 @@ struct DevicesPage: View {
                 .disabled(switching)
                 .accessibilityLabel(wifi.on ? "Turn Wi-Fi off" : "Turn Wi-Fi on")
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
+        .padding(.horizontal, 12).padding(.vertical, 8)
         .paperPanel(Color.white.opacity(0.6), corner: 14)
     }
 
@@ -216,7 +216,7 @@ struct DevicesPage: View {
     }
 
     private func row(_ device: BluetoothDevice) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Image(systemName: device.symbol).font(.system(size: 15)).frame(width: 22)
             Text(device.name).font(.system(size: 13, weight: device.connected ? .semibold : .regular)).lineLimit(1)
             Spacer()

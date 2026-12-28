@@ -56,7 +56,7 @@ struct FloatingNoteView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Image(systemName: "note.text").font(.system(size: 13, weight: .semibold))
                 Text("Note").font(.system(size: 13, weight: .bold))
                 Spacer()
@@ -66,7 +66,7 @@ struct FloatingNoteView: View {
                 .buttonStyle(PlayerPressStyle())
                 .accessibilityLabel("Hide the note")
             }
-            .padding(.leading, 11).padding(.trailing, 5)
+            .padding(.leading, 12).padding(.trailing, 4)
             .frame(height: 28)
             .background(NotchController.Model.Tab.shelf.note)
             NoteTextView(note: note) { _ in }.padding(.top, 4)

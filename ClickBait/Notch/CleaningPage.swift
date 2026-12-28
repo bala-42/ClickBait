@@ -104,9 +104,9 @@ struct CleaningPage: View {
     @State var cleaning = CleaningMode.shared
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             HStack(spacing: 16) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.system(size: 18, weight: .bold))
                     words.font(.system(size: 13)).foregroundStyle(Paper.soft).lineLimit(2)
                 }
@@ -132,7 +132,6 @@ struct CleaningPage: View {
                     }
                 }
         }
-        .padding(.horizontal, 8)
         .foregroundStyle(Paper.ink)
         .task {
             while !Task.isCancelled {  // allowed in System Settings meanwhile
@@ -166,7 +165,7 @@ private struct PillLabel: View {
     let title: String
     var body: some View {
         Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(NotchPalette.well)
-            .padding(.horizontal, 28).padding(.vertical, 11).background(Paper.ink, in: Capsule()).fixedSize()
+            .padding(.horizontal, 28).padding(.vertical, 12).background(Paper.ink, in: Capsule()).fixedSize()
     }
 }
 

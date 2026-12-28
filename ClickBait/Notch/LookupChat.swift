@@ -75,7 +75,7 @@ struct ChatBubbles: View {
         Button(action: action) {
             Label(title, systemImage: symbol)
                 .font(.system(size: 13, weight: .semibold))
-                .padding(.horizontal, 13).frame(height: 28)
+                .padding(.horizontal, 12).frame(height: 28)
                 .foregroundStyle(NotchController.Model.Tab.ask.note)
                 .overlay(Capsule().strokeBorder(NotchController.Model.Tab.ask.note.opacity(0.7)))
                 .contentShape(Capsule())
@@ -85,7 +85,7 @@ struct ChatBubbles: View {
     }
 
     var body: some View {
-        VStack(spacing: 11) {
+        VStack(spacing: 12) {
             ForEach(chat.messages) { message in
                 Group {
                     if let steps = message.walkthrough {
@@ -94,7 +94,7 @@ struct ChatBubbles: View {
                         ChatBubble(mine: message.role == .user) {
                             switch message.role {
                             case .user:
-                                VStack(alignment: .leading, spacing: 7) {
+                                VStack(alignment: .leading, spacing: 8) {
                                     if !message.files.isEmpty { AskedFiles(files: message.files) }
                                     Text(message.text).textSelection(.enabled)
                                 }
@@ -116,7 +116,7 @@ struct ChatBubbles: View {
                     }
                     .fixedSize()
                     .help("Looked up online. Click for the pages")
-                    .padding(.leading, 6)
+                    .padding(.leading, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if message.offersLookUp, message.id == chat.messages.last?.id, let internet = chat.internet {
@@ -139,8 +139,8 @@ struct ChatBubbles: View {
                 .accessibilityLabel(chat.doing ?? "Thinking…")
             }
         }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 10)
+        .padding(.horizontal, DeckLayout.page.leading)
+        .padding(.vertical, 8)
         .environment(\.resultsInNotch, true)
     }
 }
@@ -151,7 +151,7 @@ private struct AskedFiles: View {
 
     var body: some View {
         let shown = files.prefix(5), side: CGFloat = files.count == 1 ? 120 : 64
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             ForEach(shown, id: \.self) { FileThumbnail(url: $0, side: side).frame(maxWidth: side, maxHeight: side).fixedSize(horizontal: false, vertical: true) }
             if files.count > shown.count { Text("+\(files.count - shown.count)").fontWeight(.semibold) }
         }
@@ -182,7 +182,7 @@ struct LookupChats: View {
             .disabled(chat.messages.isEmpty)
             .opacity(chat.messages.isEmpty ? 0.45 : 1)
             ScrollView {
-                LazyVStack(spacing: 3) { ForEach(chat.chatList) { row($0, shown: $0.id == chat.chat) } }
+                LazyVStack(spacing: 4) { ForEach(chat.chatList) { row($0, shown: $0.id == chat.chat) } }
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.never)  // its gutter made the rows narrower than New chat
@@ -235,7 +235,7 @@ struct LookupChats: View {
                 .onSubmit { finish(save: true) }
                 .onExitCommand { finish(save: false) }
                 .onChange(of: naming) { was, now in if was, !now { finish(save: true) } }
-                .padding(.horizontal, 9).frame(height: 44)
+                .padding(.horizontal, 8).frame(height: 44)
                 .background(Paper.sheet, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .accessibilityLabel("Chat name")
         } else if asked == [kept.id] {
@@ -256,7 +256,7 @@ struct LookupChats: View {
             }
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, 9).padding(.trailing, shown || lit ? 50 : 9).padding(.vertical, 6)
+            .padding(.leading, 8).padding(.trailing, shown || lit ? 50 : 9).padding(.vertical, 4)
             .foregroundStyle(shown ? NotchController.Model.Tab.ask.note : Paper.ink)
             .background(Paper.ink.opacity(shown ? 1 : lit ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
             .contentShape(Rectangle())
@@ -268,7 +268,7 @@ struct LookupChats: View {
                     RowMark(symbol: "xmark", label: "Delete this chat") { asked = [kept.id] }
                 }
                 .foregroundStyle(shown ? NotchController.Model.Tab.ask.note : Paper.ink)
-                .padding(.trailing, 3)
+                .padding(.trailing, 4)
             }
         }
         .onHover { hovered = $0 ? kept.id : hovered == kept.id ? nil : hovered }
@@ -331,7 +331,7 @@ struct LookupField: View {
     /// The card's big white box: a click anywhere in it types.
     private var box: some View {
         input(size: 17, lines: 4, soft: Paper.soft)
-            .padding(18)
+            .padding(16)
             .padding(.trailing, 60)  // clear of the button
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Paper.sheet, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -348,7 +348,7 @@ struct LookupField: View {
                         .contentShape(Capsule())
                 }
                 .modifier(ThinkButton(on: chat.thinksHarder))
-                .padding(14)
+                .padding(12)
             }
             .overlay(alignment: .bottomTrailing) {
                 Button { if sends { send() } else { tapVoice() } } label: {
@@ -357,7 +357,7 @@ struct LookupField: View {
                 .buttonStyle(PlayerPressStyle())
                 .disabled(sends && chat.isBusy)
                 .accessibilityLabel(sends ? "Send" : voice == .recording ? "Stop and send" : "Ask by voice")
-                .padding(14)
+                .padding(12)
             }
     }
 
@@ -401,9 +401,9 @@ struct LookupField: View {
                 VoiceButton(voice: voice, level: chat.voice.level, compact: true, plain: true, action: tapVoice)
             }
         }
-        .padding(.leading, 15)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4)
         .background {
             let shape = RoundedRectangle(cornerRadius: 19, style: .continuous)
             // Aqua's white field, sunk in; its blue ring while you type.
@@ -413,7 +413,7 @@ struct LookupField: View {
         }
         .foregroundStyle(AquaInk.color)
         .environment(\.colorScheme, .light)
-        .padding(.horizontal, 28)
+        .padding(.horizontal, DeckLayout.page.leading)
         .padding(.top, 4)
         .padding(.bottom, 16)
     }
@@ -510,7 +510,7 @@ struct AquaButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 13, weight: .bold))
             .foregroundStyle(AquaInk.color)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 8)
             .frame(minWidth: 26).frame(height: 26)
             .background(AquaGel(blue: blue, shape: Capsule(), pressed: configuration.isPressed))
             .opacity(isEnabled ? 1 : 0.5)
@@ -545,11 +545,11 @@ struct WalkthroughNote: View {
 
     var body: some View {
         let tone = CompanionTone.tutorial.color, shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if let plan = steps.plan, !plan.steps.isEmpty {
                 if !plan.intro.isEmpty { Text(plan.intro).font(.system(size: 14, weight: .semibold)) }
                 ForEach(Array(plan.steps.enumerated()), id: \.offset) { index, step in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("\(index + 1)").font(Paper.hand(20)).foregroundStyle(tone).frame(width: 18)
                         Text(step.instruction).font(.system(size: 14))
                     }
@@ -570,7 +570,7 @@ struct WalkthroughNote: View {
         }
         .foregroundStyle(Paper.ink)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(18)
+        .padding(16)
         .frame(width: 450)
         .background { CuttingMat(tone: tone).clipShape(shape) }
         .overlay(shape.strokeBorder(tone.opacity(0.6), lineWidth: 1))

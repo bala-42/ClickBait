@@ -55,7 +55,7 @@ struct SnippetList: View {
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .font(.system(size: 13))
-            .padding(.horizontal, 12).padding(.vertical, 5)
+            .padding(.horizontal, 12).padding(.vertical, 4)
             .paperPanel(Color.white.opacity(0.45), corner: 14)
             if snippets.all.isEmpty {
                 Text("Your address, a sign-off, a reply you keep writing. Click one here to paste it.")

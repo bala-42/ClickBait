@@ -67,6 +67,7 @@ struct NotchHeaderIcon: View {
             Image(systemName: symbol)
                 .symbolRenderingMode(.monochrome)
                 .font(.system(size: 14))
+                .frame(width: 20, height: 20)  // their symbols differ, their gaps shouldn't
                 .foregroundStyle(ink ?? (on || hovering ? NotchPalette.text : NotchPalette.secondary))
         }
         .buttonStyle(.plain)
@@ -177,7 +178,7 @@ struct PlayerVolume: View {
             }
             .frame(width: 28)
             GeometryReader { geometry in
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     ForEach(0..<Self.blocks, id: \.self) { block in
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
                             .fill(volume * Self.blocks > block * 100 ? NotchPalette.text : Paper.ink.opacity(0.14))

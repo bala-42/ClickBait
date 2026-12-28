@@ -1134,6 +1134,15 @@ final class NotchController {
     /// Left and right go to the next card, unless they move a cursor. In Toolbox the
     /// arrows go between its tiles or notes, and Return uses one.
     private func deckKey(_ event: NSEvent) -> Bool {
+        // Units' keys: ⌘1 to ⌘8, or just the number when nothing's being typed.
+        if model.onStage, model.tab == .toolbox, model.openTool == .units, event.window is Panel,
+           let number = event.charactersIgnoringModifiers.flatMap(Int.init), UnitKind.allCases.indices.contains(number - 1) {
+            let held = event.modifierFlags.intersection([.command, .option, .control])
+            if held == .command || held.isEmpty && !(event.window?.firstResponder is NSText) {
+                UnitsModel.shared.choose(UnitKind.allCases[number - 1])
+                return true
+            }
+        }
         guard event.window is Panel, model.onStage, !model.editing, !(event.window?.firstResponder is NSText),
               event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return false }
         if model.fan != nil || model.showsGallery {

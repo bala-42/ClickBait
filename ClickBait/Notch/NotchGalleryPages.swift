@@ -186,18 +186,18 @@ struct ClipboardPage: View {
                 VStack(alignment: .leading, spacing: 8) {
                     // At the top, so it's always there however long the list.
                     HStack(spacing: 12) {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 8) {
                             Image(systemName: "magnifyingglass")
                             TextField("Search \(history.entries.count) copied", text: $search).textFieldStyle(.plain)
                         }
                         .font(.system(size: 13))
-                        .padding(.horizontal, 10).frame(height: 26)
+                        .padding(.horizontal, 12).frame(height: 26)
                         .background(Color.white.opacity(0.45), in: Capsule())
                         Button("Clear") { history.clear() }.buttonStyle(.plain).foregroundStyle(NotchPalette.secondary)
                             .help("Everything but the pinned ones")
                     }
                     .font(.system(size: 13))
-                    ScrollView(.vertical, showsIndicators: true) {
+                    ScrollView {
                         VStack(spacing: 4) { ForEach(shown) { entry in row(entry) } }
                         if shown.isEmpty { Text("Nothing copied matches.").font(.system(size: 13)).padding(.top, 24) }
                     }
@@ -483,7 +483,7 @@ struct HealthPage: View {
 
     /// RAM and what fills it (user's ask, 2026-12-27: "24 GB" alone read as storage).
     private var ram: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Label("RAM", systemImage: "memorychip")
                 Spacer(minLength: 0)
@@ -492,12 +492,12 @@ struct HealthPage: View {
             .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
             if let memory = sampler.memory {
                 let parts = [("Apps", memory.apps), ("macOS", memory.system), ("Compressed", memory.compressed), ("Cached", memory.cached)]
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(gigabytes(memory.used)).font(.system(size: 20, weight: .medium).monospacedDigit())
                     Text("of \(gigabytes(memory.total)) in use").font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
                 }
                 ShareBar(shares: parts.map { Double($0.1) / Double(memory.total) })
-                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
                     GridRow { key(parts[0], 0); key(parts[1], 1) }
                     GridRow { key(parts[2], 2); key(parts[3], 3) }
                     GridRow { key(("Free", memory.free), 4); key(("Swap", memory.swap), nil).help("What didn't fit in RAM and went to the disk") }
@@ -506,13 +506,17 @@ struct HealthPage: View {
                 Text("—").font(.system(size: 20, weight: .medium))
             }
         }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Paper.ink.opacity(0.06)))
     }
 
     private func key(_ part: (String, UInt64), _ shade: Int?) -> some View {
         ShareKey(name: part.0, value: gigabytes(part.1), shade: shade).frame(minWidth: (shade ?? 1) % 2 == 0 ? 142 : 0, maxWidth: (shade ?? 1) % 2 == 0 ? 142 : .infinity)  // "Compressed" needs the room
+    }
+
+    private func under(_ note: String) -> some View {
+        Text(note).font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary).lineLimit(1).minimumScaleFactor(0.75)
     }
 
     /// A card: the label, with how warm it is at the right (user's ask, 2026-12-26), the big number, a bar when it's a share, and a line under it.
@@ -527,7 +531,11 @@ struct HealthPage: View {
                 }
             }
             .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
-            Text(value).font(.system(size: 20, weight: .medium).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            // Beside the number where there's a bar too, so every card's label, number and bar sit at the same height.
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(value).font(.system(size: 20, weight: .medium).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7).layoutPriority(1)
+                if share != nil, let note { under(note) }
+            }
             if let share {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
@@ -537,10 +545,10 @@ struct HealthPage: View {
                 }
                 .frame(height: 4)
             }
-            if let note { Text(note).font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary).lineLimit(1).minimumScaleFactor(0.8) }
+            if share == nil, let note { under(note) }
         }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Paper.ink.opacity(0.06)))
     }
 }
@@ -573,7 +581,7 @@ struct ShareKey: View {
     var shade: Int?
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             if let shade {
                 Circle().fill(ShareBar.shade(shade)).overlay(Circle().strokeBorder(Paper.ink.opacity(0.35), lineWidth: 0.5)).frame(width: 8, height: 8)
             } else { Color.clear.frame(width: 8, height: 8) }

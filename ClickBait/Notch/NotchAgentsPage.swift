@@ -77,6 +77,7 @@ struct NotchAgentsPage: View {
                 }) { Text(period.rawValue.capitalized) }
                 .fixedSize()
             }
+            .frame(minHeight: 28)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(summary.cost, format: .currency(code: "USD")).font(.system(size: 26, weight: .medium).monospacedDigit())
                 Text("API value").font(.system(size: 13)).foregroundStyle(NotchPalette.tertiary)
@@ -100,6 +101,7 @@ struct NotchAgentsPage: View {
                     if running.contains(where: { $0.tool == tool }) { Circle().fill(tool == .claude ? Self.claudeColor : Self.codexColor).frame(width: 6, height: 6) }
                 }
             }
+            .frame(minHeight: 28)  // level with Spending's, which has a dropdown
             ForEach(running) { session in
                 let turn = AgentLive.turn(service.records, tool: session.tool, project: session.project, since: session.turnStarted ?? Date(), prices: service.prices)
                 let color = session.tool == .claude ? Self.claudeColor : Self.codexColor

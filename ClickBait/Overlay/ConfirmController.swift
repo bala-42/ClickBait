@@ -173,7 +173,7 @@ private struct ConfirmCard: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .wrapped(question, maxWidth: 260, size: 12.5)
             }
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Button { answer(true) } label: {
                     Text(confirm).font(.system(size: 12, weight: .bold)).oneLine()
                         .foregroundStyle(tone.color)
@@ -182,15 +182,15 @@ private struct ConfirmCard: View {
                 }
                 Button { answer(false) } label: {
                     Text(cancel).font(.system(size: 12, weight: .semibold)).oneLine()
-                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .padding(.horizontal, 12).padding(.vertical, 4)
                         .background(.white.opacity(0.2), in: Capsule())
                 }
                 if let hint { Text(hint).font(.system(size: 11)).oneLine().opacity(0.8) }
             }
             .buttonStyle(.plain)
         }
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .modifier(ToneFill(fill: tone.color.opacity(0.92), glow: tone.color.opacity(Glow.opacity),
                            shape: RoundedRectangle(cornerRadius: 13, style: .continuous)))
         .padding(8)
@@ -225,7 +225,7 @@ private struct ChoiceCard: View {
             Text(question)
                 .font(.system(size: 12.5, weight: .semibold))
                 .wrapped(question, maxWidth: 260, size: 12.5)
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ForEach(Array(options.enumerated()), id: \.offset) { index, option in
                     Button { choose(index) } label: {
                         pill(option, primary: index == 0)
@@ -238,7 +238,7 @@ private struct ChoiceCard: View {
                     } label: {
                         Image(systemName: showsCalendar ? "calendar.badge.minus" : "calendar")
                             .font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 9).padding(.vertical, 4)
+                            .padding(.horizontal, 8).padding(.vertical, 4)
                             .background(.white.opacity(showsCalendar ? 0.35 : 0.2), in: Capsule())
                     }
                     .help("Pick a day")
@@ -247,11 +247,11 @@ private struct ChoiceCard: View {
                 if let hint, !showsCalendar { Text(hint).font(.system(size: 11)).oneLine().opacity(0.8) }
             }
             if showsCalendar {
-                VStack(alignment: .trailing, spacing: 6) {
+                VStack(alignment: .trailing, spacing: 4) {
                     DatePicker("Day", selection: $picked, in: Self.pickableDays, displayedComponents: .date)
                         .datePickerStyle(.graphical)
                         .labelsHidden()
-                        .padding(6)
+                        .padding(8)
                         .background(.white, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         .environment(\.colorScheme, .light)
                     Button { chooseDate(picked) } label: {
@@ -262,8 +262,8 @@ private struct ChoiceCard: View {
             }
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 11)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .modifier(ToneFill(fill: tone.color.opacity(0.92), glow: tone.color.opacity(Glow.opacity),
                            shape: RoundedRectangle(cornerRadius: 13, style: .continuous)))
         .padding(8)
@@ -277,7 +277,7 @@ private struct ChoiceCard: View {
             .oneLine()
             .inkCentred(text, weight: primary ? .bold : .semibold)
             .foregroundStyle(primary ? tone.color : .white)
-            .padding(.horizontal, 11).padding(.vertical, 4)
+            .padding(.horizontal, 12).padding(.vertical, 4)
             .background(primary ? .white : .white.opacity(0.2), in: Capsule())
     }
 }

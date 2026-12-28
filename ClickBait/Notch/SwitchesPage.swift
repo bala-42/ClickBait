@@ -119,7 +119,7 @@ struct SwitchesPage: View {
     private func tile(_ title: String, _ symbol: String, on: Bool? = nil, says: String? = nil, _ work: @escaping () async throws -> Void) -> some View {
         let state = says ?? (on == true ? "On" : "Off")
         return Button { act(work) } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 Image(systemName: symbol).font(.system(size: 28, weight: .medium)).frame(height: 36)
                 Text(title).font(.system(size: 16, weight: .bold))
                 Text(state).font(.system(size: 13)).foregroundStyle(Paper.soft)

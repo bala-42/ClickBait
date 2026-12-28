@@ -10,7 +10,7 @@ struct BrightnessPage: View {
     @State private var keyboard = KeyboardBrightness.read()
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             LevelBar(title: "Screen", symbol: "sun.max.fill", value: screen) { level in
                 if SystemBrightness.write(level) { screen = level }
             }
@@ -18,7 +18,6 @@ struct BrightnessPage: View {
                 if KeyboardBrightness.write(level) { keyboard = level }
             }
         }
-        .padding(EdgeInsets(top: 4, leading: 4, bottom: 8, trailing: 4))
     }
 }
 
@@ -35,7 +34,7 @@ private struct LevelBar: View {
             ZStack(alignment: .leading) {
                 Paper.ink.opacity(0.09)
                 Color.white.opacity(0.72).frame(width: geometry.size.width * (value ?? 0))
-                HStack(spacing: 14) {
+                HStack(spacing: 12) {
                     Image(systemName: symbol).font(.system(size: 30, weight: .medium)).frame(width: 40)
                     Text(title).font(.system(size: 20, weight: .bold))
                     Spacer()
@@ -43,7 +42,7 @@ private struct LevelBar: View {
                         .font(.system(size: value == nil ? 15 : 28, weight: .semibold).monospacedDigit())
                 }
                 .foregroundStyle(Paper.ink)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, 20)
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(Rectangle())

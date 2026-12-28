@@ -275,6 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return (settings.notchNote, options, why)
         }
         notchChat.model.internet = settings.internet
+        UnitsModel.shared.internet = settings.internet
         notchChat.lookUp = { [settings] question, earlier, reason in
             await AskCoordinator.lookUp(question: question, earlier: earlier, reason: reason, provider: settings.makeProvider(), settings: settings)
         }

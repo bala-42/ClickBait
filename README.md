@@ -37,7 +37,7 @@ Each group opens into six paper notes. Point at one to see what it does, and cli
 | Group | Tools |
 |---|---|
 | **Capture** | Screenshot, record screen, copy text from anything on screen, mark up, QR code, pick a colour |
-| **Desk** | Clipboard history, floating note, AI agents, timer, pomodoro, stopwatch |
+| **Desk** | Clipboard history, floating note, AI agents, timer (with a stopwatch), pomodoro, unit and currency converter |
 | **Controls** | Brightness, volume, mute mic, switches, windows, devices & Wi-Fi |
 | **Upkeep** | Undo, quit apps, cleaning mode, uninstall an app, cleaner, ports |
 

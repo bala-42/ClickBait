@@ -121,7 +121,7 @@ struct HomeAgenda: View {
 
     var body: some View {
         let rows = day.events.filter(\.holiday) + day.events.filter { !$0.holiday } + day.reminders
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(day.isToday ? "Today" : day.picked.formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.system(size: 15, weight: .bold)).lineLimit(1)
                 Spacer()
@@ -142,7 +142,7 @@ struct HomeAgenda: View {
             } else if rows.isEmpty {
                 Text(day.isToday ? "Nothing left today" : "Nothing on this day").font(.system(size: 14)).foregroundStyle(NotchPalette.secondary)
             } else {
-                ScrollView(showsIndicators: false) { VStack(spacing: 6) { ForEach(rows) { row($0) } } }
+                ScrollView(showsIndicators: false) { VStack(spacing: 4) { ForEach(rows) { row($0) } } }
             }
             if day.allowed {
                 if rows.isEmpty, editing == nil { Spacer(minLength: 0) }
@@ -150,7 +150,7 @@ struct HomeAgenda: View {
                 if editing == nil { field }
             }
         }
-        .padding(14)
+        .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .modifier(CardBox())
         .task(id: model.state == .expanded) { if model.state == .expanded { await day.refresh() } }
@@ -226,7 +226,7 @@ struct HomeAgenda: View {
     /// For the day picked, or for the day said in it ("pay rent on friday").
     private var field: some View {
         let prompt = addsEvent ? "Add an event" : "Add a reminder"
-        return HStack(spacing: 6) {
+        return HStack(spacing: 8) {
             Button { addsEvent.toggle() } label: {
                 Image(systemName: addsEvent ? "calendar" : "circle").font(.system(size: 13, weight: .semibold)).foregroundStyle(NotchPalette.secondary)
                     .frame(width: 26, height: 30).contentShape(Rectangle())
@@ -247,7 +247,7 @@ struct HomeAgenda: View {
             .opacity(draft.isEmpty ? 0.4 : 1)
             .accessibilityLabel("Add")
         }
-        .padding(.trailing, 5).padding(.leading, 5)
+        .padding(.trailing, 4).padding(.leading, 4)
         .frame(height: 34)
         .background(NotchPalette.well, in: Capsule())
     }
@@ -285,7 +285,7 @@ struct AgendaEditor: View {
     @FocusState private var naming: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             TextField("Name", text: $entry.title)
                 .textFieldStyle(.plain).font(.system(size: 14, weight: .semibold))
                 .focused($naming)
@@ -354,11 +354,11 @@ struct AskDelete: View {
         HStack(spacing: 4) {
             Text(question).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             Spacer(minLength: 0)
-            Button(action: yes) { Text("Yes").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(hex: 0xB3261E)).padding(5).contentShape(Rectangle()) }
-            Button(action: no) { Text("No").font(.system(size: 13, weight: .semibold)).padding(5).contentShape(Rectangle()) }
+            Button(action: yes) { Text("Yes").font(.system(size: 13, weight: .bold)).foregroundStyle(Color(hex: 0xB3261E)).padding(4).contentShape(Rectangle()) }
+            Button(action: no) { Text("No").font(.system(size: 13, weight: .semibold)).padding(4).contentShape(Rectangle()) }
         }
         .buttonStyle(.plain)
-        .padding(.leading, 9).padding(.trailing, 4)
+        .padding(.leading, 8).padding(.trailing, 4)
     }
 }
 

@@ -11,6 +11,8 @@ enum DeckLayout {
     /// The mockup's open card (528 × 300) grown to hold Studio, the tightest tool.
     static let card = CGSize(width: 640, height: 364)
     static let corner: CGFloat = 26
+    /// Every page's margins, the header's line among them, so everything starts and ends at the same place (user's ask, 2026-12-28).
+    static let page = EdgeInsets(top: 16, leading: 20, bottom: 20, trailing: 20)
     /// The dotted panel around the open card.
     static let housing: CGFloat = card.width + 88
     /// The whole fan: with the round buttons beside it, it just fits a MacBook's screen.
@@ -204,7 +206,7 @@ private struct MorePill: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 if side < 0 { Image(systemName: "chevron.left") }
                 Text("\(count) more").contentTransition(.numericText())
                 if side > 0 { Image(systemName: "chevron.right") }
@@ -212,7 +214,7 @@ private struct MorePill: View {
             .font(.system(size: 15, weight: .bold))
             .foregroundStyle(Color(hex: 0x141518))
             .fixedSize()
-            .padding(.horizontal, 14).frame(height: 36)
+            .padding(.horizontal, 12).frame(height: 36)
             .background(.white, in: Capsule())
             .overlay(Capsule().strokeBorder(.black.opacity(0.14), lineWidth: 1))
             .shadow(color: .black.opacity(0.4), radius: 8, y: 3)
@@ -257,13 +259,13 @@ struct CardTile: View {
                 .frame(maxWidth: .infinity, minHeight: 24)
                 .opacity(blank ? 0 : 1)
                 .background(Color.white.opacity(blank ? 0 : 0.4))
-            VStack(spacing: 3) {
+            VStack(spacing: 4) {
                 Text(name).font(.system(size: 24, weight: .bold)).lineLimit(3).minimumScaleFactor(0.6)
                 if !status.isEmpty { Text(status.lowercased()).font(.system(size: 13, weight: .medium)).foregroundStyle(Paper.soft).lineLimit(1).minimumScaleFactor(0.85) }
             }
             .multilineTextAlignment(.center)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .opacity(blank ? 0 : 1)
         }
@@ -290,7 +292,7 @@ private struct JobTile: View {
     var body: some View {
         let tone = entry.job.kind.tone.color, shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         VStack(spacing: 0) {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: entry.job.kind.symbol).font(.system(size: 14, weight: .bold))
                 Spacer(minLength: 4)
                 Text(entry.state.lowercased()).font(.system(size: 14, weight: .bold)).lineLimit(1)
@@ -299,17 +301,17 @@ private struct JobTile: View {
                 }
             }
             .foregroundStyle(Color(hex: 0x141518))
-            .padding(.horizontal, 10).frame(height: 28)
+            .padding(.horizontal, 12).frame(height: 28)
             .background(tone)
             // The next card covers the bottom of the outermost: all of it sits above that.
-            VStack(spacing: 3) {
-                CapsuleProgressBar(progress: entry.progress, tone: tone).opacity(entry.job.isWorking ? 1 : 0).padding(.vertical, 5)
+            VStack(spacing: 4) {
+                CapsuleProgressBar(progress: entry.progress, tone: tone).opacity(entry.job.isWorking ? 1 : 0).padding(.vertical, 4)
                 Text(entry.job.kind.title).font(.system(size: 24, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
                 Text(entry.job.question).font(.system(size: 14, weight: .medium)).foregroundStyle(Paper.ink.opacity(0.85))
                     .lineLimit(1)
             }
             .foregroundStyle(Paper.ink)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .opacity(blank ? 0 : 1)
@@ -364,22 +366,24 @@ struct CardStrip<Extras: View>: View {
     @ViewBuilder let extras: Extras
 
     var body: some View {
-        HStack(spacing: 14) {
-            Image(systemName: symbol ?? card.symbol).font(.system(size: 21, weight: .medium)).frame(width: 28)
+        HStack(spacing: 12) {
+            Image(systemName: symbol ?? card.symbol).font(.system(size: 21, weight: .medium)).frame(width: 28, alignment: .leading)
                 .foregroundStyle(accent.map(AnyShapeStyle.init) ?? AnyShapeStyle(.foreground))
             Text(title).font(.system(size: 13.5, weight: .bold)).tracking(card == .home ? 0 : 1.2).lineLimit(1)
             Spacer()
             extras
             Button(action: onClose) {
                 Image(systemName: closeSymbol).font(.system(size: 13, weight: .heavy)).frame(width: 28, height: 28).contentShape(Rectangle())
+                    .padding(.horizontal, -4)  // as wide as the others beside it, and easier to hit
             }
             .buttonStyle(PlayerPressStyle())
             .help(closeLabel)
             .accessibilityLabel(closeLabel)
         }
-        .padding(.horizontal, 28)
+        .padding(.leading, DeckLayout.page.leading)
+        .padding(.trailing, DeckLayout.page.trailing - 4)  // the last button's symbol, not its edge, ends with the line
         .frame(height: 58)
-        CardLine(color: accent).padding(.horizontal, 26)
+        CardLine(color: accent).padding(.horizontal, DeckLayout.page.leading)
     }
 }
 
@@ -431,11 +435,11 @@ struct CardFront<Tiles: View>: View {
     @ViewBuilder let tiles: Tiles
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             CardWords(label: label, title: title, words: words)
             HStack(spacing: 12) { tiles }.frame(maxHeight: .infinity)
         }
-        .padding(EdgeInsets(top: 20, leading: 26, bottom: 24, trailing: 26))
+        .cardTool()
     }
 }
 
@@ -465,7 +469,7 @@ struct CardChoice: View {
         Button(action: action) {
             Group {
                 if small {
-                    HStack(spacing: 9) {
+                    HStack(spacing: 8) {
                         Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(Paper.ink).frame(width: 24)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(title).font(.system(size: 16, weight: .bold))
@@ -509,12 +513,12 @@ struct LookupFront: View {
                           words: last.map { "You asked: \($0)" } ?? "Ask a question, or type “find …” to look something up on this Mac.")
                 // The chat has its own field: only one takes the typing.
                 if model.tool == .main { Spacer(minLength: 0) } else {
-                    LookupField(model: model, chat: model.chat, large: true).padding(.top, 14)
+                    LookupField(model: model, chat: model.chat, large: true).padding(.top, 12)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(EdgeInsets(top: 14, leading: 26, bottom: 24, trailing: 26))
+        .cardTool()
     }
 }
 
@@ -577,7 +581,7 @@ struct JobFront: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 11) {
+                    VStack(spacing: 12) {
                         ForEach(Array(thread.enumerated()), id: \.offset) { index, message in
                             Group {
                                 if let steps = entry.walkthrough, isDone, index == thread.count - 1 {
@@ -598,8 +602,8 @@ struct JobFront: View {
                         if isDone, !entry.madeFiles.isEmpty { made }
                         if isDone, takesFollowUps { suggestions }
                     }
-                    .padding(.horizontal, 26)
-                    .padding(.vertical, 14)
+                    .padding(.horizontal, DeckLayout.page.leading)
+                    .padding(.vertical, 12)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 // The latest question at the top: a long reply is read from its start.
@@ -612,7 +616,7 @@ struct JobFront: View {
                 Button(entry.job.isWorking ? "Stop" : "Clear", action: onRemove)
             }
             .buttonStyle(PaperButtonStyle())
-            .padding(EdgeInsets(top: 6, leading: 26, bottom: 20, trailing: 26))
+            .padding(EdgeInsets(top: 8, leading: DeckLayout.page.leading, bottom: DeckLayout.page.bottom, trailing: DeckLayout.page.trailing))
         }
         .tint(tone)  // links
         .task(id: entry.job.isWorking) { if !entry.job.isWorking { onSeen() } }
@@ -623,7 +627,7 @@ struct JobFront: View {
     /// The reply on its way: what it's doing, and how far along.
     private var working: some View {
         JobBubble(mine: false, tone: tone) {
-            VStack(alignment: .leading, spacing: 9) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(line).lineLimit(3)
                 CapsuleProgressBar(progress: entry.progress, tone: tone).frame(width: 260)
                 Text("You can keep working while this runs.").font(.system(size: 12)).foregroundStyle(Paper.soft)
@@ -645,7 +649,7 @@ struct JobFront: View {
     }
 
     private var suggestions: some View {
-        VStack(alignment: .trailing, spacing: 7) {
+        VStack(alignment: .trailing, spacing: 8) {
             ForEach(entry.offeredSuggestions, id: \.self) { next in
                 Button { onAsk(next) } label: { Text(next).lineLimit(1) }.buttonStyle(PaperButtonStyle())
             }
@@ -672,7 +676,7 @@ struct JobFront: View {
             .opacity(ready ? 1 : 0.4)
             .accessibilityLabel("Send")
         }
-        .padding(.leading, 15).padding(.trailing, 6).frame(height: 38)
+        .padding(.leading, 16).padding(.trailing, 8).frame(height: 38)
         .background(Color(hex: 0x0D0E10).opacity(0.72), in: Capsule())
         .overlay(Capsule().strokeBorder(tone.opacity(typing ? 1 : 0.45), lineWidth: 1))
     }
@@ -725,7 +729,7 @@ struct MadeFile: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             FileThumbnail(url: url).frame(width: 64, height: 64).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(url.lastPathComponent).fontWeight(.semibold).lineLimit(2).truncationMode(.middle)
                 Text(Self.about(url))
                 Label(FileManager.default.displayName(atPath: url.deletingLastPathComponent().path), systemImage: "folder")

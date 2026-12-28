@@ -480,7 +480,7 @@ private struct OpenNotch: View {
     @ViewBuilder private var card: some View {
         let tool = model.tool
         switch model.tab {
-        case .home: home.padding(.horizontal, 12).cardTool()
+        case .home: home.cardTool()
         case .shelf: ShelfView(shelf: shelf, note: model.note, onEditing: { model.editing = $0 }).cardTool()
         case .music where music.hasTrack: MusicPanel(music: music, onOpen: { music.openPlayer(); onCollapse() }).cardTool()
         case .music:
@@ -550,7 +550,7 @@ private struct OpenNotch: View {
         // A card: fold. A page opened from the round buttons: back to the cards.
         return ZStack {
             Text(model.tab == .home ? HomeGreeting.words : model.tab.cardName ?? "").font(.system(size: 13, weight: .bold)).lineLimit(1)
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 CloseDot(label: model.tab.isCard ? "Close" : "Back to Home") {
                     if model.tab.isCard { onCollapse() } else { onTabChange(.home) }
                 }
@@ -621,7 +621,7 @@ private struct FocusCard: View {
     let onOpen: () -> Void
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             CoverButton(music: music, size: 74, onOpen: onOpen)
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
@@ -632,7 +632,7 @@ private struct FocusCard: View {
                     }
                 }
                 Text(music.artist).font(.system(size: 13)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
-                PlayerControls(music: music, accent: Paper.pen).padding(.top, 6)
+                PlayerControls(music: music, accent: Paper.pen).padding(.top, 4)
             }
         }
         .padding(12)
@@ -812,8 +812,8 @@ private struct MusicPanel: View {
     let onOpen: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
-            HStack(spacing: 22) {
+        VStack(spacing: 12) {
+            HStack(spacing: 24) {
                 CoverButton(music: music, size: 216, wide: true, onOpen: onOpen)
                 VStack(alignment: .leading, spacing: 4) {
                     MarqueeText(text: music.title, font: .system(size: 25, weight: .bold))
@@ -824,7 +824,7 @@ private struct MusicPanel: View {
                 .padding(.vertical, 8)
             }
             .frame(maxHeight: .infinity)
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 source("Apple Music", on: music.player == .music) { music.open(.music) }
                 source("Spotify", on: music.player == .spotify) { music.open(.spotify) }
                 source("YouTube", on: music.youtubeTab != nil && music.player == nil) {
@@ -949,7 +949,7 @@ private struct AirDropPad: View {
                 }
                 Spacer(minLength: nearby.peers.isEmpty ? 0 : 130)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
@@ -1128,7 +1128,7 @@ private struct ShelfView: View {
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHGrid(rows: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) { ForEach(shelf.files, id: \.self) { file($0) } }
-                        .padding(6)
+                        .padding(8)
                 }
             }
         }
@@ -1150,14 +1150,14 @@ private struct ShelfView: View {
 
     private var noteCard: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+            HStack(spacing: 4) {
                 if let cleared {
                     Button("cleared · undo") { note.textView?.replaceAll(with: cleared); self.cleared = nil }
                         .buttonStyle(.plain)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(NotchPalette.highlight)
                 } else {
-                    LinedPage.heading(noteStatus ?? "Note")
+                    LinedPage.heading(noteStatus ?? "Note").layoutPriority(1)
                 }
                 Spacer(minLength: 2)
                 NotchHeaderIcon(symbol: "list.bullet", label: "Bullet this line") { onCaret(NoteEditing.toggleBullet) }
@@ -1175,7 +1175,7 @@ private struct ShelfView: View {
                     Text("Write a note…")
                         .font(.system(size: 13))
                         .foregroundStyle(NotchPalette.tertiary)
-                        .padding(.leading, NoteTextBox.left).padding(.top, 5)
+                        .padding(.leading, NoteTextBox.left).padding(.top, 4)
                         .allowsHitTesting(false)
                 }
             }
@@ -1330,7 +1330,7 @@ struct InternetSwitch: View {
                 words("Online", "globe").foregroundStyle(NotchPalette.well)
                     .opacity(on ? 1 : 0).offset(y: on || reduceMotion ? 0 : 14)
             }
-            .padding(.horizontal, 9)
+            .padding(.horizontal, 8)
             .frame(height: 20)
             .background { Capsule().fill(ink).opacity(on ? 1 : 0) }
             .overlay(Capsule().strokeBorder(ink.opacity(stripInk == nil ? 0.35 : 0.6), lineWidth: 1))
@@ -1499,8 +1499,8 @@ private struct NearbyPill: View {
 }
 
 extension View {
-    /// A tool in an open card, under its header.
-    func cardTool() -> some View { padding(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)) }
+    /// A page in an open card, under its header. No scroll bars: a mouse's would push the rows in on one side.
+    func cardTool() -> some View { padding(DeckLayout.page).scrollIndicators(.never) }
 }
 
 /// A bubble page's content height, as it would be with no room limit, told to the notch so it

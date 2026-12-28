@@ -194,10 +194,10 @@ struct MarkupView: View {
                 }
             }
             .buttonStyle(PaperButtonStyle())
-            .padding(.horizontal, 14).frame(height: 48)
+            .padding(.horizontal, 12).frame(height: 48)
             .background(NotchController.Model.Tab.toolbox.note)
             GeometryReader { geometry in picture(in: geometry.size) }
-                .padding(18)
+                .padding(16)
                 .background { PaperSheet() }
         }
         .foregroundStyle(Paper.ink)

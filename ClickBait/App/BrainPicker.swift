@@ -56,7 +56,7 @@ struct BrainPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 fact("storage · \(Int(freeDisk)) of \(Int(disk)) GB free", warn: freeDisk < 10)
                 fact("memory · \(String(format: "%.1f", freeMemory)) of \(Int(memory.rounded())) GB free")
             }
@@ -85,7 +85,7 @@ struct BrainPicker: View {
 
     private func fact(_ text: String, warn: Bool = false) -> some View {
         Text(text).font(.caption.weight(.medium))
-            .padding(.horizontal, 8).padding(.vertical, 3)
+            .padding(.horizontal, 8).padding(.vertical, 4)
             .background(warn ? Color.orange.opacity(0.2) : Color.secondary.opacity(0.12), in: Capsule())
     }
 
@@ -94,12 +94,12 @@ struct BrainPicker: View {
         let isInstalled = brain.isInstalled(in: installed ?? [])
         let fit = brain.fitNote(macMemoryGB: memory)
         return Button { pick(brain) } label: {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
                     Text(brain.name).font(.headline)
                     if brain == recommended {
                         Text("recommended").font(.caption2.weight(.semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 6).padding(.vertical, 1).background(Color.accentColor, in: Capsule())
+                            .padding(.horizontal, 8).padding(.vertical, 1).background(Color.accentColor, in: Capsule())
                     }
                     Spacer()
                     Image(systemName: "info.circle").foregroundStyle(.secondary).help(brain.modelLabel)
@@ -110,7 +110,7 @@ struct BrainPicker: View {
                     .font(.caption).foregroundStyle(.secondary)
                 if let fit { Text(fit).font(.caption).foregroundStyle(.orange) }
             }
-            .padding(10)
+            .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isChosen ? Color.accentColor.opacity(0.12) : Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isChosen ? Color.accentColor : .clear, lineWidth: 1.5))

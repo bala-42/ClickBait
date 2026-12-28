@@ -88,8 +88,8 @@ extension ToolCard {
                      "A ring when it's up", "Until you press Stop")
         case .pomodoro: ("Work in short sprints", "with breaks", ["Work for 25 minutes", "Rest for 5", "Rest longer after four"],
                          "A chime at each change", "Press Start for the next one")
-        case .stopwatch: ("See how long it takes", "to the millisecond", ["Press Start", "Pause, and go on any time"],
-                          "The time it took", "Reset to go again")
+        case .units: ("Turn feet into metres", "or dollars into euros", ["Type 5 ft to cm, or a sum", "Pick a key for what it is", "Click an answer to copy it"],
+                      "The same, said eight ways", "Money needs Internet Mode for its rates")
         case .agents: ("See what your agents are doing", "and the cost", ["What's running now", "How much limit is left", "What it has cost"],
                       "It all on one page", "Claude Code and Codex")
         case .undo: ("Bring back what you closed", "files as well", ["Turn it on once", "Pick an app or a file"],
@@ -455,9 +455,14 @@ private struct ToolSketch: View {
         case .pomodoro:
             let leaves = line((44, 17), (33, 11), (38, 18), (30, 23), (43, 21), (55, 24), (50, 17), (57, 11), closed: true)
             return ([(ring(44, 39, 23), pink)], all(ring(44, 39, 23), line((44, 39), (44, 29)), line((44, 39), (52, 43))), (all(leaves, line((44, 17), (47, 6))), green))
-        case .stopwatch:
-            return ([(ring(44, 37, 25), sky)], all(ring(44, 37, 25), line((44, 37), (55, 27)), line((44, 11), (44, 5)), line((37, 4), (51, 4)), line((64, 17), (68, 13))),
-                    (line((44, 37), (44, 20)), red))
+        case .units:
+            let body = line((19, 5), (68, 4), (69, 62), (18, 63), closed: true), screen = line((26, 12), (61, 11.5), (61, 24), (26, 24.5), closed: true)
+            var keys = all(body, screen)
+            for x in [30.0, 44.0, 58.0] {
+                for y in [36.0, 50.0] { keys = all(keys, Path(roundedRect: CGRect(x: x - 4, y: y - 4, width: 8, height: 8), cornerRadius: 2)) }
+            }
+            let arrow = all(line((74, 26), (84, 33), (75, 41)), line((60, 33.5), (83, 33)))
+            return ([(body, cream), (screen, sky)], keys, (arrow, red))
         case .agents:
             let window = line((5, 7), (81, 6), (82, 58), (4, 59), closed: true)
             return ([(window, sky)], all(window, line((5, 18), (81, 17.5)), line((15, 28), (24, 35), (15, 42)), line((30, 44), (44, 44))),

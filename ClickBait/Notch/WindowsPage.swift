@@ -73,7 +73,7 @@ struct WindowsPage: View {
                 HStack(alignment: .top, spacing: Self.gap) {
                     ForEach(screens.indices, id: \.self) { index in
                         let size = screens[index].frame.size, here = pointed?.screen == index ? pointed?.place : nil
-                        VStack(spacing: 6) {
+                        VStack(spacing: 4) {
                             ScreenPicture(places: grid.places(rows: rows, split: split), pointed: here, name: screens[index].localizedName) { place, on in
                                 let spot = Spot(screen: index, place: place)
                                 if on { pointed = spot } else if pointed == spot { pointed = nil }

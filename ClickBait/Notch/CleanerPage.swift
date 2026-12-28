@@ -221,7 +221,7 @@ struct CleanerPage: View {
     private var split: some View {
         let used = max(0, disk.total - disk.free), known = min(used, (apps ?? 0) + (files?.bytes ?? 0))
         let parts = [("Apps", apps), ("Your files", files?.bytes), ("macOS and the rest", disk.total > 0 && apps != nil && files != nil ? used - known : nil)]
-        return VStack(spacing: 5) {
+        return VStack(spacing: 4) {
             ShareBar(shares: disk.total > 0 ? [Double(apps ?? 0), Double(files?.bytes ?? 0), Double(used - known)].map { $0 / Double(disk.total) } : [])
             HStack(spacing: 16) {
                 ForEach(parts.indices, id: \.self) { index in
@@ -246,7 +246,7 @@ struct CleanerPage: View {
     private func row(_ item: MacCleaner.Item) -> some View {
         let on = ticked.contains(item.id)
         return Button { if on { ticked.remove(item.id) } else { ticked.insert(item.id) } } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 Image(systemName: on ? "checkmark.square.fill" : "square").font(.system(size: 15))
                 Text(item.name).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 if item.kind == .big, let folder = item.places.first?.deletingLastPathComponent() {

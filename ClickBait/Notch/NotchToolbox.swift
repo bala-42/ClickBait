@@ -4,14 +4,14 @@ import SwiftUI
 /// Toolbox's tools (user's ask, 2026-12-25: it took TempBox's place and the gallery's and timer's
 /// round buttons). Some open in the middle card, the rest act at once.
 enum ToolCard: String, CaseIterable, Identifiable {
-    case clipboard, screenshot, recording, text, colour, timer, pomodoro, stopwatch, note
+    case clipboard, screenshot, recording, text, colour, timer, pomodoro, note
     case undo, devices, agents, brightness, volume, mic, cleaning, uninstall
-    case qr, switches, quit, ports, windows, markup, cleaner
+    case qr, switches, quit, ports, windows, markup, cleaner, units
 
     var id: String { rawValue }
 
     /// Opens in the middle; the others act on a click.
-    var opens: Bool { [.clipboard, .timer, .pomodoro, .stopwatch, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner, .cleaning].contains(self) }
+    var opens: Bool { [.clipboard, .timer, .pomodoro, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner, .cleaning, .units].contains(self) }
     /// The timer page's mode it opens on.
     var clock: NotchTimer.Mode? { NotchTimer.Mode(rawValue: rawValue) }
 
@@ -24,7 +24,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .colour: "Pick a colour"
         case .timer: "Timer"
         case .pomodoro: "Pomodoro"
-        case .stopwatch: "Stopwatch"
+        case .units: "Units"
         case .note: "Floating note"
         case .undo: "Undo"
         case .devices: "Devices & Wi-Fi"
@@ -53,7 +53,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .colour: "eyedropper"
         case .timer: "hourglass"
         case .pomodoro: "timer"
-        case .stopwatch: "stopwatch"
+        case .units: "ruler"
         case .note: "note.text"
         case .undo: "arrow.uturn.backward"
         case .devices: "wifi"
@@ -83,7 +83,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .colour: "Colour"
         case .timer: "Counts down"
         case .pomodoro: "Work & breaks"
-        case .stopwatch: "Counts up"
+        case .units: "Sizes & money"
         case .note: "Stays on top"
         case .undo: "Apps & files"
         case .devices: "Bluetooth & Wi-Fi"
@@ -111,7 +111,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
         switch self {
         case .recording where ScreenRecorder.shared.recording: "Recording, click to stop"
         case .note where FloatingNote.shared.shown: "Showing, click to hide"
-        case .timer, .pomodoro, .stopwatch: NotchTimerClock.shared.running && NotchTimerClock.shared.mode == clock ? "Running" : nil
+        case .timer, .pomodoro: NotchTimerClock.shared.running && NotchTimerClock.shared.mode == clock ? "Running" : nil
         case .mic where micMuted: "Muted, click for on"
         default: nil
         }
@@ -144,7 +144,7 @@ enum ToolGroup: String, CaseIterable, Identifiable {
     var tools: [ToolCard] {
         switch self {
         case .capture: [.screenshot, .recording, .text, .markup, .qr, .colour]
-        case .desk: [.clipboard, .note, .agents, .timer, .pomodoro, .stopwatch]
+        case .desk: [.clipboard, .note, .agents, .timer, .pomodoro, .units]
         case .controls: [.brightness, .volume, .mic, .switches, .windows, .devices]
         case .upkeep: [.undo, .quit, .cleaning, .uninstall, .cleaner, .ports]
         }
@@ -175,8 +175,8 @@ extension NotchController.Model {
     func use(_ card: ToolCard) {
         picked = nil
         switch card {
-        case .clipboard, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner, .cleaning: tool = .kit(card)
-        case .timer, .pomodoro, .stopwatch:
+        case .clipboard, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner, .cleaning, .units: tool = .kit(card)
+        case .timer, .pomodoro:
             // One clock: a running one is shown, not stopped (its page's tabs change it).
             if let mode = card.clock, !NotchTimerClock.shared.running { NotchTimerClock.shared.choose(mode) }
             tool = .kit(card)
@@ -225,9 +225,10 @@ extension NotchController.Model {
 struct ToolGallery: View {
     let model: NotchController.Model
     static let across = 2
-    static let gap: CGFloat = 12, edge: CGFloat = 20
+    static let gap: CGFloat = 12
     /// The card under its header line, in two rows of two.
-    static let tile = CGSize(width: (DeckLayout.card.width - 2 * edge - gap) / 2, height: (DeckLayout.card.height - 59 - 2 * edge - gap) / 2)
+    static let tile = CGSize(width: (DeckLayout.card.width - DeckLayout.page.leading - DeckLayout.page.trailing - gap) / 2,
+                             height: (DeckLayout.card.height - 59 - DeckLayout.page.top - DeckLayout.page.bottom - gap) / 2)
 
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.tile.width), spacing: Self.gap), count: Self.across), spacing: Self.gap) {
@@ -238,7 +239,7 @@ struct ToolGallery: View {
                     }
             }
         }
-        .padding(Self.edge)
+        .cardTool()
     }
 }
 
@@ -261,7 +262,7 @@ private struct GalleryTile: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(group.title).font(.system(size: 18, weight: .bold))
                     // Its tools as points, three and three (user's ask, 2026-12-26).
-                    HStack(alignment: .top, spacing: 6) {
+                    HStack(alignment: .top, spacing: 8) {
                         ForEach([group.tools.prefix(3), group.tools.dropFirst(3)], id: \.first) { column in
                             VStack(alignment: .leading, spacing: 2) {
                                 ForEach(column) { Text("• " + $0.title.lowercased()) }
@@ -272,8 +273,9 @@ private struct GalleryTile: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.leading, 12).padding(.trailing, 8)
-            .frame(width: ToolGallery.tile.width, height: ToolGallery.tile.height)
+            .padding(.leading, 12)
+            // From the left, so a long column can't push the words out of line with the others'.
+            .frame(width: ToolGallery.tile.width, height: ToolGallery.tile.height, alignment: .leading)
             .paperPanel(Color(hex: 0xFDE4DF).opacity(picked ? 1 : 0.75), corner: 18)
             .contentShape(Rectangle())
         }
@@ -298,7 +300,8 @@ struct ToolPage: View {
     var body: some View {
         switch card {
         case .clipboard: ClipboardPage()
-        case .timer, .pomodoro, .stopwatch: NotchTimerView().frame(maxHeight: .infinity)
+        case .units: UnitsPage()
+        case .timer, .pomodoro: NotchTimerView().frame(maxHeight: .infinity)
         case .undo: UndoPage()
         case .devices: DevicesPage()
         case .agents: NotchAgentsPage()

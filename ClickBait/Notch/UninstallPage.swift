@@ -29,12 +29,12 @@ struct UninstallPage: View {
     private var list: some View {
         let found = (apps ?? []).filter { search.isEmpty || $0.name.localizedStandardContains(search) }
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                 TextField("Search \(apps?.count ?? 0) apps", text: $search).textFieldStyle(.plain)
             }
             .font(.system(size: 13))
-            .padding(.horizontal, 10).frame(height: 26)
+            .padding(.horizontal, 12).frame(height: 26)
             .background(Color.white.opacity(0.45), in: Capsule())
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 5), spacing: 8) {
@@ -48,12 +48,12 @@ struct UninstallPage: View {
 
     private func tile(_ app: AppRemover.Installed) -> some View {
         Button { look(at: app) } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 Group { if let icon = app.icon { Image(decorative: icon, scale: 2).resizable() } else { Color.clear } }.frame(width: 44, height: 44).opacity(looking == app.url ? 0.3 : 1)
                     .overlay { if looking == app.url { ProgressView().controlSize(.small) } }
                 Text(app.name).font(.system(size: 13)).lineLimit(1).truncationMode(.tail)
             }
-            .padding(.horizontal, 6).frame(maxWidth: .infinity).frame(height: 82)
+            .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(height: 82)
             .background(Color(hex: 0xFBDFE0).opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -80,8 +80,8 @@ struct UninstallPage: View {
     // MARK: What goes, and a yes
 
     private func asking(_ plan: AppRemover.Plan) -> some View {
-        HStack(alignment: .top, spacing: 18) {
-            VStack(spacing: 6) {
+        HStack(alignment: .top, spacing: 16) {
+            VStack(spacing: 4) {
                 icon(plan.app, 84)
                 Text(plan.name).font(.system(size: 18, weight: .bold)).lineLimit(2).multilineTextAlignment(.center)
                 Text(ByteCountFormatter.string(fromByteCount: plan.bytes, countStyle: .file)).font(.system(size: 13)).foregroundStyle(Paper.soft)
@@ -106,7 +106,7 @@ struct UninstallPage: View {
                     }
                 }
                 Group {
-                    if moving { HStack { ProgressView().controlSize(.small); Text("Moving to the Trash…").font(.system(size: 13)); Spacer() }.padding(.leading, 9) }
+                    if moving { HStack { ProgressView().controlSize(.small); Text("Moving to the Trash…").font(.system(size: 13)); Spacer() }.padding(.leading, 8) }
                     else { AskDelete(question: "Move it all to the Trash?", yes: { remove(plan) }, no: { self.plan = nil }) }
                 }
                 .frame(height: 36)

@@ -46,7 +46,7 @@ struct NotchTimerView: View {
                     Text(clock.running ? "Pause" : clock.leftWhenPaused != nil || clock.elapsedBefore > 0 ? "Resume" : "Start")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(NotchPalette.well)
-                        .padding(.horizontal, 28).padding(.vertical, 11)
+                        .padding(.horizontal, 28).padding(.vertical, 12)
                         .background(cream, in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -75,8 +75,6 @@ struct NotchTimerView: View {
             case .stopwatch: EmptyView()
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
     }
 }
 
@@ -148,7 +146,7 @@ private struct PomodoroDots: View {
             Text(phase == .work ? "work · 25 min" : phase == .shortBreak ? "break · 5 min" : "long break · 15 min")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(NotchPalette.secondary)
-                .padding(.leading, 6)
+                .padding(.leading, 8)
         }
         .frame(maxWidth: .infinity).frame(height: 56)
     }

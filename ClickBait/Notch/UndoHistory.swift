@@ -264,7 +264,7 @@ struct UndoPage: View {
     }
 
     private func row(_ entry: UndoHistory.Entry) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Image(systemName: entry.symbol).frame(width: 18)
             Text(entry.words).lineLimit(1).truncationMode(.middle)
             Spacer()

@@ -62,12 +62,12 @@ struct SpeechModelSection: View {
             }
             .frame(maxWidth: 260)
         case .importing:
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Importing…")
             }
         case .loading:
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Loading…")
             }

@@ -20,7 +20,7 @@ struct SearchResultsView: View {
     private var others: [SmartSearch.Item] { items.filter { !$0.kind.isVisual } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if let reason = items.first?.reason {
                 Text(reason).font(.system(size: 11, weight: .medium)).foregroundStyle(Paper.soft)
             }
@@ -102,7 +102,7 @@ struct DescriptionEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: 8) {
                 Thumbnail(item: item, size: CGSize(width: 64, height: 64))
                     .frame(width: 56, height: 56)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -119,7 +119,7 @@ struct DescriptionEditor: View {
                 .lineLimit(3...8)
                 .focused($focused)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 9)
+                .padding(.vertical, 8)
                 .background {
                     let field = RoundedRectangle(cornerRadius: 14, style: .continuous)
                     field.fill(NotchPalette.well).overlay(field.stroke(Paper.ink.opacity(0.25), lineWidth: 1))
@@ -164,8 +164,8 @@ private struct SaveStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(enabled ? NotchPalette.well : NotchPalette.tertiary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
             .background(Capsule().fill(enabled ? Paper.pen.opacity(configuration.isPressed ? 0.75 : 1) : Paper.ink.opacity(0.08)))
             .contentShape(Capsule())
     }
@@ -272,7 +272,7 @@ private struct PictureTile: View {
                                     .background(ViewGrabber(view: $anchor))
                             }
                         }
-                        .padding(5)
+                        .padding(4)
                     }
                 }
             Text(item.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Paper.ink).lineLimit(2)
@@ -295,7 +295,7 @@ private struct ResultRow: View {
     @State private var anchor: NSView?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 8) {
             Group {
                 if item.file != nil {
                     Thumbnail(item: item, size: CGSize(width: 36, height: 44))
@@ -315,7 +315,7 @@ private struct ResultRow: View {
                 }
             }
             Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .trailing, spacing: 4) {
                 OpenButtons(item: item)
                 if hovering, item.file != nil {
                     HStack(spacing: 4) {
@@ -340,7 +340,7 @@ private struct OpenButtons: View {
     let item: SmartSearch.Item
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Button("Open") { SearchResultActions.open(item) }
                 .buttonStyle(ResultPillStyle())
             if let path = item.file {
@@ -361,8 +361,8 @@ private struct ResultPillStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(Paper.ink)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 3)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(Capsule().strokeBorder(Paper.ink.opacity(configuration.isPressed ? 0.5 : 0.25)))
             .contentShape(Capsule())
     }
