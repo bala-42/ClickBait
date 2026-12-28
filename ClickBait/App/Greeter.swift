@@ -88,7 +88,7 @@ final class Greeter {
         let period = Greeting.Period(hour: Calendar.current.component(.hour, from: now)).rawValue
         var recent = defaults.dictionary(forKey: Key.recent) as? [String: [Int]] ?? [:]
         let pick = Greeting.line(at: now, recent: recent[period] ?? [])
-        guard overlay.showGreeting(pick.text) else { return false }
+        guard !ScreenSwitches.shared.presenting, overlay.showGreeting(pick.text) else { return false }
         recent[period] = Array(((recent[period] ?? []) + [pick.index]).suffix(Greeting.recentMemory))
         defaults.set(recent, forKey: Key.recent)
         defaults.set(now, forKey: Key.lastGreeted)

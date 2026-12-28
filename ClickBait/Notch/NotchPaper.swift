@@ -5,6 +5,8 @@ import SwiftUI
 /// Each colour has a light and a dark side, by colour scheme; the app is dark.
 enum Paper {
     static let sheet = Color(light: 0xF5F6F8, dark: 0x232428)
+    /// The Units machine's keys, the papers on Toolbox's panels and the tool notes that come out of them.
+    static let warm = Color(hex: 0xFFFBF7)
     static let stripColor = Color(light: 0xE3E5E9, dark: 0x2D2E33)
     static let ink = Color(light: 0x17181B, dark: 0xF1F2F4)
     static let soft = Color(light: 0x33353B, dark: 0xD3D6DD)

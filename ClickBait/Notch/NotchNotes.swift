@@ -203,7 +203,7 @@ private struct PaperNote: View {
                 }
                 .padding(.horizontal, 15)
                 .frame(maxWidth: .infinity, minHeight: 38, maxHeight: 38, alignment: .leading)
-                .background { ZStack { Paper.stripColor; PaperGrain(pale: true) } }
+                .background { ZStack { Color(hex: 0xF1E6DF); PaperGrain(pale: true) } }
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 7) {
                         Text(words.headline).font(.system(size: 18, weight: .bold)).lineLimit(3)
@@ -221,7 +221,7 @@ private struct PaperNote: View {
             .animation(reduceMotion ? nil : blank ? .easeOut(duration: 0.08) : .easeIn(duration: 0.16).delay(0.16), value: blank)
             .foregroundStyle(Paper.ink)
             .frame(width: NoteLayout.size.width, height: NoteLayout.size.height)
-            .background { if blank { NotchController.Model.Tab.toolbox.note } else { ZStack { PaperSheet(); PaperGrain(pale: true) } } }
+            .background { if blank { NotchController.Model.Tab.toolbox.note } else { ZStack { Paper.warm; DotGrid(); PaperGrain(pale: true) } } }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
             .background(alignment: .topLeading) {

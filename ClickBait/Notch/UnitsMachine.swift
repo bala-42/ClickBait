@@ -123,7 +123,7 @@ struct UnitsMachine: View {
             let inner = Isometric.ring(x: x + 3.6...x + key.wide - 3.6, y: y + 3.6...y + key.deep - 3.6, corner: 1.4)
             let outline = path(view.outline(foot: foot, lid: lid, bottom: 0.6, top: height))
             ZStack(alignment: .topLeading) {
-                outline.fill(chosen ? coral : Color(hex: 0xFFFBF7))
+                outline.fill(chosen ? coral : Paper.warm)
                 outline.stroke(Paper.ink, style: .init(lineWidth: 1.1, lineJoin: .round))
                 path(view.crease(inner, z: height)).stroke(Paper.ink.opacity(0.4), lineWidth: 0.8)
                 Text(words).font(.system(size: 14, weight: .bold)).foregroundStyle(Paper.ink).fixedSize()

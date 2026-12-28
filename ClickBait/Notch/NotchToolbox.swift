@@ -253,9 +253,9 @@ private struct GalleryTile: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 ZStack {
-                    paper.rotationEffect(.degrees(picked ? -18 : -9)).offset(x: picked ? -7 : -4)
-                    paper.rotationEffect(.degrees(picked ? 18 : 9)).offset(x: picked ? 7 : 4)
-                    paper
+                    paper(Self.under).rotationEffect(.degrees(picked ? -18 : -9)).offset(x: picked ? -7 : -4)
+                    paper(Self.under).rotationEffect(.degrees(picked ? 18 : 9)).offset(x: picked ? 7 : 4)
+                    paper(picked ? NotchController.Model.Tab.toolbox.note : Paper.warm)  // coral, like the machine's pressed key
                     Image(systemName: group.symbol).font(.system(size: 22, weight: .medium)).foregroundStyle(Color(hex: 0x17181B))
                 }
                 .frame(width: 74)
@@ -276,7 +276,7 @@ private struct GalleryTile: View {
             .padding(.leading, 12)
             // From the left, so a long column can't push the words out of line with the others'.
             .frame(width: ToolGallery.tile.width, height: ToolGallery.tile.height, alignment: .leading)
-            .paperPanel(Color(hex: 0xFDE4DF).opacity(picked ? 1 : 0.75), corner: 18)
+            .paperPanel(Color(hex: 0xFDE4DF), corner: 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(PlayerPressStyle())
@@ -286,10 +286,13 @@ private struct GalleryTile: View {
         .accessibilityHint(group.tools.map(\.title).joined(separator: ", "))
     }
 
-    private var paper: some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Paper.sheet)
+    private static let under = Color(hex: 0xF2B8AB)
+
+    /// The tool notes' own paper, grain and all, with a thin line round it and no shadow (user's asks, 2026-12-28).
+    private func paper(_ colour: Color) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return ZStack { colour; PaperGrain(pale: true) }.clipShape(shape).overlay(shape.strokeBorder(Color(hex: 0x17181B), lineWidth: 1))
             .frame(width: 60, height: 46)
-            .shadow(color: .black.opacity(0.22), radius: 3, y: 1)
     }
 }
 

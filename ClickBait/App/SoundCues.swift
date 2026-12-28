@@ -15,7 +15,7 @@ enum SoundCues {
     private static var lastPlayed = Date.distantPast
 
     static func play(_ cue: Cue, enabled: Bool) {
-        guard enabled, Date().timeIntervalSince(lastPlayed) > 1, let sound = NSSound(named: cue.rawValue) else { return }
+        guard enabled, !ScreenSwitches.shared.presenting, Date().timeIntervalSince(lastPlayed) > 1, let sound = NSSound(named: cue.rawValue) else { return }
         lastPlayed = Date()
         sound.volume = 0.35
         sound.play()

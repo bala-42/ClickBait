@@ -215,13 +215,13 @@ final class OverlayController {
     private var stickyNote = false
 
     /// A background ClickBait finished: its summary by the companion, in the job's colour,
-    /// for 5 s. Only when nothing else is saying anything (the caller waits for that).
+    /// for 5 s unless told otherwise. Only when nothing else is saying anything (the caller waits for that).
     /// `force`: also over a question's own thinking words (a press that found nothing to send away).
-    func showJobResult(_ text: String, tone: CompanionTone, force: Bool = false) {
+    func showJobResult(_ text: String, tone: CompanionTone, force: Bool = false, for time: Duration = .seconds(5)) {
         guard force || (!model.bubble.hasWords && !isGuiding) else { return }
         setCompanionHidden(false)
         model.bubble = .jobResult(text, tone)
-        scheduleDismiss(after: .seconds(5))
+        scheduleDismiss(after: time)
     }
 
     /// fn+⌃ dictation: Shamrock bars that follow the voice while held (`listening`), the

@@ -134,6 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         AppVolumeMixer.shared.stopAll()  // every app's own sound back, untapped
         KeepAwake.shared.pause()
+        ScreenSwitches.shared.stop()
         guard !Self.isHostingTests else { return }
         backgroundJobs.removeAll()
         capsules.removeAll()
@@ -248,7 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return HealthLadder.worst(model: await settings.makeProvider().health(), permissionsOff: off)
         }
         notch.model.checkHealth = checkHealth
-        SoundCues.on = { [settings] in settings.soundCues && !settings.muted }
+        SoundCues.on = { [settings] in settings.soundCues && !settings.muted && !ScreenSwitches.shared.presenting }
         statusBar.checkHealth = checkHealth
         // The notch's Ask is its own conversation, kept like the shelf (`NotchChat`); the
         // overlay chats (⌃⌥, ⌥⌘) are separate and never touch it.
@@ -303,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task.detached(priority: .utility) { _ = (PaperGrain.sheet, PaperGrain.paleSheet, MatGrain.sheet) }
         notch.start()
         KeepAwake.shared.resume()
+        ScreenSwitches.shared.restoreIcons()
         coordinator.backgroundJobs = backgroundJobs
         backgroundJobs.onDone = { [weak self] _ in
             guard let self else { return }
@@ -715,7 +717,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // carry on. Idle, Esc passes through untouched.
         escape.isBusy = { [weak self] in
             guard let self else { return false }
-            return coordinator.ownsEscape || overlay.looksBusy || confirm.isShowing || readyPillShown
+            return coordinator.ownsEscape || overlay.looksBusy || confirm.isShowing || readyPillShown || ScreenSwitches.shared.choosing
                 || coordinator.isCardRecording
         }
         escape.onEscape = { [weak self] in _ = self?.overlay.onEscape?() }
@@ -782,6 +784,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Esc, in layers: stop what's happening; else stop pointing; else close the chat.
         overlay.onEscape = { [weak self] in
             guard let self else { return false }
+            if ScreenSwitches.shared.choosing {
+                ScreenSwitches.shared.stopChoosing()
+                return true
+            }
             if coordinator.isCardRecording {  // Esc stops a voice recording (dropped, not asked)
                 coordinator.dropCardRecording(reason: "Esc")
                 return true
@@ -1155,7 +1161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let deadline = ContinuousClock.now + limit
             while let self, ContinuousClock.now < deadline {
                 guard stillWanted() else { return }
-                if !coordinator.isBusy, !overlay.isGuiding, !overlay.isTutoring, !overlay.isShowingWords {
+                if !coordinator.isBusy, !overlay.isGuiding, !overlay.isTutoring, !overlay.isShowingWords, !ScreenSwitches.shared.presenting {
                     overlay.showJobResult(text, tone: tone)
                     Log.app.notice("Job done: said so by the companion")
                     return
@@ -1182,10 +1188,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NearbyMacs.shared.start()
         AppVolumeMixer.shared.startHeadphoneGuard()
         health.enabled = { [weak self] in self?.settings.healthAlerts ?? false }
-        health.say = { [weak self] text in self?.overlay.showJobResult(text, tone: .error, force: true) }
+        health.say = { [weak self] text in
+            guard !ScreenSwitches.shared.presenting else { return }
+            self?.overlay.showJobResult(text, tone: .error, force: true)
+        }
         health.start()
         nextUp.show = { [weak self] text, button, action in
-            guard let self else { return }
+            guard let self, !ScreenSwitches.shared.presenting else { return }
             confirm.show(text, at: overlay.companionTopLeft, confirm: button, cancel: "later",
                          hint: nil, tone: .idle, waitTime: .seconds(60)) { yes in if yes { action() } }
         }
@@ -1244,6 +1253,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WatchAreaPicker.dragHint = { [weak self] on in
             if on { self?.overlay.showReadyNote("click and drag", for: .seconds(120)) } else { self?.overlay.clearShortAnswer() }
         }
+        ScreenSwitches.shared.onChoosing = { [weak self] on in
+            guard on else { self?.overlay.clearShortAnswer(); return }
+            self?.notch.makeRoom()
+            self?.overlay.showReadyNote("click the window to focus on", for: ScreenSwitches.choosingTime)
+        }
+        ScreenSwitches.shared.onChosen = { [weak self] in self?.overlay.showJobResult("locked in", tone: .action, force: true, for: .seconds(2)) }
         ToolHooks.capture = { [weak self] tool in
             guard let self else { return }
             notch.makeRoom()
@@ -1366,6 +1381,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// (user's ask, 2026-12-25). "Needs you" is a card whose [go there] brings that app forward,
     /// or a pill when it's already in front; "finished" is a pill.
     private func showAgentNotice(_ notice: AgentNotice) {
+        guard !ScreenSwitches.shared.presenting else { return }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         if notice.app == nil, notice.tool == .codex, front == "com.openai.codex" { return }
         Log.app.notice("Agent notice: \(notice.toolName, privacy: .public) \(String(describing: notice.kind), privacy: .private)")

@@ -745,7 +745,7 @@ struct NotchDeckTests {
             let page = WindowsPage(app: .current, allowed: true, pointed: .init(screen: 0, place: grid.places(rows: rows, split: split)[1]))
             return (name, AnyView(page.defaultAppStorage(defaults)))
         }
-        for (name, page) in [("devices", AnyView(DevicesPage(wifi: .init(on: true, signal: -52, speed: 866)))), ("ports", AnyView(PortsPage(programs: ports))), ("switches-ask", AnyView(SwitchesPage(asking: true))),
+        for (name, page) in [("devices", AnyView(DevicesPage(wifi: .init(on: true, signal: -52, speed: 866)))), ("ports", AnyView(PortsPage(programs: ports))), ("switches", AnyView(SwitchesPage())), ("switches-ask", AnyView(SwitchesPage(asking: true))),
                              ("snippets", AnyView(SnippetList(snippets: snippets)))] + grids {
             let view = NSHostingView(rootView: page.padding(20).frame(width: DeckLayout.card.width, height: DeckLayout.card.height - 59).background(NotchController.Model.Tab.toolbox.note))
             view.appearance = NSAppearance(named: .aqua)
@@ -764,6 +764,31 @@ struct NotchDeckTests {
             view.layoutSubtreeIfNeeded()
             try view.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "uninstall-\(name).png"))
         }
+    }
+
+    /// Spotlight and Present find the window in use: not a helper, not Deckhand's, nor another app's.
+    @Test func theWindowInUseIsFound() {
+        func window(_ id: CGWindowID, _ app: pid_t, _ name: String = "", layer: Int = 0, alpha: Double = 1) -> [String: Any] {
+            [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: app, kCGWindowName as String: name,
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha]
+        }
+        let list = [window(1, 9, "Dimming"), window(2, 5, "Menu", layer: 25), window(3, 7), window(4, 7, "Page"), window(5, 8, "Note"), window(6, 6, "Gone", alpha: 0)]
+        #expect(ScreenSwitches.front(in: list, app: 7, own: 9)?.window == 4)
+        #expect(ScreenSwitches.front(in: list, app: 8, own: 9)?.window == 5)
+        #expect(ScreenSwitches.front(in: list, app: 9, own: 9)?.app == 7)  // Deckhand in front: the top one
+        #expect(ScreenSwitches.front(in: list, app: 6, own: 9) == nil)  // the desktop: nothing lit
+    }
+
+    /// Spotlight waits for a window first; the switch again calls it off, with nothing dimmed.
+    @Test func spotlightAsksWhichWindow() {
+        let screen = ScreenSwitches()
+        var said: [Bool] = []
+        screen.onChoosing = { said.append($0) }
+        screen.toggleSpotlight()
+        #expect(screen.choosing && !screen.spotlight)
+        screen.toggleSpotlight()
+        #expect(!screen.choosing && !screen.spotlight)
+        #expect(said == [true, false])
     }
 
     /// Typing, the keys and the menus agree, and money waits for its rates.

@@ -59,42 +59,46 @@ struct SwitchesPage: View {
     @State private var icons = MacSwitches.icons
     @State private var disks = MacSwitches.disks.count
     @State private var busy = false
+    private let screen = ScreenSwitches.shared
     @State var asking = false
 
     var body: some View {
+        // Most used first (user's ask, 2026-12-28), as 24 imagined Mac users ranked them.
         Grid(horizontalSpacing: 12, verticalSpacing: 12) {
             GridRow {
                 tile("Dark Mode", dark ? "moon.fill" : "moon", on: dark) {
-                    try await ActionExecutor.run(.setDarkMode(!dark))
+                    _ = try await ActionExecutor.run(.setDarkMode(!dark))
                     dark.toggle()
                 }
+                tile("Spotlight", "lamp.desk", on: screen.spotlight || screen.choosing, says: screen.choosing ? "Click a window" : screen.spotlight ? nil : "Dims the rest") { screen.toggleSpotlight() }
+                tile("Key light", "light.panel", on: screen.keyLight, says: screen.keyLight ? nil : "Lights your face") { screen.toggleKeyLight() }
+            }
+            GridRow {
+                tile("Present", "play.rectangle", on: screen.presenting, says: screen.presenting ? nil : "Clears the screen") { screen.togglePresent() }
+                tile("Lock screen", "lock", says: "Straight away") { _ = try await ActionExecutor.run(.lockScreen) }
                 tile("Wi-Fi", wifi == true ? "wifi" : "wifi.slash", on: wifi ?? false, says: wifi == nil ? "Not on this Mac" : nil) {
-                    try await ActionExecutor.run(.setWiFi(wifi != true))
+                    _ = try await ActionExecutor.run(.setWiFi(wifi != true))
                     wifi = wifi != true
                 }
                 .disabled(wifi == nil)
+            }
+            GridRow {
+                if asking {
+                    AskDelete(question: "Gone for good?", yes: { asking = false; act { ToolHooks.say(try await MacSwitches.emptyTrash()) } }, no: { asking = false })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .paperPanel(Color.white.opacity(0.72), corner: 18)
+                } else {
+                    tile("Empty Trash", "trash", says: "Asks first") { asking = true }
+                }
                 tile("Desktop icons", icons ? "menubar.dock.rectangle" : "rectangle", on: icons) {
                     MacSwitches.icons = !icons
                     icons = MacSwitches.icons
                 }
-            }
-            GridRow {
                 tile("Eject disks", "eject", says: disks == 0 ? "None plugged in" : disks == 1 ? "1 plugged in" : "\(disks) plugged in") {
                     ToolHooks.say(await MacSwitches.eject())
                     disks = MacSwitches.disks.count
                 }
                 .disabled(disks == 0)
-                tile("Lock screen", "lock", says: "Straight away") { try await ActionExecutor.run(.lockScreen) }
-                if asking {
-                    VStack(spacing: 8) {
-                        Image(systemName: "trash").font(.system(size: 28, weight: .medium))
-                        AskDelete(question: "Gone for good?", yes: { asking = false; act { ToolHooks.say(try await MacSwitches.emptyTrash()) } }, no: { asking = false })
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .paperPanel(Color.white.opacity(0.72), corner: 18)
-                } else {
-                    tile("Empty Trash", "trash", says: "Asks first") { asking = true }
-                }
             }
         }
         .foregroundStyle(Paper.ink)
@@ -119,11 +123,16 @@ struct SwitchesPage: View {
     private func tile(_ title: String, _ symbol: String, on: Bool? = nil, says: String? = nil, _ work: @escaping () async throws -> Void) -> some View {
         let state = says ?? (on == true ? "On" : "Off")
         return Button { act(work) } label: {
-            VStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 28, weight: .medium)).frame(height: 36)
-                Text(title).font(.system(size: 16, weight: .bold))
-                Text(state).font(.system(size: 13)).foregroundStyle(Paper.soft)
+            HStack(spacing: 12) {
+                Image(systemName: symbol).font(.system(size: 24, weight: .medium)).frame(width: 32)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 16, weight: .bold))
+                    Text(state).font(.system(size: 13)).foregroundStyle(Paper.soft)
+                }
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .paperPanel(on == true ? Color.white.opacity(0.72) : Paper.ink.opacity(0.07), corner: 18)
             .contentShape(Rectangle())
@@ -131,7 +140,7 @@ struct SwitchesPage: View {
         .buttonStyle(PlayerPressStyle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(state)
+        .accessibilityValue(on == false && says != nil ? "Off, \(state)" : state)
         .accessibilityAddTraits(.isButton)
     }
 }
