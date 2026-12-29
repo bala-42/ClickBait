@@ -13,11 +13,12 @@ struct DropRingTests {
     @Test func asManySegmentsAsActionsThatSuit() {
         func options(_ kinds: DropRing.Kind...) -> [DropRing.Option] { DropRing.options(for: .init(kinds)) }
         #expect(file == [.ask, .shelf, .copy, .moveTo, .airDrop] && options() == file)
-        #expect(options(.image, .image) == DropRing.Option.allCases)
+        #expect(options(.image, .image) == DropRing.Option.allCases.filter { $0 != .peek })
         #expect(options(.text) == [.ask, .shelf, .copy, .airDrop])
         #expect(!options(.image, .video).contains(.convert))
         // Zip: several, a folder, or an archive to extract; never one file.
         #expect(!options(.image).contains(.zip) && !options(.pdf).contains(.zip) && options(.other, .pdf).contains(.zip) && options(.archive).contains(.zip))
+        #expect(options(.archive).contains(.peek) && !options(.archive, .archive).contains(.peek) && !options(.folder).contains(.peek))
         // Nothing to ask about a folder or a song on its own.
         #expect(options(.folder) == [.shelf, .copy, .moveTo, .zip, .airDrop] && options(.wordless) == [.shelf, .copy, .moveTo, .airDrop])
         #expect(options(.folder, .pdf).contains(.ask))

@@ -29,7 +29,7 @@ enum SoundCues {
     /// `step`: which of its recordings, else the next one.
     static func play(_ effect: SoundEffect, step: Int? = nil) {
         guard on() else { return }
-        if effect.kind != .bubble, effect != .deal {  // one move can change the card and its page: one sound
+        if effect.kind != .bubble, ![.deal, .thock, .bigThock, .feed].contains(effect) {  // one move can change the card and its page: one sound
             guard Date().timeIntervalSince(lastMove) > 0.08 else { return }
             lastMove = Date()
         }

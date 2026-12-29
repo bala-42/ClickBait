@@ -11,6 +11,8 @@ enum DeckLayout {
     /// The mockup's open card (528 × 300) grown to hold Studio, the tightest tool.
     static let card = CGSize(width: 640, height: 364)
     static let corner: CGFloat = 26
+    /// The open card's top, with its line; its page is under it.
+    static let strip: CGFloat = 59
     /// Every page's margins, the header's line among them, so everything starts and ends at the same place (user's ask, 2026-12-28).
     static let page = EdgeInsets(top: 16, leading: 20, bottom: 20, trailing: 20)
     /// The dotted panel around the open card.
@@ -130,7 +132,7 @@ struct DeckFan: View {
             }
         }
         .frame(width: DeckLayout.size.width, height: DeckLayout.size.height, alignment: .top)
-        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86), value: model.tab)
+        .animation(reduceMotion ? nil : Look.Motion.open, value: model.tab)
     }
 
     /// How a card under the pointer comes forward.
@@ -382,7 +384,7 @@ struct CardStrip<Extras: View>: View {
         }
         .padding(.leading, DeckLayout.page.leading)
         .padding(.trailing, DeckLayout.page.trailing - 4)  // the last button's symbol, not its edge, ends with the line
-        .frame(height: 58)
+        .frame(height: DeckLayout.strip - 1)
         CardLine(color: accent).padding(.horizontal, DeckLayout.page.leading)
     }
 }

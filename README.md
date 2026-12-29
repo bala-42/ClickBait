@@ -37,8 +37,8 @@ Each group opens into six paper notes. Point at one to see what it does, and cli
 | Group | Tools |
 |---|---|
 | **Capture** | Screenshot, record screen, copy text from anything on screen, mark up, QR code, pick a colour |
-| **Desk** | Clipboard history, floating note, AI agents, timer (with a stopwatch), pomodoro, unit and currency converter |
-| **Controls** | Brightness, volume, mute mic, switches, windows, devices & Wi-Fi |
+| **Desk** | Clipboard history, floating note, AI agents, timer (with pomodoro and stopwatch), unit and currency converter, scientific calculator that prints on paper |
+| **Controls** | Displays (each screen's brightness, a monitor's input, Night Shift, True Tone), volume, mute mic, switches, windows, devices & Wi-Fi |
 | **Upkeep** | Undo, quit apps, cleaning mode, uninstall an app, cleaner, ports |
 
 **Windows** snaps the front window into halves, thirds, quarters or sixths, on any screen:

@@ -251,7 +251,11 @@ final class NotchChat {
         model.addUser(files.map(\.lastPathComponent).joined(separator: ", "), files: files)
         SoundCues.play(.sent)
         model.isBusy = true
-        task = Task { await look(at: files, from: page) }
+        task = Task {
+            // Reading them held up the notch as it opened (2026-12-29).
+            if !here { try? await Task.sleep(for: .milliseconds(500)) }
+            await look(at: files, from: page)
+        }
         return true
     }
 

@@ -4,16 +4,14 @@ import SwiftUI
 /// Toolbox's tools (user's ask, 2026-12-25: it took TempBox's place and the gallery's and timer's
 /// round buttons). Some open in the middle card, the rest act at once.
 enum ToolCard: String, CaseIterable, Identifiable {
-    case clipboard, screenshot, recording, text, colour, timer, pomodoro, note
-    case undo, devices, agents, brightness, volume, mic, cleaning, uninstall
-    case qr, switches, quit, ports, windows, markup, cleaner, units
+    case clipboard, screenshot, recording, text, colour, timer, note
+    case undo, devices, agents, displays, volume, mic, cleaning, uninstall
+    case qr, switches, quit, ports, windows, markup, cleaner, units, calculator
 
     var id: String { rawValue }
 
     /// Opens in the middle; the others act on a click.
-    var opens: Bool { [.clipboard, .timer, .pomodoro, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner, .cleaning, .units].contains(self) }
-    /// The timer page's mode it opens on.
-    var clock: NotchTimer.Mode? { NotchTimer.Mode(rawValue: rawValue) }
+    var opens: Bool { [.clipboard, .timer, .undo, .devices, .agents, .displays, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner, .cleaning, .units, .calculator].contains(self) }
 
     var title: String {
         switch self {
@@ -23,13 +21,13 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .text: "Copy text"
         case .colour: "Pick a colour"
         case .timer: "Timer"
-        case .pomodoro: "Pomodoro"
         case .units: "Units"
+        case .calculator: "Calculator"
         case .note: "Floating note"
         case .undo: "Undo"
         case .devices: "Devices & Wi-Fi"
         case .agents: "AI Agents"
-        case .brightness: "Brightness"
+        case .displays: "Displays"
         case .volume: "Volume"
         case .mic: "Mute mic"
         case .cleaning: "Cleaning mode"
@@ -52,13 +50,13 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .text: "text.viewfinder"
         case .colour: "eyedropper"
         case .timer: "hourglass"
-        case .pomodoro: "timer"
         case .units: "ruler"
+        case .calculator: "plus.forwardslash.minus"
         case .note: "note.text"
         case .undo: "arrow.uturn.backward"
         case .devices: "wifi"
         case .agents: "sparkles"
-        case .brightness: "sun.max"
+        case .displays: "display"
         case .volume: "speaker.wave.2"
         case .mic: "mic"
         case .cleaning: "keyboard"
@@ -81,14 +79,14 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .recording: "Video"
         case .text: "Words"
         case .colour: "Colour"
-        case .timer: "Counts down"
-        case .pomodoro: "Work & breaks"
+        case .timer: "Focus & breaks"
         case .units: "Sizes & money"
+        case .calculator: "Prints your sums"
         case .note: "Stays on top"
         case .undo: "Apps & files"
         case .devices: "Bluetooth & Wi-Fi"
         case .agents: "Claude & Codex"
-        case .brightness: "Screen & keyboard"
+        case .displays: "Light & inputs"
         case .volume: "App by app"
         case .mic: "Every app"
         case .cleaning: "Keyboard lock"
@@ -111,7 +109,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
         switch self {
         case .recording where ScreenRecorder.shared.recording: "Recording, click to stop"
         case .note where FloatingNote.shared.shown: "Showing, click to hide"
-        case .timer, .pomodoro: NotchTimerClock.shared.running && NotchTimerClock.shared.mode == clock ? "Running" : nil
+        case .timer: NotchTimerClock.shared.running ? "Running" : nil
         case .mic where micMuted: "Muted, click for on"
         default: nil
         }
@@ -144,8 +142,8 @@ enum ToolGroup: String, CaseIterable, Identifiable {
     var tools: [ToolCard] {
         switch self {
         case .capture: [.screenshot, .recording, .text, .markup, .qr, .colour]
-        case .desk: [.clipboard, .note, .agents, .timer, .pomodoro, .units]
-        case .controls: [.brightness, .volume, .mic, .switches, .windows, .devices]
+        case .desk: [.clipboard, .note, .agents, .timer, .units, .calculator]
+        case .controls: [.displays, .volume, .mic, .switches, .windows, .devices]
         case .upkeep: [.undo, .quit, .cleaning, .uninstall, .cleaner, .ports]
         }
     }
@@ -175,11 +173,7 @@ extension NotchController.Model {
     func use(_ card: ToolCard) {
         picked = nil
         switch card {
-        case .clipboard, .undo, .devices, .agents, .brightness, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner, .cleaning, .units: tool = .kit(card)
-        case .timer, .pomodoro:
-            // One clock: a running one is shown, not stopped (its page's tabs change it).
-            if let mode = card.clock, !NotchTimerClock.shared.running { NotchTimerClock.shared.choose(mode) }
-            tool = .kit(card)
+        case .clipboard, .timer, .undo, .devices, .agents, .displays, .volume, .uninstall, .switches, .quit, .ports, .windows, .cleaner, .cleaning, .units, .calculator: tool = .kit(card)
         case .note: ToolHooks.tool(.note)
         case .markup: ToolHooks.tool(.markup)
         case .screenshot: ToolHooks.capture(.screenshot)
@@ -304,11 +298,12 @@ struct ToolPage: View {
         switch card {
         case .clipboard: ClipboardPage()
         case .units: UnitsPage()
-        case .timer, .pomodoro: NotchTimerView().frame(maxHeight: .infinity)
+        case .calculator: CalculatorPage()
+        case .timer: NotchTimerView().frame(maxHeight: .infinity)
         case .undo: UndoPage()
         case .devices: DevicesPage()
         case .agents: NotchAgentsPage()
-        case .brightness: BrightnessPage()
+        case .displays: DisplaysPage()
         case .volume: NotchVolumePage()
         case .uninstall: UninstallPage()
         case .switches: SwitchesPage()

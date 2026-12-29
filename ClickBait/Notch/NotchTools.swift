@@ -4,61 +4,6 @@ import OSLog
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Brightness (a tool in Toolbox): the screen's and the keyboard's.
-struct BrightnessPage: View {
-    @State private var screen = SystemBrightness.read()
-    @State private var keyboard = KeyboardBrightness.read()
-
-    var body: some View {
-        VStack(spacing: 12) {
-            LevelBar(title: "Screen", symbol: "sun.max.fill", value: screen) { level in
-                if SystemBrightness.write(level) { screen = level }
-            }
-            LevelBar(title: "Keyboard", symbol: "light.max", value: keyboard) { level in
-                if KeyboardBrightness.write(level) { keyboard = level }
-            }
-        }
-    }
-}
-
-/// A big bar you drag, filled as far as its level.
-private struct LevelBar: View {
-    let title: String
-    let symbol: String
-    /// Nil when this Mac hasn't got it.
-    let value: Double?
-    let set: (Double) -> Void
-
-    var body: some View {
-        GeometryReader { geometry in
-            ZStack(alignment: .leading) {
-                Paper.ink.opacity(0.09)
-                Color.white.opacity(0.72).frame(width: geometry.size.width * (value ?? 0))
-                HStack(spacing: 12) {
-                    Image(systemName: symbol).font(.system(size: 30, weight: .medium)).frame(width: 40)
-                    Text(title).font(.system(size: 20, weight: .bold))
-                    Spacer()
-                    Text(value.map { "\(Int(($0 * 100).rounded()))%" } ?? "Not on this Mac")
-                        .font(.system(size: value == nil ? 15 : 28, weight: .semibold).monospacedDigit())
-                }
-                .foregroundStyle(Paper.ink)
-                .padding(.horizontal, 20)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                if value != nil { set(min(1, max(0, drag.location.x / geometry.size.width))) }
-            })
-        }
-        .accessibilityElement()
-        .accessibilityLabel(title)
-        .accessibilityValue(value.map { "\(Int(($0 * 100).rounded())) percent" } ?? "Not on this Mac")
-        .accessibilityAdjustableAction { direction in
-            if let value { set(min(1, max(0, value + (direction == .increment ? 0.1 : -0.1)))) }
-        }
-    }
-}
-
 enum ToolAction { case note, markup }
 
 /// Uninstaller (Tools): an app chosen on its card (`UninstallPage`), its leftovers found (`AppLeftovers`), and

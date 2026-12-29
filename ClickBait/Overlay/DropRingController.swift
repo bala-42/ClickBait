@@ -25,13 +25,15 @@ final class DropRingController {
 
         var options: [DropRing.Option] { DropRing.options(for: drag) }
         var choices: [String] { (target?.option).map(choices) ?? [] }
-        func choices(of option: DropRing.Option) -> [String] {
-            switch option {
-            case .moveTo: places.map(\.name) + ["Choose…"]
-            case .convert: DropRing.formats(for: drag).map { $0.rawValue.uppercased() }
-            case .shrink: DropRing.sizes(for: drag).map { "\($0) MB" }
-            default: []
-            }
+        func choices(of option: DropRing.Option) -> [String] { DropRingController.choices(of: option, drag: drag, places: places) }
+    }
+
+    static func choices(of option: DropRing.Option, drag: DropRing.Drag, places: [(name: String, place: Place)]) -> [String] {
+        switch option {
+        case .moveTo: places.map(\.name) + ["Choose…"]
+        case .convert: DropRing.formats(for: drag).map { $0.rawValue.uppercased() }
+        case .shrink: DropRing.sizes(for: drag).map { "\($0) MB" }
+        default: []
         }
     }
 
@@ -185,14 +187,22 @@ final class DropRingController {
         let files = Self.files(on: board)
         let items = board.pasteboardItems ?? []
         let drag = files.isEmpty ? DropRing.Drag(items.compactMap { Self.kind(of: $0) })
-            : DropRing.Drag(files.map { Self.kind(of: $0) }, extensions: files.map(\.pathExtension),
-                            largest: files.compactMap { (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }.max().map(Int64.init))
-        let folders = Set(files.map { $0.deletingLastPathComponent().standardizedFileURL.path })
-        let places = Self.places.filter { place in folders.count != 1 || (try? Places.url(for: place.place))?.standardizedFileURL.path != folders.first }
-        (model.count, model.places) = (max(files.isEmpty ? items.count : files.count, 1), places)
+            : Self.drag(of: files)
+        (model.count, model.places) = (max(files.isEmpty ? items.count : files.count, 1), Self.places(for: files))
         guard drag != model.drag else { return }
         model.drag = drag
         Log.app.notice("Drop ring: got the drag, \(self.model.count, privacy: .public) of \(String(describing: drag.kinds), privacy: .public)")
+    }
+
+    static func drag(of files: [URL]) -> DropRing.Drag {
+        DropRing.Drag(files.map { kind(of: $0) }, extensions: files.map(\.pathExtension),
+                      largest: files.compactMap { (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }.max().map(Int64.init))
+    }
+
+    /// Move to's folders, without the one they're all in already.
+    static func places(for files: [URL]) -> [(name: String, place: Place)] {
+        let folders = Set(files.map { $0.deletingLastPathComponent().standardizedFileURL.path })
+        return places.filter { place in folders.count != 1 || (try? Places.url(for: place.place))?.standardizedFileURL.path != folders.first }
     }
 
     static func kind(of file: URL) -> DropRing.Kind {
@@ -282,6 +292,12 @@ final class DropRingController {
 
     // MARK: The options
 
+    /// The Shelf's actions (Inventory): the ring's, on the files picked there.
+    func act(_ option: DropRing.Option, choice: Int?, on files: [URL]) {
+        let drag = Self.drag(of: files)
+        act(option, choice: choice, formats: DropRing.formats(for: drag), sizes: DropRing.sizes(for: drag), places: Self.places(for: files), on: files)
+    }
+
     private func act(_ option: DropRing.Option, choice: Int?, formats: [FileFormat], sizes: [Int], places: [(name: String, place: Place)], on files: [URL]) {
         Log.app.notice("Drop ring: \(String(describing: option), privacy: .public), \(files.count, privacy: .public) file(s)")
         switch option {
@@ -293,6 +309,7 @@ final class DropRingController {
             shelf.airDrop.send(files)
             overlay.showJobResult("pick who to AirDrop to", tone: .action, force: true)
         case .copy: ShelfDrop.copy(files)
+        case .peek: files.first.map(ArchiveBrowser.shared.show)
         case .zip: ShelfDrop.runAction?(ActionRequest(name: files.allSatisfy(FileActions.isArchive) ? "extract" : "compress"), Self.together(files))
         case .shrink:
             let size = choice.flatMap { sizes.indices.contains($0) ? String(sizes[$0] * 1_000_000) : nil }

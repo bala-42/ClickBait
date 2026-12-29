@@ -26,7 +26,7 @@ public enum DropRing {
         case ask
         /// Inventory's Shelf: the default, what the centre does.
         case shelf
-        case copy, moveTo, zip, shrink, convert, copyText, airDrop
+        case copy, moveTo, peek, zip, shrink, convert, copyText, airDrop
     }
 
     public enum Kind: Equatable, Sendable {
@@ -78,6 +78,7 @@ public enum DropRing {
         case .shelf, .airDrop, .copy: true
         case .ask: kinds.isEmpty || kinds.contains { $0 != .folder && $0 != .wordless }
         case .moveTo: !all(.text)
+        case .peek: kinds == [.archive]  // what's inside, one at a time
         case .zip: all(.archive) || !kinds.contains(.text) && (kinds.count > 1 || kinds == [.folder])  // archives: Extract
         case .shrink: all(.image, .video, .pdf) && drag.largest ?? .max > 1_000_000
         case .convert: !formats(for: drag).isEmpty

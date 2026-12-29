@@ -3,14 +3,14 @@ import SwiftUI
 import Testing
 @testable import ClickBait
 
-/// Draws the shelf's hover pills for each kind of file, to look at (opt-in: `TEST_RUNNER_CLICKBAIT_RENDER_DIR`).
+/// Draws the shelf's file actions for each kind of file, to look at (opt-in: `TEST_RUNNER_CLICKBAIT_RENDER_DIR`).
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["CLICKBAIT_RENDER_DIR"] != nil))
 struct ShelfPillsRenderTests {
     @Test func render() throws {
         let rows = VStack(alignment: .leading, spacing: 10) {
             ForEach(["/x/holiday photos.zip", "/x/shampoo_input (1).mov", "/x/beach.png", "/x/notes.pdf"], id: \.self) { path in
-                ShelfActionPills(file: URL(fileURLWithPath: path)).frame(width: 230, height: 16)
+                ShelfActions(files: [URL(fileURLWithPath: path)]).frame(width: 346)
             }
         }
         .padding(12)

@@ -173,7 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !Self.isHostingTests else { return }
         NSApp.mainMenu = Self.mainMenu()
         dictation.noteTarget = { [weak self] in
-            guard let note = self?.notch.model.note, note.isTyping else { return nil }
+            guard let note = self?.notch.model.note, note.isTyping else { return FloatingNote.shared.typing }
             return note.textView
         }
         NSApp.servicesProvider = servicesProvider
@@ -416,7 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startAgentNotices()
         // Every peek opens the archive browser (MacPacker-style), however it was asked for.
         FileActions.onPeek = { archives in archives.first.map(ArchiveBrowser.shared.show) }
-        // A shelf hover pill: straight away on that file (the click was the asking); a peek opens
+        // A file action from the Shelf or the drop ring: straight away (the click was the asking); a peek opens
         // the archive browser, the rest go to the dock and come back onto the shelf.
         ShelfDrop.runAction = { [weak self] request, files in
             guard let self else { return }
@@ -424,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 _ = await self.coordinator.perform(request, speak: false, files: files, quiet: request.name == "peek")
             }
         }
+        ShelfDrop.act = { [weak self] option, choice, files in self?.dropRing.act(option, choice: choice, on: files) }
         dropRing.start()
         coordinator.overlayQuietDone = { [weak self] in
             self?.overlay.endWorking()

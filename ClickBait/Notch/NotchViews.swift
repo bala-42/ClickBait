@@ -254,9 +254,9 @@ struct NotchView: View {
         let activity: Bool
     }
 
-    /// The motion: one spring for opening, tab changes and closing.
+    /// The motion: one spring for opening, tab changes and closing, the fan's too; Toolbox's tools grow on their own.
     private func spring(open: Bool) -> Animation {
-        open && model.state == .expanded && model.tab == .toolbox ? Look.Motion.grow : Look.Motion.open
+        open && model.settled && !model.sliding && model.tab == .toolbox ? Look.Motion.grow : Look.Motion.open
     }
 }
 
@@ -364,7 +364,7 @@ private struct OpenNotch: View {
 
     /// The card open in the middle. Lookup's melts off its chat, which is on the panel itself.
     private var stage: some View {
-        let back = model.tool != nil && !inUse, chatting = model.tab == .ask && model.tool == .main && !model.sliding
+        let back = model.goesBack, chatting = model.tab == .ask && model.tool == .main && !model.sliding
         return ZStack(alignment: .top) {
             if let group = model.fan {
                 NotesHead(title: group.headline) { model.toolBack() }
@@ -372,10 +372,17 @@ private struct OpenNotch: View {
                     .transition(.opacity)
             } else {
                 OpenCard(card: model.tab, title: title, closeLabel: back ? "Back" : "Close", closeSymbol: back ? "arrow.left" : "xmark", symbol: model.job(model.tab)?.job.kind.symbol, mat: model.mat(model.tab), onClose: {
-                    model.editing = false
-                    if model.tab == .toolbox, back { model.toolBack() } else if back { model.tool = nil } else { onCollapse() }
+                    if back { model.goBack() } else { model.editing = false; onCollapse() }
                 }) { corner } content: {
-                    ZStack { if !model.sliding { card.transition(.opacity) } }
+                    ZStack(alignment: .top) {
+                        // Its page as it was, sliding in; the live one comes up over it.
+                        if model.sliding, let picture = model.pictures[model.tab] {
+                            Image(nsImage: picture)
+                                .accessibilityHidden(true)
+                                .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.1).delay(0.15))))
+                        }
+                        if !model.sliding { card.transition(.opacity) }
+                    }
                         .animation(.easeOut(duration: 0.15), value: model.sliding)
                 }
                     // Only from behind the card (user's ask, 2026-12-28); the panel's edge ends it.
@@ -453,21 +460,13 @@ private struct OpenNotch: View {
     private var title: String {
         if model.tab == .home { return homeTitle }
         if case .job(let id) = model.tab, let entry = model.jobs.first(where: { $0.id == id }) { return "\(entry.job.kind.title) / \(entry.state)".uppercased() }
-        if let card = model.openTool { return (card.clock != nil ? NotchTimerClock.shared.mode.rawValue : card.title).uppercased() }
+        if let card = model.openTool { return (card == .timer ? NotchTimerClock.shared.mode.rawValue : card.title).uppercased() }
         return (model.tab.cardName ?? "").uppercased()
     }
 
     /// Home greets, and says how many jobs run.
     private var homeTitle: String {
         HomeGreeting.words + (model.working > 0 ? "  ·  \(model.working) job\(model.working == 1 ? "" : "s") working" : "")
-    }
-
-    /// The card shows its tool with no front page to go back to.
-    private var inUse: Bool {
-        switch model.tab {
-        case .home, .shelf, .music: true
-        default: false
-        }
     }
 
     /// An open card: its front page, or the tool its buttons open.
@@ -919,7 +918,7 @@ private struct AirDropPad: View {
             // mark's click, for iPhones and other people's Macs.
             .overlay(alignment: .trailing) {
                 if !nearby.peers.isEmpty {
-                    VStack(spacing: 4) {
+                    HStack(spacing: 4) {
                         ForEach(nearby.peers.prefix(2)) { peer in NearbyPill(peer: peer, shelf: shelf, items: items) }
                     }
                     .padding(.trailing, 12)
@@ -936,12 +935,12 @@ private struct AirDropPad: View {
                 Image(systemName: padSymbol(sender.status))
                     .font(.system(size: 22, weight: .medium)).foregroundStyle(Paper.pen).frame(width: 32)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text("AirDrop").font(.system(size: 13, weight: .semibold)).foregroundStyle(NotchPalette.text)
                     Text(nearbySubtitle ?? subtitle(sender.status, sending: items.count))
-                        .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary).lineLimit(2)
+                        .font(.system(size: 13)).foregroundStyle(NotchPalette.secondary).lineLimit(1)
                 }
-                Spacer(minLength: nearby.peers.isEmpty ? 0 : 130)
+                Spacer(minLength: CGFloat(min(nearby.peers.count, 2)) * 112)
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1030,9 +1029,6 @@ private struct ShelfView: View {
     /// The file being renamed from its tile (user's ask, 2026-11-01), and the name being typed.
     @State private var renaming: URL?
     @State private var newName = ""
-    /// The file under the pointer: the header shows its actions until another file is hovered
-    /// or the pointer leaves the files card, so the pointer can travel up to them.
-    @State private var hoveredFile: URL?
     @FocusState private var renameFocused: Bool
     @State private var cleared: String?
 
@@ -1041,7 +1037,7 @@ private struct ShelfView: View {
             // Both wide, one above the other (user's ask, 2026-12-25).
             VStack(spacing: 12) {
                 files
-                AirDropPad(shelf: shelf).frame(height: 68)
+                AirDropPad(shelf: shelf).frame(height: 44)
             }
             .frame(width: 370)
             noteCard
@@ -1051,16 +1047,24 @@ private struct ShelfView: View {
     /// Files: a count, select all and drag-the-selection, and the drop area.
     private var files: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let hovered = hoveredFile, shelf.files.contains(hovered), renaming == nil {
-                ShelfActionPills(file: hovered).frame(height: 16)
-            } else {
-                filesHeader.frame(height: 16)
-            }
+            filesHeader.frame(height: 16)
             filesArea
+            if !shelf.files.isEmpty { actions }
         }
         .padding(12)
         .shelfBox(lines: 32, lit: targeted)
-        .onHover { inside in if !inside { hoveredFile = nil } }
+    }
+
+    /// For the files picked, or the only one there.
+    @ViewBuilder private var actions: some View {
+        let picked = shelf.files.count == 1 ? shelf.files : shelf.files.filter(shelf.selectedFiles.contains)
+        if picked.isEmpty {
+            Text("Click files to choose what to do with them")
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(NotchPalette.secondary)
+                .frame(maxWidth: .infinity).frame(height: ShelfActions.height)
+        } else {
+            ShelfActions(files: picked)
+        }
     }
 
     private var filesHeader: some View {
@@ -1091,7 +1095,7 @@ private struct ShelfView: View {
                     .foregroundStyle(NotchPalette.highlight)
                     .help("Take everything off the shelf; the files themselves stay where they are")
             }
-            if !shelf.selectedFiles.isEmpty {
+            if shelf.selectedFiles.count > 1 {  // one drags by itself
                 ZStack {
                     Capsule().fill(NotchPalette.highlight.opacity(0.16))
                     MultiFileDragHandle(urls: shelf.files.filter { shelf.selectedFiles.contains($0) })
@@ -1109,6 +1113,8 @@ private struct ShelfView: View {
         }
     }
 
+    private static let across = ShelfStore.most / 2
+
     private var filesArea: some View {
         ZStack {
             RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous)
@@ -1120,10 +1126,17 @@ private struct ShelfView: View {
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(NotchPalette.secondary)
                 }
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHGrid(rows: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) { ForEach(shelf.files, id: \.self) { file($0) } }
-                        .padding(8)
+                // All ten in sight, two rows of five (user's report, 2026-12-30: "I can only see 5 out of 10").
+                Grid(horizontalSpacing: 4, verticalSpacing: 4) {
+                    ForEach(0..<2, id: \.self) { row in
+                        GridRow {
+                            ForEach(row * Self.across..<(row + 1) * Self.across, id: \.self) { index in
+                                if shelf.files.indices.contains(index) { file(shelf.files[index]).id(shelf.files[index]) } else { Color.clear }
+                            }
+                        }
+                    }
                 }
+                .padding(4)
             }
         }
         .frame(maxHeight: .infinity)
@@ -1255,8 +1268,8 @@ private struct ShelfView: View {
 
     private func file(_ url: URL) -> some View {
         let selected = shelf.selectedFiles.contains(url)
-        return VStack(spacing: 4) {
-            FileThumbnail(url: url).frame(width: 32, height: 32)
+        return VStack(spacing: 0) {
+            FileThumbnail(url: url).frame(width: 26, height: 26)
             if renaming == url {
                 TextField("Name", text: $newName)
                     .textFieldStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(NotchPalette.text)
@@ -1272,8 +1285,9 @@ private struct ShelfView: View {
                     .onTapGesture(count: 2) { startRename(url) }
             }
         }
-        .frame(width: 58, height: 62)
-        .onHover { if $0 { hoveredFile = url } }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .help(url.lastPathComponent)
         .background(selected ? NotchPalette.highlight.opacity(0.16) : Paper.ink.opacity(0.045),
                     in: RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Look.Corner.tile, style: .continuous)
@@ -1417,50 +1431,73 @@ struct FileThumbnail: View {
     }
 }
 
-/// A shelf file's actions, in the files card's header while it's hovered (user's ask,
-/// 2026-11-02): by kind — an archive peek · extract, a video shrink · MP4 · GIF, a picture
-/// shrink · JPEG · copy, anything else zip. Small letters, file actions in Shamrock; a click
-/// runs it at once (the click is the asking) on this file, its result back on the shelf.
-struct ShelfActionPills: View {
-    let file: URL
+/// What can be done with the files picked on the Shelf, right under them (user's ask, 2026-12-30: it was
+/// in the header, for whichever file the pointer last crossed). The drop ring's own actions, words and
+/// symbols; one with a choice to make (Shrink, Convert, Move to) shows its choices in place.
+struct ShelfActions: View {
+    let files: [URL]
+    @State var opened: DropRing.Option?
+    /// Always two rows' room, so nothing moves as files are picked.
+    static let height: CGFloat = 2 * row + gap
+    private static let row: CGFloat = 24, gap: CGFloat = 4
 
-    private var actions: [(label: String, request: ActionRequest?)] {
-        let ext = file.pathExtension.lowercased()
-        if FileActions.isArchive(file) { return [("peek", ActionRequest(name: "peek")), ("extract", ActionRequest(name: "extract"))] }
-        switch SmartSearch.Kind.of(file.path) {
-        case .video:
-            return [("shrink", ActionRequest(name: "shrink")),
-                    ext == "mp4" ? ("MOV", ActionRequest(name: "convert", argument: "mov")) : ("MP4", ActionRequest(name: "convert", argument: "mp4")),
-                    ("GIF", ActionRequest(name: "convert", argument: "gif"))]
-        case .image:
-            return [("shrink", ActionRequest(name: "shrink")),
-                    ["jpg", "jpeg"].contains(ext) ? ("PNG", ActionRequest(name: "convert", argument: "png")) : ("JPEG", ActionRequest(name: "convert", argument: "jpeg")),
-                    ("copy", nil)]
-        default:
-            return [("zip", ActionRequest(name: "compress"))]
+    private struct Item { let title: String, says: String, symbol: String?, tone: Color, act: () -> Void }
+
+    var body: some View {
+        let items = items
+        // Not a lazy grid: in the test's window its buttons took no clicks (2026-12-30).
+        Grid(horizontalSpacing: Self.gap, verticalSpacing: Self.gap) {
+            ForEach(0..<2, id: \.self) { row in
+                GridRow {
+                    ForEach(row * 4..<row * 4 + 4, id: \.self) { index in
+                        if items.indices.contains(index) {
+                            Button(action: items[index].act) { pill(items[index].title, items[index].symbol, tone: items[index].tone) }
+                                .accessibilityLabel(items[index].says)
+                        } else {
+                            Color.clear.frame(height: Self.row)
+                        }
+                    }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .frame(height: Self.height)
+        .onChange(of: files) { opened = nil }
+    }
+
+    /// Eight at most: every action but the Shelf's and AirDrop's, or a way back and up to four choices.
+    private var items: [Item] {
+        let drag = DropRingController.drag(of: files), places = DropRingController.places(for: files), green = CompanionTone.action.color
+        let archives = !drag.kinds.isEmpty && drag.kinds.allSatisfy { $0 == .archive }
+        let what = files.count == 1 ? files[0].lastPathComponent : "\(files.count) files"
+        if let opened {
+            let name = opened.title(archives: archives)
+            return [Item(title: name, says: "Back to all the actions", symbol: "chevron.left", tone: Paper.ink) { self.opened = nil }]
+                + DropRingController.choices(of: opened, drag: drag, places: places).enumerated().map { index, choice in
+                    Item(title: choice, says: "\(name) \(choice), \(what)", symbol: nil, tone: green) {
+                        ShelfDrop.act?(opened, index, files)
+                        self.opened = nil
+                    }
+                }
+        }
+        return DropRing.options(for: drag).filter { $0 != .shelf && $0 != .airDrop }.map { option in
+            let choices = DropRingController.choices(of: option, drag: drag, places: places)
+            // One format to turn it into: straight to it.
+            let title = option == .convert && choices.count == 1 ? "To \(choices[0])" : option.title(archives: archives)
+            return Item(title: title, says: "\(title), \(what)", symbol: option.symbol(archives: archives), tone: green) {
+                if choices.count > 1 { opened = option } else { ShelfDrop.act?(option, choices.isEmpty ? nil : 0, files) }
+            }
         }
     }
 
-    var body: some View {
+    private func pill(_ title: String, _ symbol: String?, tone: Color) -> some View {
         HStack(spacing: 4) {
-            Text(file.deletingPathExtension().lastPathComponent)
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(NotchPalette.tertiary)
-                .lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 4)
-            ForEach(actions, id: \.label) { action in
-                Button {
-                    if let request = action.request { ShelfDrop.runAction?(request, [file]) } else { ShelfDrop.copy([file]) }
-                } label: {
-                    Text(PillCase.lowered(action.label))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(CompanionTone.action.color)
-                        .padding(.horizontal, 8).padding(.vertical, 4)
-                        .background(CompanionTone.action.color.opacity(0.18), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(action.label) \(file.lastPathComponent)")
-            }
+            if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(tone) }
+            Text(PillCase.lowered(title)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Paper.ink).lineLimit(1)
         }
+        .frame(maxWidth: .infinity).frame(height: Self.row)
+        .background(tone.opacity(0.2), in: Capsule())
+        .contentShape(Capsule())
     }
 }
 

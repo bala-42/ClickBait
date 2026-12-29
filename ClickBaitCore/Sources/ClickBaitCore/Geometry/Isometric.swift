@@ -70,6 +70,14 @@ public struct Isometric: Sendable {
         return Line(points: Self.hull(all), closed: true)
     }
 
+    /// Seen almost straight on instead: a solid whose lid shows `rise` higher up the picture.
+    public static func solid(foot: [Spot], lid: [Spot], rise: Double) -> Line {
+        Line(points: hull(foot.map { CGPoint(x: $0.x, y: $0.y) } + top(lid, rise: rise).points), closed: true)
+    }
+
+    /// That solid's lid.
+    public static func top(_ lid: [Spot], rise: Double) -> Line { Line(points: lid.map { CGPoint(x: $0.x, y: $0.y - rise) }, closed: true) }
+
     /// The one line inside it: the near edge of its lid, which reads as a bevel.
     public func crease(_ ring: [Spot], z: Double) -> Line {
         let near = ring.map { $0.nx * sin(turn) + $0.ny * cos(turn) >= -1e-6 }

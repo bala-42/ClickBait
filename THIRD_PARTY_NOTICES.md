@@ -117,9 +117,14 @@ CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/), trimmed, softened 
 `ClickBait/Sounds/typewriter-1.wav` to `typewriter-4.wav` are cut from "WWS Typewriter" by Work With Sounds / Konrad Gutkowski
 (https://commons.wikimedia.org/wiki/File:WWS_Typewriter.ogg), licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: four key strikes cut out, faded at the ends, made mono and equally loud.
 
+## Keyboard sound
+
+`ClickBait/Sounds/thock-1.wav` to `thock-5.wav`, `thock-big.wav` and `paper-feed.wav` are cut from "Keyboard Typing 8 (HHKB, Topre)" by grcekh
+(https://freesound.org/people/grcekh/sounds/546165/), public domain under CC0 1.0. Changed: single keys cut out of its preview, slowed, deepened and made mono.
+
 ## Hairline
 
-The isometric drawing maths and the way the keys sink in Units (`Isometric`, `UnitsMachine`) are adapted from Hairline (https://github.com/lucasmarkes/hairline, commit 034f4bf), moved to Swift and changed by the ClickBait contributors from 2026-12-28.
+The isometric drawing maths and the way the keys sink in Units (`Isometric`, `UnitsMachine`, `CalculatorPage`) are adapted from Hairline (https://github.com/lucasmarkes/hairline, commit 034f4bf), moved to Swift and changed by the ClickBait contributors from 2026-12-28.
 
 ```
 MIT License

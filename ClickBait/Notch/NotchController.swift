@@ -230,6 +230,19 @@ final class NotchController {
         /// (building it on the way froze the slide 100-184 ms a card, 2026-12-26).
         var sliding = false
 
+        /// Each card's front page as it last was (`pictureWhenStill`): shown while the card slides in, until the live page is there.
+        @ObservationIgnored var pictures: [Tab: NSImage] = [:]
+
+        /// The open card is on something its front page opened: ✕ is a back arrow there, and Esc goes back too.
+        var goesBack: Bool {
+            guard onStage, tool != nil else { return false }
+            return ![.home, .shelf, .music].contains(tab)
+        }
+        func goBack() {
+            editing = false
+            if tab == .toolbox { toolBack() } else { tool = nil }
+        }
+
         /// Typing, in Settings, the mirror or a conversation: only Esc, ✕ or a click elsewhere folds it.
         /// Open until ✕ or Esc, not folded when the pointer leaves: the shelf too (user's ask,
         /// 2026-10-25), so files can be dragged in and out at leisure.
@@ -423,7 +436,7 @@ final class NotchController {
         if after == .expanded { SoundCues.play(.fan) } else if before == .expanded { SoundCues.play(.gather) }
         if after == .expanded { NotificationCenter.default.post(name: .clickBaitNotchShown, object: nil) }  // setup's notch step
         if after != .expanded { model.morning = nil; model.editing = false; model.showsKeys = false }
-        if after != .expanded, !model.folding { backToHome() }
+        if after == .hidden { backToHome() }
         if after == .collapsed, let text = pendingMorning {
             pendingMorning = nil
             Task { @MainActor [weak self] in
@@ -441,6 +454,7 @@ final class NotchController {
                 try? await Task.sleep(for: .milliseconds(700))
                 guard !Task.isCancelled, let self, model.state == .expanded else { return }
                 model.settled = true
+                pictureWhenStill()
                 music.refresh()
                 music.follow(true)
                 model.health = await model.checkHealth()
@@ -457,20 +471,30 @@ final class NotchController {
         if after == .collapsed { holdTask?.cancel(); hold(nil) } else { pointerChanged() }
     }
 
-    /// Closing goes back the way it opened, so the card open stays the one shown until it's in.
+    /// Closing goes back the way it opened, so the card open stays the one shown until it's in, and in
+    /// front for `remembers` after that. Going Home as it arrived built Home's page in the motion's last
+    /// frames: 81 of 178 folds froze 40 ms or more there (2026-12-29).
     private func fold(_ folding: Bool) {
         foldTask?.cancel()
         model.folding = folding && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard model.folding else { return }
+        guard folding else { return }
         foldTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(NotchPanel.foldTime))
             guard !Task.isCancelled, let self else { return }
             model.folding = false
+            try? await Task.sleep(for: .seconds(Self.motionSettles - NotchPanel.foldTime))
+            guard !Task.isCancelled else { return }
+            // Never kept on out of sight: the camera, the live view.
+            if [.mirror, .monitor].contains(model.tab) { model.tool = nil }
+            try? await Task.sleep(for: Self.remembers)
+            guard !Task.isCancelled else { return }
             backToHome()
         }
     }
+    /// Opened again this soon, the notch is still on the card it was left on (user's ask, 2026-12-29).
+    static let remembers = Duration.seconds(10)
 
-    /// Folded: Home is in front next time, and the camera and live view stop.
+    /// Home is in front next time.
     private func backToHome() {
         if [.settings, .mirror, .music, .monitor, .toolbox].contains(model.tab) { model.tab = .home }
         if case .job = model.tab { model.tab = .home }
@@ -937,15 +961,60 @@ final class NotchController {
         StudioModel.shared.cameraWaits = true  // passing Studio doesn't turn the camera on
         slideTask?.cancel()
         model.sliding = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        #if DEBUG
+        activePanel?.contentView.map { NotchFrameProbe.measure($0, label: "card → \(card), \(model.pictures[card] == nil ? "blank" : "pictured")") }
+        #endif
         model.tab = card
         place()
         slideTask = Task { [weak self] in
-            try? await Task.sleep(for: Self.slideTime)
-            if !Task.isCancelled { self?.model.sliding = false }
+            try? await Task.sleep(for: self?.model.pictures[card] == nil ? Self.slideTime : Self.restTime)
+            guard !Task.isCancelled else { return }
+            self?.model.sliding = false
+            self?.pictureWhenStill()
         }
     }
     /// The card's spring (`DeckFan`) looks still by then.
     static let slideTime = Duration.milliseconds(300)
+    /// It is still by then: a card with its picture up can wait for that, so building its page holds nothing up.
+    static let restTime = Duration.milliseconds(450)
+
+    /// The open card's front page, for when it slides in again (`Model.pictures`; in memory only). Drawing
+    /// it holds everything up 90-155 ms (measured 2026-12-29), so once a visit, when nothing moves:
+    /// the card and the pointer both still for a second.
+    private func pictureWhenStill() {
+        pictureTask?.cancel()
+        let tab = model.tab
+        pictureTask = Task { @MainActor [weak self] in
+            var pointer = NSEvent.mouseLocation
+            while true {
+                try? await Task.sleep(for: .seconds(1))
+                guard !Task.isCancelled, let self, model.state == .expanded, model.tab == tab, model.onStage, model.job(tab) == nil else { return }
+                let still = NSEvent.mouseLocation == pointer
+                pointer = NSEvent.mouseLocation
+                guard still, model.settled, !model.sliding, !model.goesBack, !model.showsKeys, !model.editing, CardMenuList.close == nil,
+                      let view = activePanel?.contentView else { continue }
+                let start = ContinuousClock.now
+                model.pictures[tab] = Self.picture(in: view, notch: activeNotch)
+                Log.app.notice("Card pictured in \(String(describing: ContinuousClock.now - start), privacy: .public)")
+                return
+            }
+        }
+    }
+    private var pictureTask: Task<Void, Never>?
+
+    /// What's under the open card's strip, as drawn in `view`.
+    static func picture(in view: NSView, notch: Rect?) -> NSImage? {
+        let page = CGRect(x: view.bounds.midX - DeckLayout.card.width / 2, y: DeckLayout.cardTop(DeckLayout.top(notch)) + DeckLayout.strip,
+                          width: DeckLayout.card.width, height: DeckLayout.card.height - DeckLayout.strip)
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: page) else { return nil }
+        view.cacheDisplay(in: page, to: rep)
+        let image = NSImage(size: page.size)
+        image.addRepresentation(rep)
+        return image
+    }
+    private var activeNotch: Rect? {
+        NSScreen.screens.first { Self.displayID($0) == model.activeDisplay }.flatMap(Self.notch) ?? (model.activeDisplay == nil ? model.notch : nil)
+    }
 
     /// The dock's jobs changed: their cards follow. One that's gone while shown leaves you on Home.
     func jobsChanged(_ entries: [BackgroundJobs.Entry]) {
@@ -1102,7 +1171,27 @@ final class NotchController {
     /// Esc pressed in any app (from `InputInterceptor`, which already sees every key): closes
     /// the open panel, with no global key monitor of its own (adapted from Sentient OS, AGPL-3.0).
     func escapePressed() {
-        if model.state == .expanded, !CardMenuList.tookEscape() { apply(.escape) }
+        if model.state == .expanded, !CardMenuList.tookEscape() { stepBack() }
+    }
+
+    /// Esc goes back a step, as the card's back arrow does, and closes from its front page (user's ask,
+    /// 2026-12-29). One press can come twice (the key tap, then the panel's own monitor): once is enough.
+    private var steppedBack = ContinuousClock.now - .seconds(1)
+    func stepBack() {
+        guard ContinuousClock.now - steppedBack > .milliseconds(200) else { return }
+        steppedBack = .now
+        if CleaningMode.shared.on || StudioModel.shared.inNotch || model.alarm { return apply(.escape) }
+        if model.showsKeys {
+            model.showsKeys = false
+        } else if model.tab == .settings {
+            model.editing = false
+            model.tab = .home
+            place()
+        } else if model.goesBack {
+            model.goBack()
+        } else {
+            apply(.escape)
+        }
     }
 
     /// Left and right go to the next card, unless they move a cursor. In Toolbox the
@@ -1114,6 +1203,20 @@ final class NotchController {
             let held = event.modifierFlags.intersection([.command, .option, .control])
             if held == .command || held.isEmpty && !(event.window?.firstResponder is NSText) {
                 UnitsModel.shared.choose(UnitKind.allCases[number - 1])
+                return true
+            }
+        }
+        // The calculator's: its digits, signs and functions as typed, Return for =, ⌘C for what's on its screen.
+        if model.onStage, model.tab == .toolbox, model.openTool == .calculator, event.window is Panel, !(event.window?.firstResponder is NSText) {
+            let held = event.modifierFlags.intersection([.command, .option, .control]), calculator = CalculatorModel.shared
+            if held == .command, event.charactersIgnoringModifiers == "c" { calculator.copy(); return true }
+            let key: CalcKey? = switch event.keyCode {
+            case 36, 76: .equals
+            case 51: .delete
+            default: event.characters?.first.flatMap(CalcKey.init(typed:))
+            }
+            if held.isEmpty, let key {
+                if !event.isARepeat || key == .delete { calculator.press(key) }
                 return true
             }
         }
@@ -1156,7 +1259,7 @@ final class NotchController {
                 MainActor.assumeIsolated { StudioModel.shared.stopPrompting() }
                 return nil
             }
-            MainActor.assumeIsolated { if !CardMenuList.tookEscape() { self?.apply(.escape) } }
+            MainActor.assumeIsolated { if !CardMenuList.tookEscape() { self?.stepBack() } }
             return nil
         }) { escapeMonitors.append(local) }
     }
@@ -1288,6 +1391,11 @@ final class NotchController {
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
         try? await Task.sleep(for: .seconds(1.1))
+        if state == .expanded, tool == nil {
+            let start = ContinuousClock.now
+            model.pictures[tab] = Self.picture(in: host, notch: model.notch)
+            print("PICTURE \(tab) \(ContinuousClock.now - start)")
+        }
         change()
         try? await Task.sleep(for: .seconds(moment))
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }

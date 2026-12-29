@@ -56,8 +56,8 @@ extension ToolCard {
                      "The words, copied", "Paste them anywhere")
         case .colour: ("Pick a colour off the screen", "any pixel", ["Point at the colour", "Click to take it"],
                        "Its HEX code, copied", "Like #2F56C8")
-        case .brightness: ("Turn the lights up or down", "keyboard too", ["Slide the screen's light", "Slide the keyboard's light"],
-                           "Light that suits the room", "Screen and keyboard")
+        case .displays: ("Set how each screen looks", "monitors too", ["Slide each screen's light", "Switch a monitor's input", "Warm it with Night Shift"],
+                         "Screens that suit the room", "And the keyboard's light")
         case .volume: ("Set how loud each app is", "and this Mac", ["Slide the Mac's volume", "Give an app its own", "Pick where it plays"],
                        "Every app at its level", "Music down, calls up")
         case .mic: ("Switch the microphone off", "for every app", ["Click to mute", "Click again to talk"],
@@ -82,14 +82,14 @@ extension ToolCard {
                         "All of it in the Trash", "Never by itself")
         case .clipboard: ("Find something you copied", "pictures too", ["Click a copy to copy it again", "Click a snippet to paste it"],
                           "It's ready to paste", "Snippets hold what you reuse")
-        case .note: ("Keep a note over any app", "it stays on top", ["Write whatever you like", "Put it where you want", "Click here again to hide it"],
-                     "A note always in sight", "The same one as Inventory's")
-        case .timer: ("Count down to a ring", "up to 3 hours", ["Slide to the minutes", "Press Start"],
-                     "A ring when it's up", "Until you press Stop")
-        case .pomodoro: ("Work in short sprints", "with breaks", ["Work for 25 minutes", "Rest for 5", "Rest longer after four"],
-                         "A chime at each change", "Press Start for the next one")
+        case .note: ("Keep a note over any app", "it stays on top", ["Click it to write", "Drag it by its top strip", "Press + for another"],
+                     "A note always in sight", "The first is in Inventory too")
+        case .timer: ("Time your work and breaks", "or anything else", ["Timer counts down to a ring", "Pomodoro: work 25, rest 5", "Stopwatch counts up"],
+                     "The time left, in sight", "In the notch while it runs")
         case .units: ("Turn feet into metres", "or dollars into euros", ["Type 5 ft to cm, or a sum", "Pick a key for what it is", "Click an answer to copy it"],
                       "The same, said eight ways", "Money needs Internet Mode for its rates")
+        case .calculator: ("Do sums on a little printer", "scientific, too", ["Press its keys, or type", "Press = to print the sum", "Click a printed line to reuse it"],
+                           "Every sum, on paper", "Your last 50, until you tear it off")
         case .agents: ("See what your agents are doing", "and the cost", ["What's running now", "How much limit is left", "What it has cost"],
                       "It all on one page", "Claude Code and Codex")
         case .undo: ("Bring back what you closed", "files as well", ["Turn it on once", "Pick an app or a file"],
@@ -378,12 +378,14 @@ private struct ToolSketch: View {
         case .colour:
             return ([(ring(30, 24, 17), pink), (ring(57, 24, 17), cream), (ring(43, 44, 17), sky)],
                     all(ring(30, 24, 17), ring(57, 24, 17), ring(43, 44, 17)), (line((68, 62), (84, 46)), green))
-        case .brightness:
+        case .displays:
+            let screen = line((9, 7), (79, 5.5), (78, 49), (10, 50), closed: true)
             let rays = (0..<8).map { step -> Path in
                 let turn = Double(step) * .pi / 4 + 0.1
-                return line((44 + 21 * cos(turn), 33 + 21 * sin(turn)), (44 + 29 * cos(turn), 33 + 29 * sin(turn)))
+                return line((44 + 12 * cos(turn), 28 + 12 * sin(turn)), (44 + 17 * cos(turn), 28 + 17 * sin(turn)))
             }
-            return ([(ring(44, 33, 14), 0xFFE08A)], rays.reduce(into: ring(44, 33, 14)) { $0.addPath($1) }, (Path(), red))
+            return ([(screen, cream), (ring(44, 28, 8), 0xFFE08A)],
+                    ([line((44, 50), (44, 61)), line((29, 62), (60, 61))] + rays).reduce(into: all(screen, ring(44, 28, 8))) { $0.addPath($1) }, (Path(), red))
         case .volume:
             let horn = line((8, 25), (20, 24.5), (36, 11), (36.5, 56), (20, 42), (8, 42), closed: true)
             let waves = [(48, 11), (59, 18), (70, 25)].reduce(into: Path()) { path, wave in
@@ -452,9 +454,11 @@ private struct ToolSketch: View {
             let glass = line((24, 6), (64, 5), (63, 13), (48, 33), (64, 53), (65, 61), (23, 62), (25, 53), (40, 33), (24, 14), closed: true)
             return ([(line((31, 20), (57, 20), (44, 34), closed: true), 0xFFE08A), (line((44, 44), (59, 60), (29, 60), closed: true), 0xFFE08A)],
                     all(glass, line((18, 5.5), (70, 4.5)), line((17, 62.5), (71, 61.5))), (line((44, 37), (44, 50)), red))
-        case .pomodoro:
-            let leaves = line((44, 17), (33, 11), (38, 18), (30, 23), (43, 21), (55, 24), (50, 17), (57, 11), closed: true)
-            return ([(ring(44, 39, 23), pink)], all(ring(44, 39, 23), line((44, 39), (44, 29)), line((44, 39), (52, 43))), (all(leaves, line((44, 17), (47, 6))), green))
+        case .calculator:
+            let body = line((8, 31), (80, 29), (82, 62), (7, 63), closed: true), paper = line((18, 30), (17, 5), (46, 4), (47, 30), closed: true)
+            let keys = [(20, 42), (34, 42), (48, 41), (62, 41), (20, 52), (34, 52), (48, 51)].reduce(into: Path()) { $0.addPath(line(($1.0, $1.1), ($1.0 + 5, $1.1))) }
+            return ([(body, 0xFFD2AD), (paper, cream)], all(body, paper, keys, line((25, 13), (39, 12.5)), line((31, 21), (39, 21))),
+                    (all(line((68, 6), (68, 20)), line((61, 13), (75, 13)), line((62, 51.5), (70, 51.5))), red))
         case .units:
             let body = line((19, 5), (68, 4), (69, 62), (18, 63), closed: true), screen = line((26, 12), (61, 11.5), (61, 24), (26, 24.5), closed: true)
             var keys = all(body, screen)

@@ -135,11 +135,11 @@ struct AnswerBody: View {
 
 /// An AppKit view that moves its window when dragged. Sits behind the card's content,
 /// so it receives clicks on empty areas only.
-private struct WindowDragArea: NSViewRepresentable {
+struct WindowDragArea: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { DragView() }
     func updateNSView(_ nsView: NSView, context: Context) {}
 
-    private final class DragView: NSView {
+    final class DragView: NSView {
         override var mouseDownCanMoveWindow: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {

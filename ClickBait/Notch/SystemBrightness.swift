@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import ObjectiveC
 
-/// The built-in screen's brightness (0…1), through DisplayServices: Apple's own framework for
+/// The brightness (0…1) of the built-in screen, and of Apple's own monitors, through DisplayServices: Apple's own framework for
 /// it, private (macOS has no public call). Looked up at run time, so if a macOS update removes
 /// it, reading fails and the brightness keys go to macOS untouched, as before.
 enum SystemBrightness {
@@ -24,15 +24,16 @@ enum SystemBrightness {
         return displays.prefix(Int(count)).first { CGDisplayIsBuiltin($0) != 0 }
     }
 
-    static func read() -> Double? {
-        guard let calls, let display = builtIn else { return nil }
+    static func read(_ screen: CGDirectDisplayID? = nil) -> Double? {
+        guard let calls, let display = screen ?? builtIn else { return nil }
         var level: Float = 0
         guard calls.get(display, &level) == 0 else { return nil }
         return Double(level)
     }
 
-    static func write(_ level: Double) -> Bool {
-        guard let calls, let display = builtIn else { return false }
+    static func write(_ level: Double, on screen: CGDirectDisplayID? = nil) -> Bool {
+        // Setting another maker's monitor says it worked and does nothing (2026-12-30); reading it fails, so that decides.
+        guard let calls, let display = screen ?? builtIn, read(display) != nil else { return false }
         return calls.set(display, Float(min(1, max(0, level)))) == 0
     }
 }

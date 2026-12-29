@@ -103,13 +103,24 @@ struct DropRingView: View {
 
     private var isArchive: Bool { !model.drag.kinds.isEmpty && model.drag.kinds.allSatisfy { $0 == .archive } }
 
-    private func name(_ option: DropRing.Option) -> String {
-        switch option {
+    private func name(_ option: DropRing.Option) -> String { option.title(archives: isArchive) }
+    private func symbol(_ option: DropRing.Option) -> String { option.symbol(archives: isArchive) }
+
+    private func offset(_ degrees: Double, _ reach: Double) -> CGSize {
+        CGSize(width: sin(degrees * .pi / 180) * reach, height: -cos(degrees * .pi / 180) * reach)
+    }
+}
+
+/// The same words and symbols in the ring and on Inventory's Shelf.
+extension DropRing.Option {
+    func title(archives: Bool) -> String {
+        switch self {
         case .shelf: "Shelf"
         case .airDrop: "AirDrop"
         case .copy: "Copy"
         case .moveTo: "Move to"
-        case .zip: isArchive ? "Extract" : "Zip"
+        case .peek: "Peek"
+        case .zip: archives ? "Extract" : "Zip"
         case .shrink: "Shrink"
         case .convert: "Convert"
         case .copyText: "Copy text"
@@ -117,21 +128,18 @@ struct DropRingView: View {
         }
     }
 
-    private func symbol(_ option: DropRing.Option) -> String {
-        switch option {
+    func symbol(archives: Bool) -> String {
+        switch self {
         case .shelf: "tray.and.arrow.down"
         case .airDrop: "dot.radiowaves.left.and.right"
         case .copy: "doc.on.doc"
         case .moveTo: "folder"
-        case .zip: isArchive ? "shippingbox" : "archivebox"
+        case .peek: "eye"
+        case .zip: archives ? "shippingbox" : "archivebox"
         case .shrink: "arrow.down.right.and.arrow.up.left"
         case .convert: "arrow.triangle.2.circlepath"
         case .copyText: "text.viewfinder"
         case .ask: "bubble.left"
         }
-    }
-
-    private func offset(_ degrees: Double, _ reach: Double) -> CGSize {
-        CGSize(width: sin(degrees * .pi / 180) * reach, height: -cos(degrees * .pi / 180) * reach)
     }
 }

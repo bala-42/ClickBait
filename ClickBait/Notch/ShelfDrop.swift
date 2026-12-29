@@ -16,6 +16,8 @@ enum ShelfDrop {
     static var offerPeek: ((URL) -> Void)?
     /// An action on these files (peek, extract, shrink, convert, zip): a hover pill's, the drop ring's.
     static var runAction: ((ActionRequest, [URL]) -> Void)?
+    /// One of the drop ring's actions, with its choice, on files picked on the Shelf.
+    static var act: ((DropRing.Option, Int?, [URL]) -> Void)?
     /// Set by the notch: whether Internet Mode is on.
     static var internetOn: () -> Bool = { false }
 

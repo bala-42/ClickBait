@@ -15,13 +15,15 @@ public enum SoundEffect: CaseIterable, Sendable {
     case rise, touch, pop, sent, answered
     /// A key pressed on Units' machine: an old typewriter's strike.
     case key
+    /// The calculator's: a keyboard's thock, = a deeper one, and its paper clicking up a line.
+    case thock, bigThock, feed
 
     public var kind: Kind {
         switch self {
         case .fan, .gather, .slide, .sweep: .card
         case .deal, .takeOut: .note
         case .turn, .turnBack: .page
-        case .key: .key
+        case .key, .thock, .bigThock, .feed: .key
         case .rise, .touch, .pop, .sent, .answered: .bubble
         }
     }
@@ -38,6 +40,9 @@ public enum SoundEffect: CaseIterable, Sendable {
         case .turn: ["page-turn"]
         case .turnBack: ["page-back"]
         case .key: (1...4).map { "typewriter-\($0)" }
+        case .thock: (1...5).map { "thock-\($0)" }
+        case .bigThock: ["thock-big"]
+        case .feed: ["paper-feed"]
         case .rise, .touch, .pop, .sent, .answered: []
         }
     }
@@ -45,12 +50,13 @@ public enum SoundEffect: CaseIterable, Sendable {
     /// Its loudest moment, 0…1.
     public var level: Double {
         switch self {
-        case .touch: 0.16
+        case .touch, .feed: 0.16
         case .deal: 0.16
         case .slide: 0.18
         case .gather, .takeOut: 0.22
         case .fan, .sweep: 0.26
         case .turn, .turnBack, .key: 0.3
+        case .thock, .bigThock: 0.4
         case .rise: 0.36
         case .pop, .sent, .answered: 0.45
         }
@@ -66,7 +72,7 @@ public enum SoundEffect: CaseIterable, Sendable {
         case .pop: Self.bubbles([(0, 480, 1), (0.045, 960, 0.45)], fade: 0.032)
         case .sent: Self.bubbles([(0, 520, 1)], fade: 0.04)
         case .answered: Self.bubbles([(0, 620, 0.8), (0.09, 830, 1)], fade: 0.04)
-        case .fan, .gather, .slide, .sweep, .deal, .takeOut, .turn, .turnBack, .key: []
+        case .fan, .gather, .slide, .sweep, .deal, .takeOut, .turn, .turnBack, .key, .thock, .bigThock, .feed: []
         }
         // The ends eased so nothing clicks.
         let top = raw.map(abs).max() ?? 1, ease = Double(Self.rate) * 0.003

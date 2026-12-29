@@ -171,10 +171,9 @@ struct NotchDeckTests {
             model.toolBack()
             #expect(model.tool == (card.opens ? from : nil), "back from \(card)")
         }
-        for card in [ToolCard.timer, .pomodoro] {
-            model.use(card)
-            #expect(NotchTimerClock.shared.mode == card.clock)
-        }
+        NotchTimerClock.shared.choose(.pomodoro)
+        model.use(.timer)
+        #expect(NotchTimerClock.shared.mode == .pomodoro)  // the tab last used
         NotchTimerClock.shared.choose(.timer)
         #expect(used == ["screenshot", "recording", "text", "colour", "note", "qr", "markup"])
         model.use(.group(.capture))
@@ -444,7 +443,7 @@ struct NotchDeckTests {
         #expect(model.toolKey(x: 0, y: 1) && model.picked == .group(.upkeep))
         #expect(model.toolKey(x: 0, y: 1) && model.picked == .group(.upkeep))
         model.use(.group(.controls))
-        #expect(model.toolKey(x: 1, y: 0) && model.picked == .tool(.brightness))
+        #expect(model.toolKey(x: 1, y: 0) && model.picked == .tool(.displays))
         #expect(model.toolKey(x: 1, y: 0) && model.picked == .tool(.volume))
         for _ in 0..<4 { _ = model.toolKey(x: 1, y: 0) }
         #expect(model.picked == .tool(.mic))  // the end of the first row
@@ -716,8 +715,10 @@ struct NotchDeckTests {
         note.frame = NSRect(x: 0, y: 0, width: 280, height: 240)
         note.layoutSubtreeIfNeeded()
         try note.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "tools-note.png"))
+        DisplaysModel.shared.debugFill([.init(id: 2, name: "X270 PRO", builtIn: false, level: 0.6, inputs: [0x11, 0x12, 0x0F, 0x10], input: 0x11),
+                                        .init(id: 1, name: "This Mac", builtIn: true, level: 0.38)], keyboard: 0.13, nightShift: false, trueTone: true)
+        defer { DisplaysModel.shared.debugFill([], keyboard: nil, nightShift: nil, trueTone: nil) }
         for card in ToolCard.allCases where card.opens {
-            if let clock = card.clock { NotchTimerClock.shared.choose(clock) }
             try #require(notch.snapshot(.expanded, tab: .toolbox, tool: .kit(card))).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "tools-\(card).png"))
         }
         let cleaning = CleaningMode.shared
@@ -849,6 +850,195 @@ struct NotchDeckTests {
             try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "copied-\(name).png"))
             let spot = try #require(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 3)?.usingColorSpace(.sRGB))
             #expect(image == nil || spot.blueComponent - spot.redComponent > 0.3)  // the picture itself is there
+        }
+    }
+
+    /// Its strip picks the floating note up; the ✕ and the words keep their clicks.
+    @Test func theFloatingNoteMovesByItsStrip() {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 240), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let note = NSHostingView(rootView: FloatingNoteView(note: .init(text: "Milk", save: { _ in })) {})
+        window.contentView = note
+        note.layoutSubtreeIfNeeded()
+        // `hitTest` takes the superview's coordinates: from the bottom left.
+        func drags(_ x: CGFloat, _ fromTop: CGFloat) -> Bool { note.hitTest(NSPoint(x: x, y: 240 - fromTop)) is WindowDragArea.DragView }
+        #expect(drags(20, 14) && drags(140, 4) && drags(220, 24))
+        #expect(!drags(265, 14) && !drags(240, 14) && !drags(140, 60))
+    }
+
+    /// + adds a note, kept and brought back; an empty one put away is gone. See-through, and deaf to keys, until clicked.
+    @Test func floatingNotesAddUpAndWaitForAClick() async throws {
+        let suite = "NotchDeckTests-\(UUID())", defaults = try #require(UserDefaults(suiteName: suite)), notes = FloatingNote(defaults: defaults)
+        defer { notes.ids.forEach(notes.hide); defaults.removePersistentDomain(forName: suite) }
+        notes.toggle(.init(text: "Milk", save: { _ in }))
+        let first = try #require(notes.ids.first), panel = try #require(notes.panel(first))
+        #expect(!panel.canBecomeKey && !panel.awake)
+        panel.makeKey()
+        #expect(!panel.isKeyWindow)
+        notes.add(from: first)
+        notes.add(from: first)
+        let added = notes.extras.map(\.id), one = try #require(notes.panel(added[0]))
+        #expect(notes.ids.count == 3 && one.frame.size == panel.frame.size && one.frame.minX > panel.frame.minX)
+        #expect(!panel.canBecomeKey, "adding one wakes only that one")
+        let box = try #require(one.firstResponder as? NoteTextBox)
+        box.replaceAll(with: "Eggs")
+        // Clicked elsewhere: back to rest.
+        one.resignKey()
+        #expect(!one.canBecomeKey)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(abs(one.alphaValue - FloatingNote.NotePanel.resting) < 0.01 || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
+        // A click on its words wakes it.
+        let click = try #require(NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: 100, y: 100), modifierFlags: [], timestamp: 0, windowNumber: one.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
+        one.sendEvent(click)
+        #expect(!one.awake, "only a press does")
+        one.wake()
+        #expect(one.canBecomeKey)
+        // All away, all back: with their words, without the empty one. The same after a restart.
+        notes.toggle(.init(text: "Milk", save: { _ in }))
+        #expect(!notes.shown && notes.extras.map(\.text) == ["Eggs"])
+        #expect(FloatingNote(defaults: defaults).extras.map(\.text) == ["Eggs"])
+        notes.toggle(.init(text: "Milk", save: { _ in }))
+        #expect(notes.ids == [first, added[0]])
+    }
+
+    /// Esc goes back a step at a time, and one press counts once.
+    @Test func escapeGoesBackAStepThenCloses() async throws {
+        let (notch, _) = try makeNotch(), model = notch.model
+        defer { model.state = .collapsed }
+        func press() async throws { notch.stepBack(); notch.stepBack(); try await Task.sleep(for: .milliseconds(220)) }
+        (model.state, model.tab) = (.expanded, .toolbox)
+        model.tool = .kit(.switches)
+        try await press()
+        #expect(model.fan == ToolCard.switches.group && model.state == .expanded)
+        try await press()
+        #expect(model.tool == nil && model.state == .expanded)
+        try await press()
+        #expect(model.state == .collapsed)
+        (model.state, model.tab) = (.expanded, .settings)
+        try await press()
+        #expect(model.tab == .home && model.state == .expanded)
+    }
+
+    /// Pick, then act: the Shelf's actions are for all the files picked, and the only file there needs no picking.
+    @Test func theShelfActsOnWhatsPicked() async throws {
+        let files = ["a.png", "b.png"].map { URL(fileURLWithPath: "/tmp/\($0)") }
+        var asked: [(DropRing.Option, Int?, [URL])] = []
+        let before = ShelfDrop.act
+        ShelfDrop.act = { asked.append(($0, $1, $2)) }
+        defer { ShelfDrop.act = before }
+        func press(_ x: CGFloat, _ y: CGFloat, _ picked: [URL], opened: DropRing.Option? = nil) async throws {
+            let host = FirstClickView(rootView: ShelfActions(files: picked, opened: opened))
+            host.frame = NSRect(x: 0, y: 0, width: 346, height: ShelfActions.height)
+            let window = NSPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.alphaValue = 0
+            window.orderFrontRegardless()
+            defer { window.close() }
+            try await Task.sleep(for: .milliseconds(150))
+            host.layoutSubtreeIfNeeded()
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: ShelfActions.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+                try await Task.sleep(for: .milliseconds(120))
+            }
+        }
+        // Two pictures: Ask, Copy, Move to, Zip, then the second row.
+        try await press(130, 12, files)
+        #expect(asked.count == 1 && asked[0].0 == .copy && asked[0].1 == nil && asked[0].2 == files)
+        try await press(215, 12, files)  // Move to has places to choose from: nothing done yet
+        #expect(asked.count == 1)
+        try await press(130, 12, files, opened: .moveTo)  // past "‹ Move to", the first place
+        #expect(asked.count == 2 && asked[1].0 == .moveTo && asked[1].1 == 0)
+    }
+
+    /// The calculator's own keys, clicked where they're drawn; its paper is there after a restart, until it's torn off.
+    @Test func theCalculatorPrintsItsSums() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch"), file = folder.appending(path: "paper-\(UUID()).json")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = CalculatorModel(file: file), size = CalculatorPage.size
+        let host = FirstClickView(rootView: AnyView(CalculatorPage(model: model).padding(12).background(Color(red: 0.949, green: 0.533, blue: 0.463))))
+        host.frame = NSRect(x: 0, y: 0, width: size.width + 24, height: size.height + 24)
+        host.appearance = NSAppearance(named: .aqua)  // the notch's
+        let window = NSPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(150))
+        func click(_ at: CGPoint) async throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: at.x + 12, y: size.height + 12 - at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        func press(_ keys: CalcKey...) async throws {
+            for key in keys {
+                let frame = try #require(CalculatorPage.places.first { $0.key == key }).frame
+                try await click(CGPoint(x: frame.midX, y: frame.midY - 6))
+            }
+        }
+        func picture(_ name: String) throws { try host.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "calculator-\(name).png")) }
+        try picture("blank")
+        try await press(.one, .fraction, .two, .plus, .one, .fraction, .three, .equals)
+        #expect(model.calculator.screen == "5/6" && model.held == nil)
+        try await press(.seven, .seven, .times, .six, .equals, .root, .two, .equals)
+        #expect(model.calculator.paper.map(\.answer) == ["5/6", "462", "1.41421356237"])
+        try await Task.sleep(for: .milliseconds(500))  // it has fed
+        #expect(model.feed == 0)
+        try picture("printed")
+        try await click(CGPoint(x: 85, y: 137))  // 462, the line above the last
+        #expect(model.calculator.screen == "462")
+        try await press(.second)
+        model.press(.memoryAdd, tap: false)
+        try await Task.sleep(for: .milliseconds(400))
+        try picture("second")
+        model.release()
+        #expect(CalculatorModel(file: file).calculator.paper == model.calculator.paper)
+        try await press(.tear)
+        try await Task.sleep(for: .milliseconds(1300))
+        #expect(model.calculator.paper.isEmpty && CalculatorModel(file: file).calculator.paper.isEmpty)
+        try picture("torn")
+    }
+
+    /// A card seen before slides in with its page on it, exactly where the live one comes up.
+    @Test func aCardSlidesInWithItsPicture() async throws {
+        let (notch, _) = try makeNotch(), model = notch.model
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { (model.sliding, model.pictures) = (false, [:]) }
+        for tab in [NotchController.Model.Tab.toolbox, .home, .ask] {
+            model.sliding = false
+            let live = try #require(await notch.film(tab: tab, at: 0) {})
+            // Held on its picture, with no live page.
+            let held = try #require(await notch.film(tab: tab == .home ? .music : .home, at: 0.8) { model.sliding = true; model.tab = tab })
+            for (rep, name) in [(live, "live"), (held, "held")] { try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "picture-\(name)-\(tab).png")) }
+            var off = 0, all = 0
+            let scale = CGFloat(live.pixelsWide) / live.size.width, top = DeckLayout.cardTop(DeckLayout.top(model.notch)) + DeckLayout.strip
+            for y in stride(from: top + 4, to: top + 270, by: 6) {
+                for x in stride(from: live.size.width / 2 - 300, to: live.size.width / 2 + 300, by: 6) {
+                    guard let a = live.colorAt(x: Int(x * scale), y: Int(y * scale)), let b = held.colorAt(x: Int(x * scale), y: Int(y * scale)) else { continue }
+                    all += 1
+                    if abs(a.redComponent - b.redComponent) + abs(a.greenComponent - b.greenComponent) + abs(a.blueComponent - b.blueComponent) > 0.3 { off += 1 }
+                }
+            }
+            print("PICTURE \(tab) off \(off) of \(all)")
+            #expect(all > 4_000 && Double(off) / Double(all) < 0.02, "\(tab)")
+        }
+    }
+
+    /// Folded, the card stays in front for a while; the camera's page doesn't.
+    @Test func foldedItRemembersTheCard() async throws {
+        let (notch, _) = try makeNotch(), model = notch.model
+        for (tab, tool, after) in [(NotchController.Model.Tab.toolbox, NotchController.Model.Tool.kit(.units), NotchController.Model.Tool?.some(.kit(.units))), (.monitor, .main, nil)] {
+            (model.state, model.tab) = (.expanded, tab)
+            model.tool = tool
+            notch.debugClose()
+            try await Task.sleep(for: .seconds(1))
+            #expect(model.state == .collapsed && model.tab == tab && model.tool == after && !model.folding)
         }
     }
 
@@ -1172,7 +1362,7 @@ struct NotchDeckTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (name, kinds, target) in [("rest", [DropRing.Kind.image], DropRing.Target?.none), ("shrink", [.image], .choice(.shrink, 1)),
-                                      ("convert", [.image], .choice(.convert, 1)), ("move", [.archive], .option(.moveTo)), ("folder", [.folder], .option(.zip)), ("outside", [.other], nil), ("ask", [.pdf], .option(.ask)), ("keep", [.text], .option(.shelf)),
+                                      ("convert", [.image], .choice(.convert, 1)), ("move", [.archive], .option(.moveTo)), ("peek", [.archive], .option(.peek)), ("folder", [.folder], .option(.zip)), ("outside", [.other], nil), ("ask", [.pdf], .option(.ask)), ("keep", [.text], .option(.shelf)),
                                       ("many", Array(repeating: .image, count: 12), .choice(.moveTo, 1))] {
             let model = DropRingController.Model()
             (model.drag, model.count, model.target, model.open) = (.init(kinds, largest: 24_000_000), kinds.count, target, true)
@@ -1480,9 +1670,12 @@ struct NotchDeckTests {
             let rep = try #require(notch.snapshot(.expanded, tab: tab), "\(name)")
             try rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "deck-\(name).png"))
         }
-        notch.shelf.add((1...9).map { URL(fileURLWithPath: "/tmp/holiday photo \($0).png") })
+        notch.shelf.add((1...9).map { URL(fileURLWithPath: "/tmp/\($0) holiday photo.png") })
         try #require(notch.snapshot(.expanded, tab: .shelf)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "deck-inventory-files.png"))
-        notch.shelf.add([URL(fileURLWithPath: "/tmp/holiday photo 10.png")])
+        notch.shelf.toggleSelection(notch.shelf.files[1])
+        try #require(notch.snapshot(.expanded, tab: .shelf)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "deck-inventory-picked.png"))
+        notch.shelf.toggleSelection(notch.shelf.files[1])
+        notch.shelf.add([URL(fileURLWithPath: "/tmp/10 holiday photo.png")])
         notch.shelf.selectAll()
         try #require(notch.snapshot(.expanded, tab: .shelf)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "deck-inventory-ticked.png"))
         // Settings, a song playing, and a display with a camera.
@@ -1530,4 +1723,9 @@ private extension NSColor {
         NSAppearance(named: name)?.performAsCurrentDrawingAppearance { bright = usingColorSpace(.deviceRGB)?.brightnessComponent ?? 0 }
         return bright
     }
+}
+
+/// Takes a click without being the front window, as the notch's does.
+private final class FirstClickView<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
