@@ -106,6 +106,56 @@ struct MatGrain: View {
     }
 }
 
+/// Tracing paper (user's ask, 2026-12-30: "i meant like tracing / vellum paper"): cloudy where the pulp lies thicker, with short
+/// pale fibres and a fine, even tooth. For something see-through.
+struct VellumGrain: View {
+    var body: some View {
+        ZStack {
+            // Stretched rather than repeated: its clouds would show a seam.
+            if let clouds = Self.clouds { Image(decorative: clouds, scale: 1).resizable().interpolation(.high) }
+            if let fibres = Self.fibres { Image(decorative: fibres, scale: 2).resizable(resizingMode: .tile) }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    nonisolated static let clouds: CGImage? = {
+        guard let context = Dice.canvas(width: 480, height: 320) else { return nil }
+        var dice = Dice()
+        for _ in 0..<420 {
+            let wide = 14 + dice.unit() * 46, thick = dice.unit() > 0.45
+            let at = CGPoint(x: dice.unit() * 480, y: dice.unit() * 320), alpha = 0.03 + dice.unit() * 0.09
+            let colours = [CGColor(gray: thick ? 1 : 0.42, alpha: thick ? alpha * 1.6 : alpha * 0.55), CGColor(gray: thick ? 1 : 0.42, alpha: 0)]
+            guard let soft = CGGradient(colorsSpace: nil, colors: colours as CFArray, locations: [0, 1]) else { continue }
+            context.drawRadialGradient(soft, startCenter: at, startRadius: 0, endCenter: at, endRadius: wide, options: [])
+        }
+        return context.makeImage()
+    }()
+
+    nonisolated static let fibres: CGImage? = {
+        let width = 1280, height = 728
+        guard let context = Dice.canvas(width: width, height: height), let data = context.data else { return nil }
+        var dice = Dice()
+        let dots = data.bindMemory(to: UInt32.self, capacity: width * height)
+        for index in 0..<(width * height) {
+            let value = dice.next() >> 40, strength = UInt32(value & 0x0F)
+            dots[index] = value & 0x10 == 0 ? strength << 24 : strength &* 0x0101_0101
+        }
+        context.setLineCap(.round)
+        for index in 0..<4200 {
+            let dark = index % 5 == 0, turn = dice.unit() * 2 * .pi, length = 4 + dice.unit() * 13, bend = (dice.unit() - 0.5) * length * 0.4
+            let start = CGPoint(x: dice.unit() * CGFloat(width), y: dice.unit() * CGFloat(height))
+            let end = CGPoint(x: start.x + cos(turn) * length, y: start.y + sin(turn) * length)
+            context.setStrokeColor(CGColor(gray: dark ? 0.3 : 1, alpha: (dark ? 0.05 : 0.08) + dice.unit() * (dark ? 0.08 : 0.2)))
+            context.setLineWidth(0.7 + dice.unit() * 0.9)
+            context.move(to: start)
+            context.addQuadCurve(to: end, control: CGPoint(x: (start.x + end.x) / 2 - sin(turn) * bend, y: (start.y + end.y) / 2 + cos(turn) * bend))
+            context.strokePath()
+        }
+        return context.makeImage()
+    }()
+}
+
 /// For the drawn textures: the same throws every time, and something to draw on.
 private struct Dice {
     private var seed: UInt64 = 0x9E37_79B9_7F4A_7C15

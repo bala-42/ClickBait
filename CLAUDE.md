@@ -61,6 +61,7 @@ Each feature's rules, measurements and user decisions live in `docs/features/`. 
 - [`docs/features/memory-and-routing.md`](docs/features/memory-and-routing.md): Remembered facts and saved answers, the app cards the model is given, and the intent router in shadow mode.
 - [`docs/features/dictation.md`](docs/features/dictation.md): Screen-aware dictation: hold fn+⌃, words spelled from the screen, tidied and pasted.
 - [`docs/features/companion-and-chat.md`](docs/features/companion-and-chat.md): Companion motion, the greeting on coming back, where the chat opens, pills before the chat, typing to ask, and chat bubbles.
+- [`docs/features/glance.md`](docs/features/glance.md): ⌘ held over an app, a folder or a file: its windows, files or content on see-through paper.
 - [`docs/features/tutorials.md`](docs/features/tutorials.md): Walkthroughs: planning, steps, checking, lavender holds.
 - [`docs/features/tours-and-snips.md`](docs/features/tours-and-snips.md): Circling and snipping (hold ⌥⌘), the parts tour and its binding standard, Wikipedia lookups for tours, and the tour measurements.
 - [`docs/features/notch.md`](docs/features/notch.md): The island: rhythm, layout, bean, home, ask, shelf, settings, music, volume HUD.

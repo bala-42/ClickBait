@@ -1,0 +1,16 @@
+# Look inside with ⌘ (`Glance`)
+
+User's asks, 2026-12-30: previews on holding ⌘, on see-through grain paper the companion turns into; folders and files too, "not just dock". Built from scratch. Clipboard's preview (`CopyPreview`) is separate and unchanged, and needs no ⌘.
+
+- **When:** ⌘ by itself for 0.2 s with the pointer resting: 0.08 s in the Dock; 0.45 s in Finder, where ⌘ also picks files one by one (0.15 s from one to the next once the paper is out). Any key, click, scroll or other modifier makes it a shortcut until ⌘ is let go (`GlanceTrigger`, Core); ⌘⇥ never reaches the monitors, so the switcher says so (`commandUsed`). Not while the companion is busy.
+- **What's under the pointer:** `GlanceTarget.under`, off the main thread: the Dock's item, or Finder's item in a window or on the desktop, by its accessibility address (`AXURL`). Finder only where its window, or the desktop, is on top. Without Accessibility nothing happens.
+- **An app:** its windows with pictures and titles, on any Space and minimised (`SwitcherModel.load(of:)`). Click one to bring it forward; over one: minimise, full screen, close (the app still asks to save). A blocked app's windows are never captured. Without Screen Recording it says so.
+- **A folder:** its files, newest first, at most 200, hidden ones left out. Resting on a file shows its content beside the list; the list never moves for it (which way it grows is settled first, `GlanceLayout`). Click opens a file or goes into a folder, with a back arrow; files drag out. A zip lists what's in it, only to look at.
+- **A file:** its picture, then Quick Look's own view for documents, text, audio and video, to scroll or play. Web pages and mail stay pictures: shown live they could fetch things from the internet. A file only in iCloud shows its icon, as looking would download it.
+- **Staying and closing:** ⌘ can be let go. It folds back into the companion once the pointer has been off the thing, the paper and the way between them for 0.35 s, on a click or key elsewhere, or on Esc (taken, like any other of Deckhand's).
+- **The paper:** tracing paper, vellum (user's words, 2026-12-30, after a 78% white one read as frost and a speckled one as card): milky and see-through, `Paper.warm` at 48% over Liquid Glass, under `VellumGrain` (soft clouds, short pale fibres, a fine tooth; none of the cards' brown flecks). Each name lies on a strip of the paper laid double, so it reads over anything. Opaque until it's out, since blurring under a moving outline would stall. Its panel covers the screen, lets clicks through everywhere but on the paper, sits over the Dock and under a dragged file, and is never in screenshots.
+- **No empty space** (same correction): 8 pt round everything; each window's picture has its window's own shape, 136 pt tall; a list is as tall as its files, up to 11; what's beside it is about as tall as the list.
+- **Look only:** nothing is renamed, moved, deleted or saved. macOS may ask once before Deckhand reads Downloads, Desktop or Documents.
+- Settings → General → "Look inside with ⌘", on by default.
+
+Tests: `GlanceTests` (Core), `GlancePaperTests` (pictures `glance-*.png`). What the Dock and Finder answer can only be checked live, with Accessibility allowed.

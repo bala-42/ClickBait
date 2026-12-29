@@ -73,6 +73,7 @@ Shake while you drag something, and a ring of actions opens round the pointer: a
 | Double-tap **⌥⌘** | Opens a chat to type into |
 | Hold **fn+⌃** and speak | Types what you say where you're typing, or writes it for you if you ask ("reply to this email") |
 | Press **⌘⇥** | Switches between windows, not just apps (can be turned off) |
+| Point at a Dock app, a folder or a file and hold **⌘** | Shows its windows, its files or its content, in the Dock, Finder and on the desktop (can be turned off) |
 | Press **Esc** | Stops whatever it's doing |
 
 The small triangle by your cursor changes colour with what it's doing: blue when idle or pointing, orange while it listens and thinks, green for actions on your Mac, red for snips, lavender for walkthroughs.

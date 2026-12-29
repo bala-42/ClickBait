@@ -153,10 +153,19 @@ final class WindowSwitcher {
     /// unminimised, main, raised. True when found.
     @discardableResult
     private static func raise(_ window: SwitcherModel.Item) -> Bool {
+        guard let match = element(of: window) else { return false }
+        AXUIElementSetAttributeValue(match, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        AXUIElementSetAttributeValue(match, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementPerformAction(match, kAXRaiseAction as CFString)
+        return true
+    }
+
+    /// The window itself, as Accessibility gives it; nil for one it can't see (another Space, in some apps).
+    static func element(of window: SwitcherModel.Item) -> AXUIElement? {
         let element = AXUIElementCreateApplication(window.pid)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return false }
+              let windows = value as? [AXUIElement] else { return nil }
         func title(_ ax: AXUIElement) -> String {
             var title: CFTypeRef?
             AXUIElementCopyAttributeValue(ax, kAXTitleAttribute as CFString, &title)
@@ -173,12 +182,8 @@ final class WindowSwitcher {
             var id: CGWindowID = 0
             return windowNumber.flatMap { $0(ax, &id) == .success ? id : nil }
         }
-        guard let match = windows.first(where: { number($0) == window.id })
-            ?? windows.first(where: { title($0) == window.title && origin($0).map { abs($0.x - window.frame.minX) < 2 && abs($0.y - window.frame.minY) < 2 } ?? false }) else { return false }
-        AXUIElementSetAttributeValue(match, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
-        AXUIElementSetAttributeValue(match, kAXMainAttribute as CFString, kCFBooleanTrue)
-        AXUIElementPerformAction(match, kAXRaiseAction as CFString)
-        return true
+        return windows.first(where: { number($0) == window.id })
+            ?? windows.first(where: { title($0) == window.title && origin($0).map { abs($0.x - window.frame.minX) < 2 && abs($0.y - window.frame.minY) < 2 } ?? false })
     }
 
     /// A browser's window by title, through its own scripting (one Automation prompt per browser).
@@ -206,8 +211,10 @@ final class SwitcherModel {
         var thumbnail: NSImage?
     }
 
-    private(set) var windows: [Item] = []
+    private(set) var windows: [Item]
     var selected = 0
+
+    init(windows: [Item] = []) { self.windows = windows }
 
     /// Every app's windows, `screen`'s first (all of them: with ⌘⇥ taken, another screen's couldn't be
     /// reached at all), any Space, minimised too, in macOS's front-to-back order —
@@ -252,6 +259,14 @@ final class SwitcherModel {
     }
 
 
+    /// One app's only, for a look at its Dock icon (`Glance`).
+    func load(of pid: Int32, on screen: NSScreen) async {
+        await load(on: screen, backwards: false)
+        windows.removeAll { $0.pid != pid }
+    }
+
+    func drop(_ id: UInt32) { windows.removeAll { $0.id == id } }
+
     func move(backwards: Bool) { selected = WindowSwitch.step(selected, count: windows.count, backwards: backwards) }
 
     /// Each window's picture, small, as they come.
@@ -262,22 +277,26 @@ final class SwitcherModel {
     /// 2026-11-03); the last one kept, then ScreenCaptureKit, where that fails. The desktop's
     /// wallpaper, small, after the switcher is up (a full-size one held it back).
     func loadThumbnails() async {
-        for index in windows.indices where windows[index].id != 0 {
-            let id = windows[index].id
+        // By number, not place: windows may be closed, or others loaded, meanwhile.
+        func put(_ picture: NSImage?, _ id: UInt32) {
+            if let index = windows.firstIndex(where: { $0.id == id }) { windows[index].thumbnail = picture }
+        }
+        for id in windows.map(\.id) where id != 0 {
+            guard !Task.isCancelled else { return }
             let picture = await Task.detached(priority: .userInitiated) { WindowPictures.capture(id: id) }.value
             if let picture { WindowPictures.shared.keep(picture, for: id) }
-            if windows.indices.contains(index), windows[index].id == id { windows[index].thumbnail = picture ?? WindowPictures.shared.picture(of: id) }
+            put(picture ?? WindowPictures.shared.picture(of: id), id)
         }
-        if let wallpaper, let index = windows.firstIndex(where: { $0.id == 0 }) {
-            windows[index].thumbnail = await Task.detached(priority: .utility) { WindowPictures.small(wallpaper) }.value
+        if let wallpaper, windows.contains(where: { $0.id == 0 }) {
+            put(await Task.detached(priority: .utility) { WindowPictures.small(wallpaper) }.value, 0)
         }
         guard windows.contains(where: { $0.thumbnail == nil && $0.id != 0 }), CGPreflightScreenCaptureAccess(),
               let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) else { return }
-        for index in windows.indices where windows[index].thumbnail == nil {
-            guard let window = content.windows.first(where: { $0.windowID == windows[index].id }),
+        for id in windows.filter({ $0.thumbnail == nil }).map(\.id) {
+            guard let window = content.windows.first(where: { $0.windowID == id }),
                   let picture = await WindowPictures.capture(window) else { continue }
-            WindowPictures.shared.keep(picture, for: window.windowID)
-            if windows.indices.contains(index), windows[index].id == window.windowID { windows[index].thumbnail = picture }
+            WindowPictures.shared.keep(picture, for: id)
+            put(picture, id)
         }
     }
 }

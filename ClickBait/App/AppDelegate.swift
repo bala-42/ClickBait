@@ -302,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if !here { notch.showLookup() }
         }
-        Task.detached(priority: .utility) { _ = (PaperGrain.sheet, PaperGrain.paleSheet, MatGrain.sheet) }
+        Task.detached(priority: .utility) { _ = (PaperGrain.sheet, PaperGrain.paleSheet, MatGrain.sheet, VellumGrain.clouds, VellumGrain.fibres) }
         notch.start()
         KeepAwake.shared.resume()
         ScreenSwitches.shared.restoreIcons()
@@ -442,7 +442,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         WindowSwitcher.shared.enabled = { [weak self] in (self?.settings.windowSwitcher ?? false) && CGPreflightScreenCaptureAccess() }
         WindowPictures.shared.blocked = { [weak self] bundleID in self?.settings.blocklist.isBlocked(bundleID: bundleID) ?? true }
         if settings.windowSwitcher { WindowPictures.shared.watch() }
-        escape.onSwitcher = { key in WindowSwitcher.shared.handle(key) }
+        escape.onSwitcher = { key in
+            if case .tab = key { Glance.shared.commandUsed() }
+            return WindowSwitcher.shared.handle(key)
+        }
+        Glance.shared.overlay = overlay
+        Glance.shared.enabled = { [weak self] in self?.settings.glances ?? false }
+        Glance.shared.start()
         escape.onPrompterKey = { code in
             let studio = StudioModel.shared
             guard studio.prompting else { return false }
@@ -721,7 +727,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         escape.isBusy = { [weak self] in
             guard let self else { return false }
             return coordinator.ownsEscape || overlay.looksBusy || confirm.isShowing || readyPillShown || ScreenSwitches.shared.choosing
-                || coordinator.isCardRecording
+                || coordinator.isCardRecording || Glance.shared.isOpen
         }
         escape.onEscape = { [weak self] in _ = self?.overlay.onEscape?() }
         escape.onEscapeSeen = { [weak self] in self?.notch.escapePressed() }
@@ -787,6 +793,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Esc, in layers: stop what's happening; else stop pointing; else close the chat.
         overlay.onEscape = { [weak self] in
             guard let self else { return false }
+            if Glance.shared.isOpen {
+                Glance.shared.fold()
+                return true
+            }
             if ScreenSwitches.shared.choosing {
                 ScreenSwitches.shared.stopChoosing()
                 return true

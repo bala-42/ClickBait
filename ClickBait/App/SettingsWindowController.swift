@@ -166,6 +166,9 @@ struct SettingsView: View {
                 Divider().overlay(SettingsLook.hairline)
                 ToggleRow("Switch windows with ⌘⇥", "Hold ⌘ and press ⇥ to see every window, instead of the Mac's app switcher; keep pressing to move, let go to switch. ⇧⇥ goes back, Esc cancels. Needs Accessibility and Screen Recording; the Mac's own comes back when Deckhand quits.",
                           isOn: $settings.windowSwitcher)
+                Divider().overlay(SettingsLook.hairline)
+                ToggleRow("Look inside with ⌘", "Point at an app in the Dock, or a folder or file in the Dock, a Finder window or on the desktop, and hold ⌘: its windows, its files or its content, on paper. Let go to look around; move away or press Esc to close. Needs Accessibility, and Screen Recording for windows.",
+                          isOn: $settings.glances)
             }
             SettingsGroup("Vision Memory") {
                 VisionMemorySection(settings: settings)
