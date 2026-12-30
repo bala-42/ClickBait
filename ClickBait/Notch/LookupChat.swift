@@ -328,13 +328,13 @@ struct LookupField: View {
             .accessibilityLabel("Message Deckhand")
     }
 
-    /// The card's big white box: a click anywhere in it types.
+    /// The card's big box, a paler blue: a click anywhere in it types.
     private var box: some View {
         input(size: 17, lines: 4, soft: Paper.soft)
             .padding(16)
             .padding(.trailing, 60)  // clear of the button
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Paper.sheet, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .paperPanel(Color(hex: 0xD3E2EE), corner: 18)
             .contentShape(Rectangle())
             .onTapGesture { type() }
             .overlay(alignment: .bottomLeading) {
@@ -343,8 +343,7 @@ struct LookupField: View {
                         .font(.system(size: 13, weight: .semibold))
                         .padding(.horizontal, 12).frame(height: 30)
                         .foregroundStyle(chat.thinksHarder ? Paper.sheet : Paper.ink)
-                        .background(chat.thinksHarder ? Paper.ink : .clear, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Paper.ink.opacity(0.35)))
+                        .background(chat.thinksHarder ? Paper.ink : Paper.field, in: Capsule())
                         .contentShape(Capsule())
                 }
                 .modifier(ThinkButton(on: chat.thinksHarder))

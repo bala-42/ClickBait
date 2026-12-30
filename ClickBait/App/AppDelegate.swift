@@ -302,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if !here { notch.showLookup() }
         }
-        Task.detached(priority: .utility) { _ = (PaperGrain.sheet, PaperGrain.paleSheet, MatGrain.sheet, VellumGrain.clouds, VellumGrain.fibres) }
+        Task.detached(priority: .utility) { _ = (PaperGrain.felt, PaperGrain.paleFelt, PaperGrain.sheet, PaperGrain.paleSheet, MatGrain.sheet, VellumGrain.clouds, VellumGrain.fibres) }
         notch.start()
         KeepAwake.shared.resume()
         ScreenSwitches.shared.restoreIcons()

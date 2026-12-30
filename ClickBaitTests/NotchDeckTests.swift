@@ -33,10 +33,10 @@ struct NotchDeckTests {
     @Test func paperGrainIsThereButFaint() throws {
         let clock = ContinuousClock()
         var sheet: CGImage?
-        let took = clock.measure { sheet = PaperGrain.draw(width: 1280, height: 728) }
+        let took = clock.measure { sheet = PaperGrain.draw(width: 1280, height: 728, felt: true) }
         print("paper grain drawn in \(took)")
         let rep = NSBitmapImageRep(cgImage: try #require(sheet))
-        #expect(PaperGrain.sheet?.width == Int(DeckLayout.card.width * 2) && PaperGrain.sheet?.height == Int(DeckLayout.card.height * 2))
+        #expect(PaperGrain.felt?.width == Int(DeckLayout.card.width * 2) && PaperGrain.felt?.height == Int(DeckLayout.card.height * 2))
         var total = 0.0, marked = 0
         for x in stride(from: 0, to: 1280, by: 16) {
             for y in stride(from: 0, to: 728, by: 16) {

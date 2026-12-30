@@ -1021,9 +1021,8 @@ private struct AirDropPad: View {
 private extension View {
     /// Inventory's boxes: the cream page from behind Toolbox's notes (user's ask, 2026-12-25), tinted while something's over it.
     func shelfBox(lines: CGFloat?, lit: Bool = false) -> some View {
-        background { LinedPage(top: lines).overlay(NotchPalette.highlight.opacity(lit ? 0.12 : 0)) }
+        background { LinedPage(top: lines, sheet: LinedPage.shelf).overlay(NotchPalette.highlight.opacity(lit ? 0.12 : 0)) }
             .clipShape(RoundedRectangle(cornerRadius: Look.Corner.card, style: .continuous))
-            .shadow(color: .black.opacity(0.22), radius: 5, y: 3)
     }
 }
 
@@ -1350,8 +1349,8 @@ struct InternetSwitch: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 20)
-            .background { Capsule().fill(ink).opacity(on ? 1 : 0) }
-            .overlay(Capsule().strokeBorder(ink.opacity(stripInk == nil ? 0.35 : 0.6), lineWidth: 1))
+            .background { Capsule().fill(ink).opacity(on ? 1 : stripInk == nil ? 0.12 : 0) }
+            .overlay(Capsule().strokeBorder(ink.opacity(stripInk == nil ? 0 : 0.6), lineWidth: 1))
             .clipShape(Capsule())
             .contentShape(Capsule())
             .animation(reduceMotion ? .easeOut(duration: 0.15) : Look.Motion.reveal, value: on)

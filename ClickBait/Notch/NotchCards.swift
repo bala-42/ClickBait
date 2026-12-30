@@ -27,17 +27,17 @@ enum DeckLayout {
 }
 
 extension NotchController.Model.Tab {
-    /// The user's colours (2026-12-28), warm left of Home and cool right of it, in light pastels
+    /// The user's colours (2026-12-28, muted 2026-12-30), warm left of Home and cool right of it, in pastels
     /// under black ink; jobs and pages are slate.
     var note: Color {
         switch self {
-        case .toolbox: Color(hex: 0xF28876)  // salmon coral
-        case .music: Color(hex: 0xFBC48F)  // apricot
-        case .shelf: Color(hex: 0xF5DC7D)  // butter
-        case .home: Color(hex: 0xFBB4CF)  // pastel pink
-        case .ask: Color(hex: 0xAED4F2)
-        case .mirror: Color(hex: 0xB5DCC0)  // mint
-        case .monitor: Color(hex: 0xDCC0EF)
+        case .toolbox: Color(hex: 0xDB897B)  // soft coral
+        case .music: Color(hex: 0xE4B78E)  // apricot
+        case .shelf: Color(hex: 0xEAD584)  // butter
+        case .home: Color(hex: 0xF3AEC8)  // pink
+        case .ask: Color(hex: 0xA3C1D9)
+        case .mirror: Color(hex: 0xA7C8B0)  // mint
+        case .monitor: Color(hex: 0xC7B0D7)
         default: Color(hex: 0xD5D9E0)
         }
     }
@@ -260,7 +260,7 @@ struct CardTile: View {
             Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
                 .frame(maxWidth: .infinity, minHeight: 24)
                 .opacity(blank ? 0 : 1)
-                .background(Color.white.opacity(blank ? 0 : 0.4))
+                .background(Paper.ink.opacity(blank ? 0 : 0.1))
             VStack(spacing: 4) {
                 Text(name).font(.system(size: 24, weight: .bold)).lineLimit(3).minimumScaleFactor(0.6)
                 if !status.isEmpty { Text(status.lowercased()).font(.system(size: 13, weight: .medium)).foregroundStyle(Paper.soft).lineLimit(1).minimumScaleFactor(0.85) }
@@ -393,7 +393,12 @@ struct CardLine: View {
     var color: Color?
     @Environment(\.stripInk) private var ink
 
-    var body: some View { Rectangle().fill((color ?? ink ?? Paper.ink).opacity(0.8)).frame(height: 1).accessibilityHidden(true) }
+    var body: some View {
+        // A job's cutting mat keeps its cut line.
+        if let color { Rectangle().fill(color.opacity(0.8)).frame(height: 1).accessibilityHidden(true) } else {
+            DottedLine().foregroundStyle((ink ?? Paper.ink).opacity(0.6)).frame(height: 1)
+        }
+    }
 }
 
 /// The outlined button on an open card.
@@ -449,7 +454,7 @@ struct CardFront<Tiles: View>: View {
 struct CardBox: ViewModifier {
     var lit = false
     func body(content: Content) -> some View {
-        content.paperPanel(Color.white.opacity(lit ? 0.68 : 0.42), corner: 18)
+        content.paperPanel(Color.white.opacity(lit ? 0.6 : 0.36), corner: 18)
     }
 }
 

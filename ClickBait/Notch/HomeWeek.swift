@@ -280,8 +280,8 @@ private struct WeekNote: View {
         }
         .padding(.top, 8).padding(.leading, 8).padding(.trailing, 4).padding(.bottom, 4)
         .frame(width: HomeWeekPage.width, height: HomeWeekPage.height, alignment: .topLeading)
-        .background { ZStack { today ? Paper.warm : Color.white.opacity(lit ? 0.68 : 0.42); PaperGrain(pale: today) }.clipShape(shape) }
-        .overlay { if today || lit { shape.strokeBorder(Paper.ink, lineWidth: 1) } }
+        .background { ZStack { today ? Paper.blush : Paper.ink.opacity(lit ? 0.12 : 0.065); if today { PaperGrain(pale: true) } }.clipShape(shape) }
+        .overlay { if lit { shape.strokeBorder(Paper.ink, lineWidth: 1) } }
         .offset(y: lit && !reduceMotion ? -3 : 0)
         .animation(Look.Motion.press, value: lit)
     }
@@ -338,7 +338,7 @@ private struct LiftedNote: View {
             WeekRow(entry: entry, day: nil)
                 .padding(8)
                 .frame(width: HomeWeekPage.width)
-                .background { ZStack { Paper.warm; PaperGrain(pale: true) }.clipShape(shape) }
+                .background { ZStack { Paper.blush; PaperGrain(pale: true) }.clipShape(shape) }
                 .overlay(shape.strokeBorder(Paper.ink, lineWidth: 1))
                 .rotationEffect(.degrees(reduceMotion ? 0 : drag.tilt))
                 .animation(.easeOut(duration: 0.15), value: drag.tilt)
@@ -382,11 +382,10 @@ private struct WeekField: View {
             .accessibilityLabel(voice == .listening ? "Stop" : "Say a reminder")
             if voice != .listening {
                 Button(action: add) {
-                    Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(NotchPalette.well)
-                        .frame(width: 24, height: 24).background(Paper.pen, in: Circle()).contentShape(Circle())
+                    Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold)).foregroundStyle(draft.isEmpty ? Paper.ink : NotchPalette.well)
+                        .frame(width: 24, height: 24).background(draft.isEmpty ? Paper.ink.opacity(0.14) : Paper.pen, in: Circle()).contentShape(Circle())
                 }
                 .buttonStyle(PlayerPressStyle())
-                .opacity(draft.isEmpty ? 0.4 : 1)
                 .help("Add")
                 .accessibilityLabel("Add")
             }
@@ -394,7 +393,7 @@ private struct WeekField: View {
         .padding(.leading, 14).padding(.trailing, 5)
         .frame(height: Self.height)
         // Dictation's own green while it listens (user's ask, 2026-12-30).
-        .background(voice == .listening ? CompanionTone.action.color : NotchPalette.well, in: Capsule())
+        .background(voice == .listening ? CompanionTone.action.color : Paper.field, in: Capsule())
         .animation(.easeOut(duration: 0.15), value: voice)
         .overlay(alignment: .bottomLeading) { tag.padding(.bottom, Self.height - 4) }  // just over what's typed
         .onChange(of: typing || voice != .ready) { _, now in model.editing = now }
@@ -447,7 +446,7 @@ private struct WeekField: View {
         }
         .padding(.horizontal, 8).frame(minHeight: 26)
         .fixedSize(horizontal: false, vertical: true)
-        .background { ZStack { Paper.warm; PaperGrain(pale: true) }.clipShape(shape) }
+        .background { ZStack { Paper.blush; PaperGrain(pale: true) }.clipShape(shape) }
         .overlay(shape.strokeBorder(Paper.ink, lineWidth: 1))
         .rotationEffect(.degrees(-1.5))
         .frame(width: 520, alignment: .leading)

@@ -15,6 +15,10 @@ enum Paper {
     static let chalk = Color(hex: 0x9DB4FF)
     static let wash = Color(hex: 0xFFEFC4)
     static let green = Color(light: 0x23803D, dark: 0x4CC26B)
+    /// Where you write on a card: a darker shade of the card itself (user's ask, 2026-12-30, after NotchOwl's finish).
+    static let field = ink.opacity(0.1)
+    /// Today's note among the days ahead.
+    static let blush = Color(hex: 0xFBE9E8)
     static let corner: CGFloat = 14
     /// Which set the cards wear.
     static let notes = NSAppearance.Name.darkAqua
@@ -25,14 +29,15 @@ enum Paper {
 
 /// Paper's grain, laid over a card's colour and under its words (user's ask, 2026-12-28, after
 /// NotchOwl's cards; drawn afresh): a fine tooth, cream flecks and a few dark specks. One picture,
-/// made once and as big as the open card, so moving cards only ever moves it.
+/// made once and as big as the open card, so moving cards only ever moves it. Stronger since
+/// 2026-12-30, like felt (user's pick); the floating note, the copy preview and the printed paper keep the fine one.
 struct PaperGrain: View {
     /// On white or cream paper, where cream flecks don't show: tan ones.
     var pale = false
 
     var body: some View {
         Color.clear.overlay {
-            if let sheet = pale ? Self.paleSheet : Self.sheet { Image(decorative: sheet, scale: 2) }
+            if let sheet = pale ? Self.paleFelt : Self.felt { Image(decorative: sheet, scale: 2) }
         }
         .clipped()
         .allowsHitTesting(false)
@@ -42,8 +47,10 @@ struct PaperGrain: View {
     /// Takes a moment to draw: made at launch, off the main thread.
     nonisolated static let sheet: CGImage? = draw(width: 1280, height: 728)
     nonisolated static let paleSheet: CGImage? = draw(width: 1280, height: 728, pale: true)
+    nonisolated static let felt: CGImage? = draw(width: 1280, height: 728, felt: true)
+    nonisolated static let paleFelt: CGImage? = draw(width: 1280, height: 728, pale: true, felt: true)
 
-    nonisolated static func draw(width: Int, height: Int, pale: Bool = false) -> CGImage? {
+    nonisolated static func draw(width: Int, height: Int, pale: Bool = false, felt: Bool = false) -> CGImage? {
         guard let context = Dice.canvas(width: width, height: height), let data = context.data else { return nil }
         var dice = Dice()
         // The tooth: each dot a little lighter or darker (black, or white at the same strength).
@@ -51,6 +58,14 @@ struct PaperGrain: View {
         for index in 0..<(width * height) {
             let value = dice.next() >> 40, strength = UInt32(value & 0x0F)
             dots[index] = value & 0x10 == 0 ? strength << 24 : strength &* 0x0101_0101
+        }
+        // Felt's nap: soft tufts a point or so wide, over the tooth.
+        if felt {
+            for index in 0..<(width * height / 9) {
+                let light = index % 2 == 0, wide = 2 + dice.unit() * 3
+                context.setFillColor(CGColor(gray: light ? 1 : 0, alpha: (light ? 0.04 : 0.02) + dice.unit() * (light ? 0.09 : 0.045)))
+                context.fillEllipse(in: CGRect(x: dice.unit() * CGFloat(width), y: dice.unit() * CGFloat(height), width: wide, height: wide * 0.7))
+            }
         }
         // The fibres: short and at any angle.
         func unit() -> CGFloat { dice.unit() }
@@ -183,6 +198,19 @@ extension View {
     }
 }
 
+/// The one line on a card: soft dots.
+struct DottedLine: View {
+    var body: some View {
+        Canvas { context, size in
+            let line = Path { $0.move(to: CGPoint(x: 1, y: size.height / 2)); $0.addLine(to: CGPoint(x: size.width - 1, y: size.height / 2)) }
+            context.stroke(line, with: .foreground, style: StrokeStyle(lineWidth: 1.6, lineCap: .round, dash: [0, 5]))
+        }
+        .frame(height: 2)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
 /// The dotted sheet everything is on.
 struct PaperSheet: View {
     var body: some View { ZStack { Paper.sheet; DotGrid() } }
@@ -271,14 +299,17 @@ struct DotGrid: View {
 
 /// The lined cream page: behind Toolbox's notes, and Inventory's boxes and note (user's ask, 2026-12-25).
 struct LinedPage: View {
+    /// Inventory's, softer than the page behind Toolbox's notes.
+    static let shelf = Color(hex: 0xF8EDC4)
     static let pitch: CGFloat = 22
     static let sheet = Color(hex: 0xFFF6D6), rule = Color(hex: 0xEBDDA8), ink = Color(hex: 0x2F2A1B), heading = Color(hex: 0x7A5A12)
     /// Where the first line is; nil for a bare page (the note rules itself, so its lines scroll with its words).
     var top: CGFloat? = 32
+    var sheet = Self.sheet
 
     var body: some View {
         ZStack {
-            Self.sheet
+            sheet
             PaperGrain(pale: true)
             if let top {
                 Canvas { context, size in

@@ -149,7 +149,11 @@ struct HomeAgenda: View {
             } else if rows.isEmpty {
                 Text(day.isToday ? "Nothing left today" : "Nothing on this day").font(.system(size: 14)).foregroundStyle(NotchPalette.secondary)
             } else {
-                ScrollView(showsIndicators: false) { VStack(spacing: 4) { ForEach(rows) { row($0) } } }
+                ScrollView(showsIndicators: false) { VStack(spacing: 4) { ForEach(rows) { entry in
+                    row(entry).overlay(alignment: .bottom) {
+                        if entry.id != rows.last?.id { DottedLine().foregroundStyle(Paper.ink.opacity(0.4)).offset(y: 3) }
+                    }
+                } } }
             }
             if day.allowed {
                 if rows.isEmpty, editing == nil { Spacer(minLength: 0) }
@@ -159,7 +163,7 @@ struct HomeAgenda: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .modifier(CardBox())
+        .background(Paper.ink.opacity(0.065), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .task(id: model.state == .expanded) { if model.state == .expanded { await day.refresh() } }
         .onChange(of: typing || editing != nil) { _, now in model.editing = now }
         .onChange(of: day.picked) { (editing, asked) = (nil, nil) }
@@ -253,16 +257,15 @@ struct HomeAgenda: View {
                 .onSubmit(add)
                 .accessibilityLabel(prompt)
             Button(action: add) {
-                Image(systemName: "plus").font(.system(size: 13, weight: .bold)).foregroundStyle(NotchPalette.well)
-                    .frame(width: 24, height: 24).background(Paper.pen, in: Circle()).contentShape(Circle())
+                Image(systemName: "plus").font(.system(size: 13, weight: .bold)).foregroundStyle(draft.isEmpty ? Paper.ink : NotchPalette.well)
+                    .frame(width: 24, height: 24).background(draft.isEmpty ? Paper.ink.opacity(0.14) : Paper.pen, in: Circle()).contentShape(Circle())
             }
             .buttonStyle(PlayerPressStyle())
-            .opacity(draft.isEmpty ? 0.4 : 1)
             .accessibilityLabel("Add")
         }
         .padding(.trailing, 4).padding(.leading, 4)
         .frame(height: 34)
-        .background(NotchPalette.well, in: Capsule())
+        .background(Paper.field, in: Capsule())
     }
 
     private func add() {
@@ -305,7 +308,7 @@ struct AgendaEditor: View {
                 .focused($naming)
                 .onSubmit(save)
                 .padding(.horizontal, 12).frame(height: 34)
-                .background(NotchPalette.well, in: Capsule())
+                .background(Paper.field, in: Capsule())
             HStack(spacing: 8) {
                 DatePicker("When", selection: $entry.date, displayedComponents: entry.timed ? [.date, .hourAndMinute] : .date)
                     .labelsHidden().datePickerStyle(.field).environment(\.colorScheme, .light).fixedSize()
@@ -380,7 +383,7 @@ struct AskDelete: View {
 struct HomeCalendar: View {
     @State private var day = HomeDay.shared
     /// Your country's holidays, red as on a paper calendar.
-    static let dayOff = Color(hex: 0xB3261E)
+    static let dayOff = Color(hex: 0x8E1812)
 
     var body: some View {
         TimelineView(.everyMinute) { timeline in
@@ -452,7 +455,7 @@ private struct HomeDayButton: View {
                 .foregroundStyle(today ? NotchPalette.well : off ? HomeCalendar.dayOff : NotchPalette.text)
                 .frame(width: 28, height: 28)
                 .background(today ? Paper.pen : Color.white.opacity(hovering ? 0.6 : 0), in: Circle())
-                .overlay { if picked { Circle().strokeBorder(Paper.pen, lineWidth: 1.5).padding(today ? -3 : 0) } }
+                .overlay { if picked, !today { Circle().strokeBorder(Paper.pen, lineWidth: 1.5) } }
                 .overlay(alignment: .bottom) { if busy { Circle().fill(today ? NotchPalette.well : Paper.pen).frame(width: 4, height: 4).offset(y: -2) } }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
