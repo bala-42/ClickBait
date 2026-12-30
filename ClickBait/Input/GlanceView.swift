@@ -122,7 +122,8 @@ private struct GlanceContent: View {
 
     private func folder(_ look: FolderLook) -> some View {
         let back: (() -> Void)? = model.trail.isEmpty ? nil : { model.back() }
-        let count = look.total > look.rows.count ? "newest \(look.rows.count) of \(look.total)" : "\(look.total) item\(look.total == 1 ? "" : "s")"
+        let shown = look.rows.count { $0.depth == 0 }
+        let count = look.total > shown ? "newest \(shown) of \(look.total)" : "\(look.total) item\(look.total == 1 ? "" : "s")"
         return HStack(alignment: .top, spacing: 0) {
             if model.flipped { pane }
             VStack(alignment: .leading, spacing: 0) {
@@ -190,12 +191,12 @@ private struct GlanceRow: View {
     private var line: some View {
         HStack(spacing: 8) {
             Group {
-                if let picture { Image(nsImage: picture).resizable().aspectRatio(contentMode: .fit) } else if let url = row.url { Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable() } else { Image(systemName: row.isFolder ? "folder" : "doc") }
+                if let picture { Image(nsImage: picture).resizable().aspectRatio(contentMode: .fit) } else if let url = row.url { Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable() } else { Image(systemName: row.isMore ? "ellipsis" : row.isFolder ? "folder" : "doc") }
             }
             .frame(width: GlanceModel.slot, height: GlanceModel.slot)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.name).font(.system(size: 13)).truncationMode(.middle)
-                Text(about).font(.system(size: 11))
+                if !row.isMore { Text(about).font(.system(size: 11)) }
             }
             .lineLimit(1)
             Spacer(minLength: 0)
@@ -206,6 +207,7 @@ private struct GlanceRow: View {
         // A strip of the paper laid double, so its name reads over anything behind.
         .background(RoundedRectangle(cornerRadius: Look.Corner.tile).fill(Paper.warm.opacity(isOver ? 0.85 : 0.45)))
         .contentShape(.rect)
+        .padding(.leading, CGFloat(row.depth) * 16)
     }
 
     private var about: String {

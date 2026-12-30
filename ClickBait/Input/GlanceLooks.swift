@@ -52,41 +52,80 @@ struct FolderLook: Equatable, Sendable {
         let isFolder: Bool
         let size: Int64?
         let date: Date?
+        /// How many folders down, below the ones listed.
+        var depth = 0
+        /// Stands for the files left out of a nested folder.
+        var isMore = false
     }
     let url: URL
     var rows: [Row] = []
     var total = 0
     var problem: String?
-    static let most = 200
+    static let most = 200, each = 8, deepest = 3
 
     nonisolated static func isFolder(_ url: URL) -> Bool {
         let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
         return values?.isDirectory == true && values?.isPackage != true
     }
 
-    nonisolated static func read(_ url: URL) async -> FolderLook {
+    /// `nested`: with what's in its folders too, under each. A zip always is, as its folders can't be opened from here.
+    nonisolated static func read(_ url: URL, nested: Bool = false) async -> FolderLook {
         var look = FolderLook(url: url)
         if ArchiveTree.isArchiveName(url.lastPathComponent) {
             guard let listing = try? await ArchiveReader.list(ArchiveLevel(file: url, inner: [])) else { look.problem = "Couldn't look inside it"; return look }
-            let items = ArchiveTree.children(of: "", in: ArchiveListing.entries(listing)).sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
-            look.rows = items.prefix(most).map { Row(id: $0.id, name: $0.name, url: nil, isFolder: $0.isFolder, size: $0.isFolder ? nil : $0.bytes, date: $0.modified) }
-            look.total = items.count
+            let entries = ArchiveListing.entries(listing)
+            func rows(in folder: String) -> [Row] {
+                ArchiveTree.children(of: folder, in: entries).sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+                    .map { Row(id: $0.id, name: $0.name, url: nil, isFolder: $0.isFolder, size: $0.isFolder ? nil : $0.bytes, date: $0.modified) }
+            }
+            let top = rows(in: "")
+            look.total = top.count
+            look.rows = nest(top) { rows(in: $0.id) }
             return look
         }
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey, .addedToDirectoryDateKey]
         do {
-            let files = try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles)
-            let rows = files.map { file -> Row in
-                let values = try? file.resourceValues(forKeys: keys), folder = values?.isDirectory == true && values?.isPackage != true
-                return Row(id: file.path, name: FileManager.default.displayName(atPath: file.path), url: file, isFolder: folder,
-                           size: folder ? nil : values?.fileSize.map(Int64.init), date: values?.addedToDirectoryDate ?? values?.contentModificationDate)
-            }
-            look.total = rows.count
-            look.rows = Array(rows.sorted { ($0.date ?? .distantPast, $1.name) > ($1.date ?? .distantPast, $0.name) }.prefix(most))
+            let top = try rows(in: url)
+            look.total = top.count
+            look.rows = nested ? nest(top) { row in row.url.flatMap { isAway($0) ? nil : try? rows(in: $0) } ?? [] } : Array(top.prefix(most))
         } catch {
             look.problem = "macOS didn't let Deckhand look in here"
         }
         return look
+    }
+
+    nonisolated private static func rows(in url: URL) throws -> [Row] {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey, .addedToDirectoryDateKey]
+        return try FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: Array(keys), options: .skipsHiddenFiles).map { file -> Row in
+            let values = try? file.resourceValues(forKeys: keys), folder = values?.isDirectory == true && values?.isPackage != true
+            return Row(id: file.path, name: FileManager.default.displayName(atPath: file.path), url: file, isFolder: folder,
+                       size: folder ? nil : values?.fileSize.map(Int64.init), date: values?.addedToDirectoryDate ?? values?.contentModificationDate)
+        }.sorted { ($0.date ?? .distantPast, $1.name) > ($1.date ?? .distantPast, $0.name) }
+    }
+
+    /// Each folder's newest files under it, a level at a time, so a deep folder never crowds out its neighbours.
+    nonisolated static func nest(_ top: [Row], inside: (Row) -> [Row]) -> [Row] {
+        var rows = Array(top.prefix(most))
+        for depth in 1...deepest {
+            var next: [Row] = [], left = most - rows.count
+            for row in rows {
+                next.append(row)
+                guard row.isFolder, row.depth == depth - 1, left > 0 else { continue }
+                let all = inside(row), shown = all.prefix(min(each, left))
+                left -= shown.count
+                next += shown.map { var row = $0; row.depth = depth; return row }
+                if all.count > shown.count {
+                    next.append(Row(id: row.id + "/more", name: "\(all.count - shown.count) more", url: nil, isFolder: false, size: nil, date: nil, depth: depth, isMore: true))
+                }
+            }
+            rows = next
+        }
+        return rows
+    }
+
+    /// A folder only in a cloud: listing it would fetch it.
+    nonisolated private static func isAway(_ url: URL) -> Bool {
+        var about = stat()
+        return lstat(url.path, &about) == 0 && about.st_flags & UInt32(SF_DATALESS) != 0
     }
 }
 
@@ -105,8 +144,8 @@ struct FileLook {
 
     static func read(_ url: URL, most: CGSize) async -> FileLook {
         if FolderLook.isFolder(url) || ArchiveTree.isArchiveName(url.lastPathComponent) {
-            let inside = await Task.detached(priority: .userInitiated) { await FolderLook.read(url) }.value
-            return FileLook(url: url, about: "\(inside.total) items", size: CGSize(width: min(GlanceModel.listWidth, most.width), height: most.height), inside: inside)
+            let inside = await Task.detached(priority: .userInitiated) { await FolderLook.read(url, nested: true) }.value
+            return FileLook(url: url, about: "\(inside.total) items", size: CGSize(width: min(340, most.width), height: most.height), inside: inside)
         }
         let keys: Set<URLResourceKey> = [.contentTypeKey, .fileSizeKey, .contentModificationDateKey]
         let values = try? url.resourceValues(forKeys: keys), type = values?.contentType ?? .data

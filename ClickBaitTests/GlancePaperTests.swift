@@ -36,6 +36,8 @@ struct GlancePaperTests {
         let folder = FileManager.default.temporaryDirectory.appending(path: "Glance-\(UUID())")
         try FileManager.default.createDirectory(at: folder.appending(path: "Invoices"), withIntermediateDirectories: true)
         try Data("inside".utf8).write(to: folder.appending(path: "Invoices/March.txt"))
+        try FileManager.default.createDirectory(at: folder.appending(path: "Invoices/2025/Paid"), withIntermediateDirectories: true)
+        for index in 0..<10 { try Data("old".utf8).write(to: folder.appending(path: "Invoices/2025/Paid/Bill \(index).txt")) }
         try Data("hidden".utf8).write(to: folder.appending(path: ".secret"))
         try Data(String(repeating: "Eggs, flour, butter and a little salt.\n", count: 40).utf8).write(to: folder.appending(path: "Shopping list.txt"))
         let drawn = NSImage(size: NSSize(width: 900, height: 600), flipped: false) { NSColor.systemTeal.setFill(); $0.fill(); NSColor.systemOrange.setFill(); NSRect(x: 300, y: 150, width: 300, height: 300).fill(); return true }
@@ -75,14 +77,19 @@ struct GlancePaperTests {
         model.flipped = false
         model.rest(on: look.rows.first { $0.isFolder })
         for _ in 0..<40 where model.pane?.inside == nil { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(model.pane?.inside?.rows.map(\.name) == ["March.txt"] && model.trail.isEmpty && fits())
+        let nested = try #require(model.pane?.inside)
+        #expect(nested.total == 2 && nested.rows.count { $0.depth == 0 } == 2 && nested.rows.contains { $0.name == "March.txt" } && model.trail.isEmpty && fits())
+        // Its folders' files too, under them: eight, and how many more.
+        let deep = try #require(nested.rows.firstIndex { $0.name == "2025" })
+        #expect(nested.rows[deep + 1].name == "Paid" && nested.rows[deep + 1].depth == 1)
+        #expect(nested.rows[(deep + 2)...(deep + 10)].map(\.depth) == Array(repeating: 2, count: 9) && nested.rows[deep + 10].name == "2 more")
         try draw(model, "folder-in-folder")
         // Into a folder, and back.
         let before = model.listHeight
         model.open(try #require(look.rows.first { $0.isFolder }))
         for _ in 0..<40 where model.trail.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         guard case .folder(let inside) = model.content else { Issue.record("not a folder"); return }
-        #expect(inside.rows.map(\.name) == ["March.txt"] && model.pane?.url.lastPathComponent == "March.txt")
+        #expect(Set(inside.rows.map(\.name)) == ["March.txt", "2025"] && model.pane?.url.lastPathComponent == "March.txt")
         #expect(model.listHeight == before)  // one file, and still under the pointer
         model.back()
         for _ in 0..<40 where !model.trail.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
@@ -113,7 +120,9 @@ struct GlancePaperTests {
         try process.run()
         process.waitUntilExit()
         let look = await FolderLook.read(zip)
-        #expect(look.problem == nil && look.rows.map(\.name) == ["March.txt"] && look.rows.first?.url == nil)
+        #expect(look.problem == nil && look.total == 2 && look.rows.allSatisfy { $0.url == nil })
+        // Its folders can't be opened from here, so their files are always listed under them.
+        #expect(look.rows.first { $0.name == "Paid" }?.depth == 1 && look.rows.count { $0.depth == 2 } == 9 && look.rows.contains { $0.name == "2 more" })
     }
 
     @Test func anAppShowsItsWindows() throws {

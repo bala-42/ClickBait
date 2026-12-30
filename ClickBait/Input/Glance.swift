@@ -382,7 +382,7 @@ final class GlanceModel {
     var widest: CGFloat { if pane != nil { Self.listWidth + Self.paneWidths.upperBound + Self.pad } else { size.width } }
     private static func paneHeight(_ list: CGFloat) -> CGFloat { max(200, list - 2 * pad) }
 
-    private static func newestFile(in look: FolderLook) -> URL? { look.rows.first { !$0.isFolder && $0.url != nil }?.url }
+    private static func newestFile(in look: FolderLook) -> URL? { (look.rows.first { !$0.isFolder && $0.url != nil } ?? look.rows.first { $0.url != nil })?.url }
     private static func newest(in look: FolderLook, from trail: [FolderLook] = []) async -> FileLook? {
         guard let url = newestFile(in: look) else { return nil }
         return await FileLook.read(url, most: CGSize(width: paneWidths.upperBound, height: paneHeight(tallest(look, trail))))
