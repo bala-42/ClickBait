@@ -100,8 +100,14 @@ struct FileLook {
     let about: String
     /// Its content's own size, as big as there's room for.
     var size: CGSize
+    /// What's in it, for a folder or a zip beside the list.
+    var inside: FolderLook?
 
     static func read(_ url: URL, most: CGSize) async -> FileLook {
+        if FolderLook.isFolder(url) || ArchiveTree.isArchiveName(url.lastPathComponent) {
+            let inside = await Task.detached(priority: .userInitiated) { await FolderLook.read(url) }.value
+            return FileLook(url: url, about: "\(inside.total) items", size: CGSize(width: min(GlanceModel.listWidth, most.width), height: most.height), inside: inside)
+        }
         let keys: Set<URLResourceKey> = [.contentTypeKey, .fileSizeKey, .contentModificationDateKey]
         let values = try? url.resourceValues(forKeys: keys), type = values?.contentType ?? .data
         let parts = [type.localizedDescription, values?.fileSize.map { Int64($0).formatted(.byteCount(style: .file)) },

@@ -71,11 +71,19 @@ struct GlancePaperTests {
         try draw(model, "folder-words")
         model.flipped = true
         try draw(model, "folder-flipped")
+        // Resting on a folder: what's in it, beside the list (it did nothing before).
+        model.flipped = false
+        model.rest(on: look.rows.first { $0.isFolder })
+        for _ in 0..<40 where model.pane?.inside == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.pane?.inside?.rows.map(\.name) == ["March.txt"] && model.trail.isEmpty && fits())
+        try draw(model, "folder-in-folder")
         // Into a folder, and back.
+        let before = model.listHeight
         model.open(try #require(look.rows.first { $0.isFolder }))
         for _ in 0..<40 where model.trail.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         guard case .folder(let inside) = model.content else { Issue.record("not a folder"); return }
         #expect(inside.rows.map(\.name) == ["March.txt"] && model.pane?.url.lastPathComponent == "March.txt")
+        #expect(model.listHeight == before)  // one file, and still under the pointer
         model.back()
         for _ in 0..<40 where !model.trail.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         #expect(model.trail.isEmpty)
@@ -116,8 +124,11 @@ struct GlancePaperTests {
         }
         let model = GlanceModel(app: SwitcherModel(windows: windows))
         model.set(.windows(name: "Finder", icon: icon, note: nil))
-        #expect(model.rows.map(\.count) == [3] && model.size == CGSize(width: 3 * (218 + 10) + 10, height: 52 + 136 + 28 + 10))
+        #expect(model.rows.map(\.count) == [3] && model.size == CGSize(width: 3 * (360 + 10) + 10, height: 52 + 225 + 28 + 10))
         try draw(model, "windows")
+        let many = GlanceModel(app: SwitcherModel(windows: (0..<9).map { SwitcherModel.Item(id: UInt32($0 + 1), pid: 1, title: "Window \($0)", appName: "Finder", icon: icon, frame: CGRect(x: 0, y: 0, width: 1440, height: 900)) }))
+        many.set(.windows(name: "Finder", icon: icon, note: nil))
+        #expect(many.rows.map(\.count) == [4, 4, 1])  // smaller, so they still fit
         model.set(.windows(name: "Finder", icon: icon, note: "No windows open"))
         try draw(model, "no-windows")
         // A longer message gets a second line's room.

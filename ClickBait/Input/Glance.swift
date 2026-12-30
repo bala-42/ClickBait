@@ -249,8 +249,9 @@ final class GlanceModel {
     static let header = strip + 2 * pad
     /// A file beside the list is as wide as its shape makes it, between these.
     static let paneWidths: ClosedRange<CGFloat> = 160...380
-    /// A window's picture is this tall, with its title under it.
-    static let pictured: CGFloat = 136, title: CGFloat = 28
+    static let title: CGFloat = 28
+    /// A window's picture is this tall, with its title under it: as large as it was captured sharp (user's ask, 2026-12-30), smaller when there are many.
+    var pictured: CGFloat { app.windows.count > 6 ? 150 : 225 }
 
     var isOpen = false
     var flipped = false
@@ -267,7 +268,8 @@ final class GlanceModel {
     @ObservationIgnored var changed: () -> Void = {}
     @ObservationIgnored var fold: () -> Void = {}
     @ObservationIgnored private var most = CGSize(width: 680, height: 480)
-    @ObservationIgnored private var room: CGFloat = 1000
+    @ObservationIgnored private var room: CGFloat = 1200
+    @ObservationIgnored private var tallest: CGFloat = 860
     /// The newest file in the folder last read, so the paper opens at its width.
     @ObservationIgnored private var ready: FileLook?
     @ObservationIgnored private var resting: Task<Void, Never>?
@@ -296,6 +298,7 @@ final class GlanceModel {
     func read(_ target: GlanceTarget, on screen: NSScreen) async -> Content {
         most = CopyPreview.most(on: screen.frame)
         room = screen.visibleFrame.width - 48
+        tallest = screen.visibleFrame.height - 48
         switch target {
         case .app(let url):
             let running = NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL.path == url.standardizedFileURL.path }
@@ -327,16 +330,16 @@ final class GlanceModel {
     }
 
     /// As wide as the window's own shape makes it.
-    static func width(of window: SwitcherModel.Item) -> CGFloat {
-        window.frame.height > 0 ? min(max((window.frame.width / window.frame.height * pictured).rounded(), 104), 260) : 200
+    func width(of window: SwitcherModel.Item) -> CGFloat {
+        window.frame.height > 0 ? min(max((window.frame.width / window.frame.height * pictured).rounded(), pictured * 0.7), pictured * 2) : pictured * 1.6
     }
 
     /// The windows, row by row, as many to a row as fit.
     var rows: [[SwitcherModel.Item]] {
-        let most = min(room, 1000)
+        let most = min(room, 1200)
         var rows: [[SwitcherModel.Item]] = [], wide: CGFloat = 0
         for window in app.windows {
-            let width = Self.width(of: window) + Self.pad
+            let width = width(of: window) + Self.pad
             if rows.isEmpty || wide + width > most { (rows, wide) = (rows + [[]], 0) }
             rows[rows.count - 1].append(window)
             wide += width
@@ -349,8 +352,8 @@ final class GlanceModel {
         switch content {
         case .windows(_, _, let note):
             if let note { return CGSize(width: 260, height: Self.header + Self.tall(note, in: 260) + Self.pad) }
-            let rows = rows, widest = rows.map { $0.reduce(0) { $0 + Self.width(of: $1) + Self.pad } }.max() ?? 0
-            return CGSize(width: max(widest + Self.pad, 176), height: Self.header + min(CGFloat(rows.count), 3.5) * (Self.pictured + Self.title + Self.pad))
+            let rows = rows, widest = rows.map { $0.reduce(0) { $0 + width(of: $1) + Self.pad } }.max() ?? 0
+            return CGSize(width: max(widest + Self.pad, 176), height: min(Self.header + min(CGFloat(rows.count), 3.5) * (pictured + Self.title + Self.pad), tallest))
         case .folder:
             guard pane != nil else { return CGSize(width: Self.listWidth, height: listHeight) }
             return CGSize(width: Self.listWidth + paneSize.width + Self.pad, height: paneSize.height + 2 * Self.pad)
@@ -367,7 +370,9 @@ final class GlanceModel {
         ceil((words as NSString).boundingRect(with: CGSize(width: width - 2 * (pad + inset), height: 400), options: .usesLineFragmentOrigin, attributes: [.font: NSFont.systemFont(ofSize: 13)]).height)
     }
 
-    var listHeight: CGFloat { if case .folder(let look) = content { Self.listHeight(look) } else { 0 } }
+    /// Never shorter than the folders it was opened from: the paper would shrink from under the pointer, and close.
+    var listHeight: CGFloat { if case .folder(let look) = content { Self.tallest(look, trail) } else { 0 } }
+    private static func tallest(_ look: FolderLook, _ trail: [FolderLook]) -> CGFloat { ([look] + trail).map(listHeight).max() ?? 0 }
     private static func listHeight(_ look: FolderLook) -> CGFloat {
         Self.header + (Self.words(look).map { Self.tall($0, in: Self.listWidth) } ?? CGFloat(min(look.rows.count, 11)) * (Self.row + Self.between) - Self.between) + Self.pad
     }
@@ -378,15 +383,15 @@ final class GlanceModel {
     private static func paneHeight(_ list: CGFloat) -> CGFloat { max(200, list - 2 * pad) }
 
     private static func newestFile(in look: FolderLook) -> URL? { look.rows.first { !$0.isFolder && $0.url != nil }?.url }
-    private static func newest(in look: FolderLook) async -> FileLook? {
+    private static func newest(in look: FolderLook, from trail: [FolderLook] = []) async -> FileLook? {
         guard let url = newestFile(in: look) else { return nil }
-        return await FileLook.read(url, most: CGSize(width: paneWidths.upperBound, height: paneHeight(listHeight(look))))
+        return await FileLook.read(url, most: CGSize(width: paneWidths.upperBound, height: paneHeight(tallest(look, trail))))
     }
 
-    /// Resting on a file shows it beside the list.
+    /// Resting on a file shows it beside the list; on a folder or a zip, what's in it (user's report, 2026-12-30: folders did nothing).
     func rest(on row: FolderLook.Row?) {
         resting?.cancel()
-        guard let row, let url = row.url, !row.isFolder else { return }
+        guard let row, let url = row.url else { return }
         resting = Task {
             try? await Task.sleep(for: .milliseconds(90))  // not in passing
             guard !Task.isCancelled else { return }
@@ -417,10 +422,9 @@ final class GlanceModel {
         resting?.cancel()
         resting = Task {
             let look = await Task.detached(priority: .userInitiated) { await read() }.value
-            let first = await Self.newest(in: look)
+            let (folder, trail) = next(look), first = await Self.newest(in: folder, from: trail)
             guard !Task.isCancelled else { return }
             withAnimation(Look.Motion.reveal) {
-                let (folder, trail) = next(look)
                 (content, self.trail, pane) = (.folder(folder), trail, first)
             }
             changed()

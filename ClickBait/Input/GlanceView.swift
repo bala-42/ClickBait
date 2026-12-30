@@ -142,10 +142,22 @@ private struct GlanceContent: View {
         }
     }
 
+    /// A folder's or a zip's files, beside the list it's in.
+    @ViewBuilder private func contents(_ inside: FolderLook) -> some View {
+        if let words = GlanceModel.words(inside) { message(words) } else {
+            ScrollView {
+                LazyVStack(spacing: GlanceModel.between) { ForEach(inside.rows) { GlanceRow(row: $0, model: model, rests: false) } }.padding(GlanceModel.between)
+            }
+            .scrollIndicators(.never)
+            .clipShape(.rect(cornerRadius: Look.Corner.tile))
+            .id(inside.url)
+        }
+    }
+
     @ViewBuilder private var pane: some View {
         if let look = model.pane {
             RoundedRectangle(cornerRadius: Look.Corner.tile).fill(Paper.warm.opacity(0.45))
-                .overlay { GlanceFile(look: look, isStill: model.isOpen) }
+                .overlay { if let inside = look.inside { contents(inside) } else { GlanceFile(look: look, isStill: model.isOpen) } }
                 .frame(width: model.paneSize.width, height: model.paneSize.height)
                 .padding(.vertical, GlanceModel.pad)
                 .padding(model.flipped ? .leading : .trailing, GlanceModel.pad)
@@ -156,6 +168,8 @@ private struct GlanceContent: View {
 private struct GlanceRow: View {
     let row: FolderLook.Row
     let model: GlanceModel
+    /// Shows itself beside the list; not when it's what is beside it, which would take it from under the pointer.
+    var rests = true
     @State private var picture: NSImage?
     @State private var isOver = false
 
@@ -166,7 +180,7 @@ private struct GlanceRow: View {
                 .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                 .onHover { over in
                     isOver = over
-                    model.rest(on: over ? row : nil)
+                    if rests { model.rest(on: over ? row : nil) }
                 }
                 .task { if !row.isFolder { picture = await FileLook.picture(of: url, most: CGSize(width: 28, height: 28)) } }
                 .accessibilityHint(row.isFolder ? "Shows what's in it" : "Opens it")
@@ -203,7 +217,7 @@ private struct GlanceWindow: View {
     let window: SwitcherModel.Item
     let model: GlanceModel
     @State private var isOver = false
-    private var width: CGFloat { GlanceModel.width(of: window) }
+    private var width: CGFloat { model.width(of: window) }
 
     var body: some View {
         Button {
@@ -214,7 +228,7 @@ private struct GlanceWindow: View {
                 Group {
                     if let picture = window.thumbnail { Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill) } else if let icon = window.icon { Image(nsImage: icon).resizable().frame(width: 64, height: 64) }
                 }
-                .frame(width: width, height: GlanceModel.pictured)
+                .frame(width: width, height: model.pictured)
                 .clipped()
                 Text(window.title).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle).padding(.horizontal, GlanceModel.inset)
                     .frame(width: width, height: GlanceModel.title)
