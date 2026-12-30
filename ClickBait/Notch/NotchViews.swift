@@ -460,7 +460,7 @@ private struct OpenNotch: View {
     private var title: String {
         if model.tab == .home { return homeTitle }
         if case .job(let id) = model.tab, let entry = model.jobs.first(where: { $0.id == id }) { return "\(entry.job.kind.title) / \(entry.state)".uppercased() }
-        if let card = model.openTool { return (card == .timer ? NotchTimerClock.shared.mode.rawValue : card.title).uppercased() }
+        if let card = model.openTool { return card.title.uppercased() }
         return (model.tab.cardName ?? "").uppercased()
     }
 
@@ -473,7 +473,17 @@ private struct OpenNotch: View {
     @ViewBuilder private var card: some View {
         let tool = model.tool
         switch model.tab {
-        case .home: home.cardTool()
+        case .home:
+            ZStack {
+                if tool == .week {
+                    // Up out of the Today panel, and back into it.
+                    HomeWeekPage(model: model).cardTool()
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.5, anchor: UnitPoint(x: 0.12, y: 0.85)).combined(with: .opacity))
+                } else {
+                    home.cardTool().transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : Look.Motion.grow, value: tool)
         case .shelf: ShelfView(shelf: shelf, note: model.note, onEditing: { model.editing = $0 }).cardTool()
         case .music where music.hasTrack: MusicPanel(music: music, onOpen: { music.openPlayer(); onCollapse() }).cardTool()
         case .music:

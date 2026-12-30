@@ -433,9 +433,10 @@ enum ReminderStore {
         let reminder = EKReminder(eventStore: store)
         reminder.title = title
         reminder.calendar = list
-        // All-day (no hour): it shows in Today on that day, with no alert at an odd time.
+        // No time said: all-day, so it shows in Today on that day with no alert at an odd time.
         let calendar = Calendar.current
         reminder.dueDateComponents = due
+        if due?.hour != nil, let date = due.flatMap(calendar.date(from:)) { reminder.addAlarm(EKAlarm(absoluteDate: date)) }
         try store.save(reminder, commit: true)
         let source = switch list.source.sourceType {
         case .local: "On My Mac"
@@ -448,15 +449,24 @@ enum ReminderStore {
         return (list.title, words)
     }
 
-    /// Its title and the day it's due: the one said in it, else `day`.
+    /// Its title and when it's due: the day said in it, else `day` (today, if only a time was said).
     static func parts(_ text: String, on day: Date?) -> (title: String, due: DateComponents?) {
-        let (title, said) = ReminderText.parse(text), calendar = Calendar.current
-        return (title, said?.dueDate(from: .now, calendar: calendar) ?? day.map { calendar.dateComponents([.year, .month, .day], from: $0) })
+        let (title, said, time) = ReminderText.parse(text), calendar = Calendar.current
+        var due = said?.dueDate(from: .now, calendar: calendar)
+            ?? (day ?? (time == nil ? nil : .now)).map { calendar.dateComponents([.year, .month, .day], from: $0) }
+        due?.hour = time?.hour
+        due?.minute = time?.minute
+        return (title, due)
     }
 
-    /// "today", "tomorrow", else "Fri 10 Oct"; "no date" if there's none.
-    private static func describe(_ parts: DateComponents?, calendar: Calendar) -> String {
+    /// "today", "tomorrow", else "Fri 10 Oct", with its time if it has one; "no date" if there's none.
+    static func describe(_ parts: DateComponents?, calendar: Calendar) -> String {
         guard let parts, let date = calendar.date(from: parts) else { return "no date" }
+        let time = parts.hour == nil ? "" : ", " + date.formatted(date: .omitted, time: .shortened)
+        return describe(date, calendar: calendar) + time
+    }
+
+    static func describe(_ date: Date, calendar: Calendar = .current) -> String {
         if calendar.isDateInToday(date) { return "today" }
         if calendar.isDateInTomorrow(date) { return "tomorrow" }
         let format = DateFormatter()

@@ -1,5 +1,6 @@
 import AppKit
 import ClickBaitCore
+import ScreenCaptureKit
 import SwiftUI
 
 /// The switches that change what's on the screen (Toolbox's Switches, user's ask, 2026-12-28): Spotlight dims
@@ -103,9 +104,34 @@ final class ScreenSwitches {
         dims = NSScreen.screens.map { screen in
             let panel = OverlayController.makePanel(frame: screen.frame)
             panel.level = .normal  // among the apps' windows, under the one in use
-            panel.backgroundColor = .black.withAlphaComponent(0.45)
+            panel.contentView = SeeThroughDim(frame: CGRect(origin: .zero, size: screen.frame.size))
             panel.alphaValue = 0
             return panel
+        }
+        showWallpaper()
+    }
+
+    /// The other windows look see-through (user's ask, 2026-12-31): macOS lets no app fade another's, so each screen's
+    /// desktop picture is laid over them. It stays in memory. Without Screen Recording they only dim.
+    private func showWallpaper() {
+        guard CGPreflightScreenCaptureAccess() else { return }
+        let views = zip(NSScreen.screens, dims).map { ($0, $1.contentView as? SeeThroughDim) }
+        Task {
+            guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true) else { return }
+            // Under the desktop's icons.
+            let backdrop = content.windows.filter { $0.windowLayer <= Int(CGWindowLevelForKey(.desktopWindow)) }
+            for (screen, view) in views {
+                guard let view, let display = content.displays.first(where: { $0.displayID == screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID }) else { continue }
+                let shot = SCStreamConfiguration()
+                (shot.width, shot.height) = (Int(screen.frame.width), Int(screen.frame.height))
+                shot.showsCursor = false
+                let filter = SCContentFilter(display: display, including: backdrop)
+                guard let picture = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: shot) else {
+                    Log.app.notice("Spotlight: no desktop picture, only dimming")
+                    continue
+                }
+                view.show(picture)
+            }
         }
     }
 
@@ -239,7 +265,7 @@ final class ScreenSwitches {
                     guard let self else { return }
                     self.lights.forEach { $0.orderFrontRegardless() }
                     self.lit = nil
-                    if self.spotlight { self.follow() }
+                    if self.spotlight { self.follow(); self.showWallpaper() }
                 }
             },
             NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -261,6 +287,32 @@ final class ScreenSwitches {
 
     private static func close(_ panels: [NSPanel]) {
         for panel in panels { fade(panel, to: 0) { panel.orderOut(nil) } }
+    }
+}
+
+/// Dark over whatever is under it, then the desktop's picture as well.
+final class SeeThroughDim: NSView {
+    private let picture = CALayer(), shade = CALayer()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        for part in [picture, shade] {
+            part.frame = bounds
+            part.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+            layer?.addSublayer(part)
+        }
+        picture.opacity = 0
+        shade.backgroundColor = .black
+        shade.opacity = 0.45
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ image: CGImage) {
+        picture.contents = image
+        picture.opacity = 0.6
+        shade.opacity = 0.35
     }
 }
 

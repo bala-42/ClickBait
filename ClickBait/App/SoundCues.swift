@@ -29,7 +29,7 @@ enum SoundCues {
     /// `step`: which of its recordings, else the next one.
     static func play(_ effect: SoundEffect, step: Int? = nil) {
         guard on() else { return }
-        if effect.kind != .bubble, ![.deal, .thock, .bigThock, .feed].contains(effect) {  // one move can change the card and its page: one sound
+        if ![.bubble, .beep].contains(effect.kind), ![.deal, .thock, .bigThock, .feed].contains(effect) {  // one move can change the card and its page: one sound
             guard Date().timeIntervalSince(lastMove) > 0.08 else { return }
             lastMove = Date()
         }
@@ -54,7 +54,7 @@ private actor EffectPlayer {
     }
 
     private static func load(_ effect: SoundEffect, _ name: String) -> AVAudioPlayer? {
-        let player = effect.kind == .bubble ? try? AVAudioPlayer(data: effect.wav)
+        let player = effect.recordings.isEmpty ? try? AVAudioPlayer(data: effect.wav)
             : Bundle.main.url(forResource: name, withExtension: "wav").flatMap { try? AVAudioPlayer(contentsOf: $0) }
         player?.volume = Float(effect.level)
         return player

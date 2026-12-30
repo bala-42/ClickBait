@@ -102,10 +102,15 @@ final class NotchTimerClock {
     private func tick() {
         ticker?.cancel()
         guard mode != .stopwatch else { return }
+        var last = Int(shown(at: Date()).rounded(.up))
         ticker = Task { @MainActor [weak self] in
-            while let self, self.running, !Task.isCancelled {
-                if let endsAt = self.endsAt, endsAt <= Date() { self.finished(); return }
-                try? await Task.sleep(for: .milliseconds(250))
+            while let self, self.running, let endsAt = self.endsAt, !Task.isCancelled {
+                let left = endsAt.timeIntervalSinceNow, second = Int(left.rounded(.up))
+                if left <= 0 { self.finished(); return }
+                if second != last, self.mode == .timer, NotchTimer.ticks(at: second) { SoundCues.play(.tick) }
+                last = second
+                // On the second itself, so the last ten tick evenly.
+                try? await Task.sleep(for: .seconds(min(0.25, max(0.005, left - Double(second - 1)))), tolerance: .milliseconds(5))
             }
         }
     }

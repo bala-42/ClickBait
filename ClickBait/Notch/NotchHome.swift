@@ -123,12 +123,19 @@ struct HomeAgenda: View {
         let rows = day.events.filter(\.holiday) + day.events.filter { !$0.holiday } + day.reminders
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(day.isToday ? "Today" : day.picked.formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                Button(action: openWeek) {
+                    Text(day.isToday ? "Today" : day.picked.formatted(.dateTime.weekday(.wide).day().month(.wide))).font(.system(size: 15, weight: .bold)).lineLimit(1)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .allowsHitTesting(day.allowed)
+                .accessibilityHidden(true)  // the button beside it says it
                 Spacer()
                 if day.allowed {
                     NotchHeaderIcon(symbol: "arrow.up.forward.app", label: "Open Calendar") {
                         if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") { NSWorkspace.shared.open(app) }
                     }
+                    NotchHeaderIcon(symbol: "arrow.up.left.and.arrow.down.right", label: "Open the days ahead", action: openWeek)
                 }
             }
             if !day.allowed {
@@ -160,6 +167,12 @@ struct HomeAgenda: View {
             if typing || editing != nil { model.editing = false }
             day.pick(.now)
         }
+    }
+
+    /// The days ahead come up out of this panel, from the day picked.
+    private func openWeek() {
+        HomeWeek.shared.open(on: day.picked)
+        model.tool = .week
     }
 
     @ViewBuilder private func row(_ entry: AgendaEntry) -> some View {
@@ -223,7 +236,7 @@ struct HomeAgenda: View {
         }
     }
 
-    /// For the day picked, or for the day said in it ("pay rent on friday").
+    /// For the day picked, or for the day and time said in it ("pay rent on friday at 10").
     private var field: some View {
         let prompt = addsEvent ? "Add an event" : "Add a reminder"
         return HStack(spacing: 8) {
@@ -261,8 +274,9 @@ struct HomeAgenda: View {
             do {
                 if addsEvent {
                     let (title, due) = ReminderStore.parts(text, on: day.picked)
-                    try await AgendaStore.addEvent(title, on: due.flatMap { Calendar.current.date(from: $0) } ?? day.picked)
-                    said = "Added. Click it to set a time"
+                    let timed = due?.hour != nil
+                    try await AgendaStore.addEvent(title, on: due.flatMap { Calendar.current.date(from: $0) } ?? day.picked, timed: timed)
+                    said = timed ? "Added" : "Added. Click it to set a time"
                 } else {
                     said = "Added for \(try await ReminderStore.add(text, on: day.picked).due)"
                 }

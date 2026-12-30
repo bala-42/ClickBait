@@ -295,6 +295,133 @@ struct NotchDeckTests {
         try picture.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "home-editor.png"))
     }
 
+    /// Run by the test below: they share the one week, so never at the same time.
+    private func daysAheadMoveThings() throws {
+        let calendar = Calendar.current, week = HomeWeek.shared
+        let today = calendar.startOfDay(for: .now)
+        func day(_ count: Int, _ hour: Int = 0) throws -> Date {
+            let start = try #require(calendar.date(byAdding: .day, value: count, to: today))
+            return try #require(calendar.date(bySettingHour: hour, minute: 0, second: 0, of: start))
+        }
+        let (next, after) = (try day(1), try day(2)), (nineNext, fiveAfter) = (try day(1, 9), try day(2, 17))
+        // An event over several days goes on by as many as it's dragged, from any of them.
+        let trip = AgendaEntry(kind: .event, key: "t", title: "Trip", date: try day(0, 9), timed: true)
+        #expect(trip.moved(from: next, to: after)?.date == nineNext)
+        #expect(trip.moved(from: today, to: nil) == nil && trip.moved(from: today, to: today) == nil)
+        // An overdue reminder goes to the day itself, at its time.
+        let late = AgendaEntry(kind: .reminder, key: "l", title: "Call", date: try day(-4, 17), timed: true)
+        #expect(late.moved(from: today, to: after)?.date == fiveAfter)
+        let loose = try #require(late.moved(from: today, to: nil))
+        #expect(loose.someday && !loose.timed)
+        #expect(loose.moved(from: nil, to: next).map { !$0.someday && !$0.timed && $0.date == next } == true)
+        #expect(AgendaEntry(kind: .event, key: "h", title: "Holiday", date: today, timed: false, editable: false).moved(from: today, to: next) == nil)
+        #expect(HomeWeek.read("Renew the passport someday.", on: today).day == nil && HomeWeek.read("call mom", on: today).day == today)
+        #expect(HomeWeek.preview("Call mom", on: nil) == "call mom · someday" && HomeWeek.preview(" ", on: today) == nil)
+        #expect(ReminderStore.parts("call mom tomorrow at 5 pm", on: today).due?.hour == 17)
+
+        week.open(on: today)
+        defer { week.debugEmpty() }
+        let review = AgendaEntry(kind: .event, key: "r", title: "Design review", date: try day(0, 18), timed: true, others: true)
+        week.debugFill([nil: [.init(kind: .reminder, key: "p", title: "renew passport", date: .distantPast, timed: false, someday: true)],
+                        today: [.init(kind: .reminder, key: "b", title: "call the bank", date: try day(0, 17), timed: true), review,
+                                .init(kind: .reminder, key: "s", title: "prep slides", date: today, timed: false)],
+                        next: [.init(kind: .event, key: "g", title: "Gym", date: try day(1, 19), timed: true)],
+                        after: [.init(kind: .event, key: "n", title: "New Year’s Day", date: after, timed: false, editable: false, holiday: true)]])
+        let (notch, _) = try makeNotch()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func picture(_ name: String) throws {
+            try #require(notch.snapshot(.expanded, tab: .home, tool: .week)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "\(name).png"))
+        }
+        // Others are invited: asked first, then it moves.
+        #expect(!week.drop(review, from: today, to: next))
+        #expect(week.lists[today]?.contains(review) == true)
+        try picture("home-week-asks")
+        week.answer(true)
+        #expect(week.lists[today]?.count == 2 && week.lists[next]?.map(\.title) == ["Design review", "Gym"])
+        #expect(week.tag == nil)  // where it landed says it
+        try picture("home-week")
+        #expect(HomeWeekPage.day(at: CGPoint(x: 599, y: 100)) == 3 && HomeWeekPage.day(at: CGPoint(x: 10, y: 260)) == nil)
+    }
+
+    /// One with no time counts as midnight: on its own day, not the day before (user's report, 2026-12-30).
+    @Test func aRemindersDayIsItsOwn() throws {
+        let calendar = Calendar.current, store = EKEventStore(), today = calendar.startOfDay(for: .now)
+        func day(_ count: Int) throws -> Date { try #require(calendar.date(byAdding: .day, value: count, to: today)) }
+        func shows(_ due: Date, timed: Bool = false, on day: Date) throws -> Bool {
+            let reminder = EKReminder(eventStore: store)
+            reminder.dueDateComponents = calendar.dateComponents(timed ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day], from: due)
+            return try #require(MorningBrief.due(on: day, in: store)).evaluate(with: reminder)
+        }
+        #expect(try shows(day(1), on: day(1)) && !shows(day(1), on: today) && !shows(day(1), on: day(2)))
+        #expect(try shows(day(1).addingTimeInterval(86340), timed: true, on: day(1)))
+        #expect(try shows(today, on: today) && shows(day(-3), on: today))  // overdue ones too
+    }
+
+    /// A real press, drag and release on the days ahead.
+    @Test func theDaysAheadAreDraggedByHand() async throws {
+        try daysAheadMoveThings()
+        let calendar = Calendar.current, week = HomeWeek.shared, today = calendar.startOfDay(for: .now), size = CalculatorPage.size
+        let next = try #require(calendar.date(byAdding: .day, value: 1, to: today))
+        week.open(on: today)
+        defer { week.debugEmpty() }
+        week.debugFill([today: [.init(kind: .reminder, key: "b", title: "call the bank", date: today, timed: false),
+                                .init(kind: .event, key: "g", title: "Gym", date: today.addingTimeInterval(68400), timed: true)]])
+        let (notch, _) = try makeNotch()
+        let host = FirstClickView(rootView: AnyView(HomeWeekPage(model: notch.model).padding(12)))
+        host.frame = NSRect(x: 0, y: 0, width: size.width + 24, height: size.height + 24)
+        let window = NSPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(200))
+        func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) async throws {
+            window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: x + 12, y: size.height + 12 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                             windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        func drag(from: CGPoint, to: CGPoint) async throws {
+            try await send(.leftMouseDown, from.x, from.y)
+            for step in 1...12 {
+                let along = CGFloat(step) / 12
+                try await send(.leftMouseDragged, from.x + (to.x - from.x) * along, from.y + (to.y - from.y) * along)
+            }
+            try await send(.leftMouseUp, to.x, to.y)
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let left = HomeWeekPage.width + HomeWeekPage.gap
+        try await drag(from: CGPoint(x: left + 60, y: 73), to: CGPoint(x: 2 * left + 60, y: 120))  // by its words
+        #expect(week.lists[next]?.map(\.title) == ["call the bank"])
+        try await drag(from: CGPoint(x: left + 120, y: 73), to: CGPoint(x: 2 * left + 60, y: 200))  // by the space beside them
+        #expect(week.lists[next]?.map(\.title) == ["Gym", "call the bank"])
+        try await drag(from: CGPoint(x: 2 * left + 16, y: 109), to: CGPoint(x: 60, y: 150))  // by its circle, to someday
+        #expect(week.lists[nil]?.map(\.title) == ["call the bank"])
+
+        // The same in the whole notch, with its cards round it.
+        week.debugFill([today: [.init(kind: .reminder, key: "b", title: "call the bank", date: today, timed: false)]])
+        var hand: Task<Void, Error>?
+        let size2 = NSSize(width: DeckLayout.size.width + 60, height: DeckLayout.size.height + 30)
+        _ = await notch.film(tab: .home, tool: .week, at: 1) {
+            hand = Task { @MainActor in
+                let panel = try #require(NSApp.windows.first { $0.frame.minX < -15000 && $0.frame.width == size2.width })
+                let corner = CGPoint(x: (size2.width - DeckLayout.card.width) / 2 + DeckLayout.page.leading,
+                                     y: DeckLayout.cardTop(DeckLayout.top(notch.model.notch)) + DeckLayout.strip + DeckLayout.page.top)
+                @MainActor func send(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) async throws {
+                    panel.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: corner.x + x, y: size2.height - corner.y - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                    windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+                    try await Task.sleep(for: .milliseconds(16))
+                }
+                try await send(.leftMouseDown, left + 60, 73)
+                for step in 1...12 { try await send(.leftMouseDragged, left + 60 + CGFloat(step) * left / 12, 73 + CGFloat(step) * 4) }
+                try await send(.leftMouseUp, 2 * left + 60, 121)
+            }
+        }
+        try await hand?.value
+        #expect(week.lists[next]?.map(\.title) == ["call the bank"])
+    }
+
     /// On a calendar never saved: only this country's holidays are flagged, others are left out.
     @Test func onlyThisCountrysHolidayCalendarCounts() {
         let calendar = EKCalendar(for: .event, eventStore: EKEventStore())
@@ -784,6 +911,16 @@ struct NotchDeckTests {
         #expect(ScreenSwitches.dimmed(5, behind: nil, in: list, own: 9) == nil)
     }
 
+    /// Spotlight's dimming lets the desktop's picture through the windows under it, once there is one.
+    @Test func theDimmingIsSeeThrough() throws {
+        let dim = SeeThroughDim(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        let parts = try #require(dim.layer?.sublayers)
+        #expect(parts.map(\.opacity) == [0, 0.45])
+        let context = try #require(CGContext(data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        dim.show(try #require(context.makeImage()))
+        #expect(parts.map(\.opacity) == [0.6, 0.35] && parts[0].contents != nil)
+    }
+
     /// Spotlight waits for a window first; the switch again calls it off, with nothing dimmed.
     @Test func spotlightAsksWhichWindow() {
         let screen = ScreenSwitches()
@@ -1074,6 +1211,75 @@ struct NotchDeckTests {
         let middle = lit.size.width / 2
         #expect(red(middle - DeckLayout.card.width / 2 - 10, 218) > 0.15)  // beside the card
         #expect(red(middle - DeckLayout.housing / 2 - 12, 60) < 0.05)  // and nothing past its panel
+    }
+
+    /// Clocks' machines, clicked where they're drawn; the pictures are to look at.
+    @Test func theClockMachinesWork() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch"), clock = NotchTimerClock.shared, size = CalculatorPage.size
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let heard = clock.onRunning
+        clock.onRunning = nil
+        defer { clock.ringing = false; clock.onStopAlarm = nil; clock.reset(); clock.choose(.timer); clock.minutes = 15; clock.onRunning = heard }
+        clock.reset()
+        clock.choose(.timer)
+        clock.minutes = 15
+        let host = FirstClickView(rootView: AnyView(NotchTimerView().padding(12).background(Color(red: 0.949, green: 0.533, blue: 0.463))))
+        host.frame = NSRect(x: 0, y: 0, width: size.width + 24, height: size.height + 24)
+        host.appearance = NSAppearance(named: .aqua)  // the notch's
+        let window = NSPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(200))
+        /// `at`: on the machine, under the tabs.
+        func click(_ at: CGPoint) async throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                window.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: CGPoint(x: at.x + 12, y: size.height + 12 - 33 - at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+                try await Task.sleep(for: .milliseconds(60))
+            }
+        }
+        func picture(_ name: String) throws { try host.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "clocks-\(name).png")) }
+
+        try picture("timer-ready")
+        let main = CGPoint(x: 520, y: 52), reset = CGPoint(x: 520, y: 108)
+        try await click(main)
+        #expect(clock.running)  // once, not on and off again
+        try await Task.sleep(for: .milliseconds(1500))
+        try picture("timer-running")
+        try await click(main)
+        #expect(!clock.running && clock.held && clock.shown(at: .now) < 900)
+        try await click(reset)
+        #expect(!clock.held && clock.shown(at: .now) == 900)
+        var stopped = false
+        (clock.ringing, clock.onStopAlarm) = (true, { stopped = true })
+        try await Task.sleep(for: .milliseconds(500))
+        try picture("timer-ringing")
+        try await click(main)
+        #expect(stopped && !clock.running)
+        clock.ringing = false
+
+        clock.choose(.pomodoro)
+        try await Task.sleep(for: .milliseconds(100))
+        try await click(CGPoint(x: 528, y: 58))
+        #expect(clock.running)
+        try await Task.sleep(for: .milliseconds(1200))
+        try picture("pomodoro")
+
+        clock.choose(.stopwatch)
+        try await Task.sleep(for: .milliseconds(100))
+        try await click(FluxDrawing.spot(FluxDrawing.crown, turn: 15))
+        #expect(clock.running)
+        try await Task.sleep(for: .milliseconds(900))
+        try picture("stopwatch-running")
+        try await click(CGPoint(x: 504, y: 126))
+        #expect(!clock.running && clock.elapsedBefore > 0.5)
+        try await Task.sleep(for: .milliseconds(600))
+        try picture("stopwatch-paused")
+        try await click(FluxDrawing.spot(FluxDrawing.side, turn: 15))
+        #expect(clock.elapsedBefore == 0)
     }
 
     /// The companion's own triangle at one end, the whole card at the other, and never a jump between.

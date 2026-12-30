@@ -124,7 +124,7 @@ CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/), trimmed, softened 
 
 ## Hairline
 
-The isometric drawing maths and the way the keys sink in Units (`Isometric`, `UnitsMachine`, `CalculatorPage`) are adapted from Hairline (https://github.com/lucasmarkes/hairline, commit 034f4bf), moved to Swift and changed by the ClickBait contributors from 2026-12-28.
+The isometric drawing maths and the way the keys sink in Units (`Isometric`, `UnitsMachine`, `CalculatorPage`, `KeyCap`, `FluxStopwatch`) are adapted from Hairline (https://github.com/lucasmarkes/hairline, commit 034f4bf), moved to Swift and changed by the ClickBait contributors from 2026-12-28.
 
 ```
 MIT License

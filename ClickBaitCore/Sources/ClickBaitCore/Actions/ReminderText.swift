@@ -127,15 +127,57 @@ public enum ReminderDay: Equatable, Sendable {
     }
 }
 
+/// The time said with a reminder: "at 5 pm", "17:00", "at noon".
+public struct ReminderTime: Equatable, Sendable {
+    public let hour: Int
+    public let minute: Int
+
+    /// `evening`: the day was said as "tonight" or "tomorrow evening", so "at 8" is 20:00.
+    static func phrase(_ words: [String], evening: Bool) -> ReminderTime? {
+        var words = words
+        let at = words.first == "at"
+        if let first = words.first, ["at", "by"].contains(first) { words.removeFirst() }
+        if at, words == ["noon"] { return ReminderTime(hour: 12, minute: 0) }
+        guard var clock = words.first, words.count < 3 else { return nil }
+        // "5pm", "5 pm", "5 p.m."
+        if words.count == 2 { clock += words[1] }
+        let half = ["am", "a.m", "pm", "p.m"].first { clock.hasSuffix($0) }
+        guard words.count == 1 || half != nil else { return nil }
+        clock.removeLast(half?.count ?? 0)
+        let parts = clock.split(omittingEmptySubsequences: false) { $0 == ":" || ($0 == "." && (at || half != nil)) }
+        guard parts.count < 3, let hour = Int(parts[0]), parts.count == 1 || parts[1].count == 2,
+              let minute = parts.count == 1 ? 0 : Int(parts[1]), (0..<60).contains(minute) else { return nil }
+        if let half {
+            guard (1...12).contains(hour) else { return nil }
+            return ReminderTime(hour: hour % 12 + (half.hasPrefix("p") ? 12 : 0), minute: minute)
+        }
+        // A bare number is a time only after "at"; before 7 it's the afternoon.
+        guard at || parts.count == 2, (parts.count == 1 ? 1...23 : 0...23).contains(hour) else { return nil }
+        let later = (1..<12).contains(hour) && (evening || (hour < 7 && parts[0].count == 1))
+        return ReminderTime(hour: later ? hour + 12 : hour, minute: minute)
+    }
+}
+
 /// Turns what was said after "remind me" into a reminder: its title, in small letters,
-/// and the day it's due, if one was said ("…tomorrow", "by Friday", "on the 12th").
+/// and the day and time it's due, if said ("…tomorrow at 5 pm", "by Friday", "on the 12th").
 /// No day → nil, and ClickBait asks: an undated reminder never shows in the Today
 /// widget most people keep.
 public enum ReminderText {
-    public static func parse(_ text: String) -> (title: String, day: ReminderDay?) {
+    public static func parse(_ text: String) -> (title: String, day: ReminderDay?, time: ReminderTime?) {
         let original = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var words = original.split(whereSeparator: \.isWhitespace).map(String.init)
-        var day: ReminderDay?
+        var day: ReminderDay?, time: ReminderTime?
+        let evening = !Set(Self.words(original)).isDisjoint(with: ["tonight", "evening", "night"])
+        /// The time at the end or the start of what's left: said before the day or after it.
+        func takeTime(atEnd: Bool) {
+            for length in stride(from: min(3, words.count - 1), through: 1, by: -1) where time == nil {
+                let said = Self.words((atEnd ? words.suffix(length) : words.prefix(length)).joined(separator: " "))
+                guard let found = ReminderTime.phrase(said, evening: evening) else { continue }
+                time = found
+                if atEnd { words.removeLast(length) } else { words.removeFirst(length) }
+            }
+        }
+        takeTime(atEnd: true)
         // The longest day phrase at the end ("…by next Friday"), else at the start.
         for length in stride(from: min(4, words.count - 1), through: 1, by: -1) where day == nil {
             let tail = Self.words(words.suffix(length).joined(separator: " "))
@@ -147,6 +189,7 @@ public enum ReminderText {
                 }
             }
         }
+        takeTime(atEnd: true)
         for length in stride(from: min(4, words.count - 1), through: 1, by: -1) where day == nil {
             let head = Self.words(words.prefix(length).joined(separator: " "))
             if let found = ReminderDay.phrase(head) {
@@ -154,11 +197,12 @@ public enum ReminderText {
                 words.removeFirst(length)
             }
         }
+        if day != nil { takeTime(atEnd: false) }
         var title = words.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:!-"))
         if title.isEmpty { title = original }
         // Small letters, as the user keeps their reminders — but never a web address.
         if !title.contains("://") { title = title.lowercased() }
-        return (title, day)
+        return (title, day, time)
     }
 
     /// Lowercased words without punctuation ("Friday." → "friday"), keeping "12th".

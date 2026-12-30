@@ -32,6 +32,15 @@ public enum NotchTimer {
             : String(format: "%d:%02d.%03d", minutes, secs, millis % 1000)
     }
 
+    /// The flip clock's six flaps, hours to seconds: "001234".
+    public static func flaps(_ seconds: TimeInterval) -> [String] {
+        let total = max(0, Int(seconds.rounded(.up)))
+        return String(format: "%02d%02d%02d", total / 3600, total % 3600 / 60, total % 60).map(String.init)
+    }
+
+    /// A countdown clicks only for its last ten seconds (user's ask, 2026-12-30).
+    public static func ticks(at seconds: Int) -> Bool { (1...10).contains(seconds) }
+
     public enum Phase: Equatable, Sendable { case work, shortBreak, longBreak }
 
     /// Pomodoro's phases in order: work, break, work, break, work, break, work, long break.

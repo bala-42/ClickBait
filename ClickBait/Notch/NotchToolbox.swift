@@ -20,7 +20,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .recording: "Record screen"
         case .text: "Copy text"
         case .colour: "Pick a colour"
-        case .timer: "Timer"
+        case .timer: "Clocks"
         case .units: "Units"
         case .calculator: "Calculator"
         case .note: "Floating note"

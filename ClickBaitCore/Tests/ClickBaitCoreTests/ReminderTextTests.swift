@@ -76,6 +76,28 @@ struct ReminderTextTests {
         #expect(ReminderDay.parse(answer) == nil)
     }
 
+    @Test(arguments: [
+        ("Call mom tomorrow at 5 PM.", "call mom", ReminderDay.inDays(1), 17, 0),
+        ("call mom at 5pm tomorrow", "call mom", .inDays(1), 17, 0),
+        ("dentist friday at 10", "dentist", .weekday(6), 10, 0),
+        ("tomorrow at 5:30 p.m. pick up the car", "pick up the car", .inDays(1), 17, 30),
+        ("pick up the car on Monday at 5", "pick up the car", .weekday(2), 17, 0),
+        ("film tonight at 8", "film", .inDays(0), 20, 0),
+        ("standup tomorrow 09:15", "standup", .inDays(1), 9, 15),
+        ("lunch at noon on friday", "lunch", .weekday(6), 12, 0),
+        ("take pills today at 12 am", "take pills", .inDays(0), 0, 0),
+    ])
+    func hearsTheTime(_ text: String, title: String, day: ReminderDay, hour: Int, minute: Int) {
+        let parsed = ReminderText.parse(text)
+        #expect(parsed.title == title && parsed.day == day)
+        #expect(parsed.time == ReminderTime(hour: hour, minute: minute))
+    }
+
+    @Test(arguments: ["buy eggs 2", "call 911", "pay rent on 1", "look at 3 flats", "pay 2.50", "read 20 pages", "at 5", "meet at 45"])
+    func notATime(_ text: String) {
+        #expect(ReminderText.parse(text).time == nil)
+    }
+
     // Thursday 1 October 2026, 15:00.
     private let calendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)

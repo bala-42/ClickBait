@@ -29,4 +29,14 @@ struct NotchTimerTests {
         #expect(NotchTimer.preciseReadout(3723.5) == "1:02:03.500")
         #expect(NotchTimer.preciseReadout(59.9999) == "0:59.999")
     }
+
+    @Test func theFlipClockShowsHoursToSeconds() {
+        #expect(NotchTimer.flaps(754).joined() == "001234")
+        #expect(NotchTimer.flaps(3 * 3600).joined() == "030000")
+        #expect(NotchTimer.flaps(0.2).joined() == "000001" && NotchTimer.flaps(-1).joined() == "000000")
+    }
+
+    @Test func onlyTheLastTenSecondsTick() {
+        #expect((0...180).filter(NotchTimer.ticks) == Array(1...10))
+    }
 }

@@ -10,7 +10,7 @@ public struct Isometric: Sendable {
     var offset = CGPoint.zero
     private var lift: Double { (1 - tilt * tilt).squareRoot() }
 
-    public struct Spot: Sendable { let x: Double, y: Double, nx: Double, ny: Double }
+    public struct Spot: Sendable { public let x: Double, y: Double; let nx: Double, ny: Double }
 
     /// Fitted so the box over `x`, `y` and `z` sits in the middle of `size`.
     public init(turn degrees: Double, tilt: Double, x: ClosedRange<Double>, y: ClosedRange<Double>, z: ClosedRange<Double>, in size: CGSize) {
@@ -25,6 +25,12 @@ public struct Isometric: Sendable {
         self.init(turn: degrees * .pi / 180, tilt: tilt, scale: min(size.width / plain.width, size.height / plain.height))
         let box = corners(self)
         offset = CGPoint(x: size.width / 2 - box.midX, y: size.height / 2 - box.midY)
+    }
+
+    /// Life-size, with its (0, 0, 0) at `origin`: for one that turns without growing or moving.
+    public init(turn degrees: Double, tilt: Double, origin: CGPoint) {
+        self.init(turn: degrees * .pi / 180, tilt: tilt, scale: 1)
+        offset = origin
     }
 
     private init(turn: Double, tilt: Double, scale: Double) { (self.turn, self.tilt, self.scale) = (turn, tilt, scale) }
@@ -93,7 +99,7 @@ public struct Isometric: Sendable {
     }
 
     /// Around the outside of them all.
-    static func hull(_ points: [CGPoint]) -> [CGPoint] {
+    public static func hull(_ points: [CGPoint]) -> [CGPoint] {
         let sorted = points.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
         guard sorted.count > 2 else { return sorted }
         func half(_ points: [CGPoint]) -> [CGPoint] {

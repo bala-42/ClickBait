@@ -229,7 +229,7 @@ struct NotchChatsTests {
 struct SoundFileTests {
     @Test func everyRecordingIsInTheApp() throws {
         for effect in SoundEffect.allCases {
-            #expect(effect.recordings.isEmpty == (effect.kind == .bubble))
+            #expect(effect.recordings.isEmpty == [.bubble, .beep].contains(effect.kind))
             for name in effect.recordings {
                 let url = try #require(Bundle.main.url(forResource: name, withExtension: "wav"), "\(name)")
                 let length = try AVAudioPlayer(contentsOf: url).duration

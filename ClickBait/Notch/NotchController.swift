@@ -99,7 +99,7 @@ final class NotchController {
         /// Drawn already laid out (renders).
         @ObservationIgnored var still = false
         /// What the open card shows in place of its front page.
-        enum Tool: Equatable { case main, watch, storage, kit(ToolCard), fan(ToolGroup) }
+        enum Tool: Equatable { case main, watch, storage, week, kit(ToolCard), fan(ToolGroup) }
         var tool: Tool? {
             // Into Lookup's chat is a bubble instead (`NotchChat.send`).
             didSet {
@@ -107,6 +107,7 @@ final class NotchController {
                 guard tool != oldValue, state == .expanded, !still, tab != .ask || tool == nil else { return }
                 if case .fan(let group) = tool, oldValue == nil { deal(group); return }
                 if case .fan = tool { SoundCues.play(.turnBack); return }
+                if tool == .week || oldValue == .week { return }  // only dragging sounds there (user's ask, 2026-12-30)
                 SoundCues.play(tool == nil ? .turnBack : .turn)
             }
         }
@@ -236,7 +237,7 @@ final class NotchController {
         /// The open card is on something its front page opened: ✕ is a back arrow there, and Esc goes back too.
         var goesBack: Bool {
             guard onStage, tool != nil else { return false }
-            return ![.home, .shelf, .music].contains(tab)
+            return tool == .week || ![.home, .shelf, .music].contains(tab)
         }
         func goBack() {
             editing = false
@@ -247,7 +248,7 @@ final class NotchController {
         /// Open until ✕ or Esc, not folded when the pointer leaves: the shelf too (user's ask,
         /// 2026-10-25), so files can be dragged in and out at leisure.
         var holdsOpen: Bool {
-            editing || [.settings, .mirror, .monitor, .shelf, .toolbox].contains(tab) || showsChat
+            editing || [.settings, .mirror, .monitor, .shelf, .toolbox].contains(tab) || showsChat || tool == .week
         }
         let note: Note
         init(note: Note) { self.note = note }
@@ -464,7 +465,7 @@ final class NotchController {
             music.follow(false)
             watchEscape(false)
             // The open panel stays built (hidden) now: a recording in its Ask card stops with it.
-            if model.tab == .ask { model.chat.voice.cancel() }
+            if model.tab == .ask || model.tool == .week { model.chat.voice.cancel() }
         }
         place()
         // Just closed: the pointer has to come onto the handle afresh to open it again.
@@ -1236,7 +1237,8 @@ final class NotchController {
         }
         switch event.keyCode {
         case 36, 76 where model.tab == .ask: model.chat.focusRequest += 1
-        case 125, 126 where model.tab == .home: HomeDay.shared.step(event.keyCode == 125 ? 1 : -1)
+        case 123, 124 where model.tool == .week: HomeWeek.shared.turn(event.keyCode == 124 ? 1 : -1)
+        case 125, 126 where model.tab == .home && model.tool == nil: HomeDay.shared.step(event.keyCode == 125 ? 1 : -1)
         case 123, 124:
             if let card = NotchDeck.card(from: model.tab, by: event.keyCode == 124 ? 1 : -1, in: model.deck) { browse(to: card) }
         default: return false

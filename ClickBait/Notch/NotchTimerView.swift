@@ -1,16 +1,18 @@
 import ClickBaitCore
 import SwiftUI
 
-/// The Timer page (colour: the teleprompter's cream): Timer
-/// · Pomodoro · Stopwatch, Start, the ruler of minutes and the readout.
+/// Clocks in the middle card (user's asks, 2026-12-30): Timer, a flip clock; Pomodoro, a pixel clock with a tomato; Stopwatch, a flux
+/// box wired to a chronograph. Each a machine in thin lines, like the calculator.
 struct NotchTimerView: View {
-    @Bindable var clock = NotchTimerClock.shared
+    var clock = NotchTimerClock.shared
     /// False only to draw it to an image (AppKit input can't be drawn there).
     var interactive = true
-    private let cream = Paper.pen
+
+    /// A machine's, under the tabs.
+    static let size = CGSize(width: 600, height: 236)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 20) {
                 ForEach(NotchTimer.Mode.allCases, id: \.self) { mode in
                     Button { clock.choose(mode) } label: {
@@ -18,142 +20,137 @@ struct NotchTimerView: View {
                             Text(mode.rawValue.capitalized)
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(clock.mode == mode ? NotchPalette.text : NotchPalette.secondary)
-                            Capsule().fill(clock.mode == mode ? cream : .clear).frame(height: 2)
+                            Capsule().fill(clock.mode == mode ? Paper.pen : .clear).frame(height: 2)
                         }
                         .fixedSize()
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(clock.mode == mode ? .isSelected : [])
                 }
-                Spacer()
-                if clock.running || clock.leftWhenPaused != nil || clock.elapsedBefore > 0 {
-                    Button("Reset") { clock.reset() }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(NotchPalette.secondary)
-                }
-                if clock.ringing {
-                    Button { clock.onStopAlarm?() } label: {
-                        Text("Stop alarm")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 20).padding(.vertical, 8)
-                            .background(Color(hex: 0xE0115F), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
-                }
-                Button { clock.startOrPause() } label: {
-                    Text(clock.running ? "Pause" : clock.leftWhenPaused != nil || clock.elapsedBefore > 0 ? "Resume" : "Start")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(NotchPalette.well)
-                        .padding(.horizontal, 28).padding(.vertical, 12)
-                        .background(cream, in: Capsule())
-                }
-                .buttonStyle(.plain)
             }
-            Spacer(minLength: 0)
+            .frame(height: 24)
             Group {
-                if clock.mode == .stopwatch {
-                    // To the millisecond, redrawn every frame while running (user's ask, 2026-11-02).
-                    TimelineView(.animation(paused: !clock.running)) { context in
-                        Text(NotchTimer.preciseReadout(clock.shown(at: context.date)))
-                    }
-                } else {
-                    TimelineView(.periodic(from: .now, by: clock.running ? 0.25 : 60)) { context in
-                        Text(NotchTimer.readout(clock.shown(at: context.date))).contentTransition(.numericText())
-                    }
+                switch clock.mode {
+                case .timer: FlipClock(clock: clock, interactive: interactive)
+                case .pomodoro: TomatoClock(clock: clock)
+                case .stopwatch: FluxStopwatch(clock: clock)
                 }
             }
-            .font(.system(size: 88, weight: .light).monospacedDigit())
-            .foregroundStyle(cream)
-            .lineLimit(1).minimumScaleFactor(0.6)
-            .frame(maxWidth: .infinity)
-            Spacer(minLength: 0)
-            switch clock.mode {
-            case .timer: MinuteRuler(minutes: $clock.minutes, cream: cream, interactive: interactive).disabled(clock.running || clock.leftWhenPaused != nil)
-            case .pomodoro: PomodoroDots(done: clock.pomodorosDone, phase: clock.phase, cream: cream)
-            case .stopwatch: EmptyView()
-            }
+            .frame(width: Self.size.width, height: Self.size.height, alignment: .topLeading)
+            .foregroundStyle(Paper.ink)
+        }
+        // Esc stops the alarm, whichever machine is up.
+        .background {
+            if clock.ringing { Button("Stop alarm") { clock.onStopAlarm?() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true) }
         }
     }
 }
 
-/// Minutes on a ruler, dragged sideways; the one at the marker is the countdown. Ticks up to it
-/// are full cream, the rest faint; a label every fifth minute.
-private struct MinuteRuler: View {
-    @Binding var minutes: Int
-    let cream: Color
-    var interactive = true
-    private let pitch: CGFloat = 13
+extension NotchTimerClock {
+    /// Stopped part way.
+    var held: Bool { !running && (leftWhenPaused != nil || elapsedBefore > 0) }
+
+    /// The big key: start, pause or resume; stops the alarm while it rings.
+    func press() {
+        if ringing { onStopAlarm?(); return }
+        SoundCues.play(running ? .pauseBeep : .startBeep)
+        startOrPause()
+    }
+
+    func pressReset() {
+        SoundCues.play(.resetBeep)
+        reset()
+    }
+}
+
+/// A machine's body: one rounded piece with one line round it, and none inside (user's ask).
+struct MachineBody: View {
+    let fill: Color
 
     var body: some View {
-        GeometryReader { geometry in
-            let middle = geometry.size.width / 2
-            ZStack(alignment: .topLeading) {
-                ForEach(NotchTimer.minutes, id: \.self) { minute in
-                    let x = middle + CGFloat(minute - minutes) * pitch
-                    if x > -pitch, x < geometry.size.width + pitch {
-                        let near = abs(x - middle) / middle
-                        VStack(spacing: 4) {
-                            Text(NotchTimer.label(forMinute: minute) ?? " ")
-                                .font(.system(size: 13, weight: .medium).monospacedDigit())
-                                .foregroundStyle(cream.opacity(minute <= minutes ? 0.9 : 0.35))
-                                .fixedSize()
-                            Capsule()
-                                .fill(cream.opacity(minute <= minutes ? 0.9 : 0.22))
-                                .frame(width: 3, height: 42)
-                        }
-                        .opacity(1 - Double(near) * 0.55)
-                        .position(x: x, y: 32)
-                    }
-                }
-                Image(systemName: "arrowtriangle.up.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(cream)
-                    .position(x: middle, y: 70)
-            }
-            .overlay(interactive ? RulerInput(pitch: pitch) { step in
-                minutes = min(max(minutes + step, NotchTimer.minutes.lowerBound), NotchTimer.minutes.upperBound)
-            } : nil)
+        RoundedRectangle(cornerRadius: 16).fill(fill)
+            .overlay { RoundedRectangle(cornerRadius: 16).stroke(Paper.ink, lineWidth: 1.3) }
+            .frame(width: 596, height: 231)
+            .offset(x: 2, y: 3)
+            .allowsHitTesting(false)
+    }
+}
+
+/// Start (or pause, resume, stop) and reset, at the machine's right.
+struct ClockKeys: View {
+    let clock: NotchTimerClock
+    let main: CGRect, reset: CGRect
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            key(clock.ringing ? "stop alarm" : clock.running ? "pause" : clock.held ? "resume" : "start", main,
+                clock.ringing ? Color(hex: 0xE0115F) : Color(hex: 0xEA6F5A), clock.ringing ? .white : Paper.ink) { clock.press() }
+            key("reset", reset, Color(hex: 0xFFFBF7), Paper.ink) { clock.pressReset() }
         }
-        .frame(height: 78)
-        .clipped()
-        .accessibilityElement()
-        .accessibilityLabel("Timer length")
-        .accessibilityValue("\(minutes) minutes")
-        .accessibilityAdjustableAction { direction in
-            minutes = min(max(minutes + (direction == .increment ? 1 : -1), NotchTimer.minutes.lowerBound), NotchTimer.minutes.upperBound)
+    }
+
+    private func key(_ words: String, _ frame: CGRect, _ fill: Color, _ ink: Color, act: @escaping () -> Void) -> some View {
+        DownButton(name: words.capitalized, act: act) { down in
+            KeyCap(frame: CGRect(x: 0, y: 8, width: frame.width, height: frame.height), height: down ? 2 : 10.5, words: words, fill: fill, ink: ink, size: 16)
+                .animation(.interpolatingSpring(mass: 1, stiffness: 420, damping: 24), value: down)
+                .frame(width: frame.width, height: frame.height + 8, alignment: .topLeading)
+        }
+        .offset(x: frame.minX, y: frame.minY - 8)
+    }
+}
+
+/// Acts as it goes down, like a real key; from the keyboard or VoiceOver too, and once each time.
+struct DownButton<Face: View>: View {
+    let name: String
+    let act: () -> Void
+    @ViewBuilder let face: (Bool) -> Face
+    @State private var acted = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Button(name) { if !acted { act() } }
+            .buttonStyle(Style(face: face) { down in
+                if down { acted = true; act() } else { Task { acted = false } }
+            })
+            .focusEffectDisabled()
+            .focused($focused)
+            // A thin line for someone moving about with the keyboard, never the blue ring (user's ask).
+            .overlay { if focused { RoundedRectangle(cornerRadius: 8).stroke(Paper.ink, lineWidth: 2).padding(-3) } }
+            .accessibilityLabel(name)
+    }
+
+    private struct Style: ButtonStyle {
+        let face: (Bool) -> Face
+        let onPress: (Bool) -> Void
+        func makeBody(configuration: Configuration) -> some View {
+            face(configuration.isPressed)
+                .contentShape(Rectangle())
+                .onChange(of: configuration.isPressed) { _, down in onPress(down) }
         }
     }
 }
 
-/// Pomodoro's four work sessions as dots (done filled), and what's running or next.
-private struct PomodoroDots: View {
-    let done: Int
-    let phase: NotchTimer.Phase
-    let cream: Color
+extension GraphicsContext {
+    /// A shape with the machines' line round it.
+    func line(_ points: [CGPoint], _ fill: Color, _ width: CGFloat = 1.3, _ strength: Double = 1) {
+        let path = Path { $0.addLines(points); $0.closeSubpath() }
+        self.fill(path, with: .color(fill))
+        stroke(path, with: .color(Paper.ink.opacity(strength)), style: .init(lineWidth: width, lineJoin: .round))
+    }
 
-    /// Work sessions done in this set of four (the long break ends a set).
-    private var workDone: Int { min(4, (done % 8 + 1) / 2) }
+    func rod(_ points: [CGPoint], _ colour: Color, _ width: CGFloat, cap: CGLineCap = .round) {
+        stroke(Path { $0.addLines(points) }, with: .color(colour), style: .init(lineWidth: width, lineCap: cap, lineJoin: .round))
+    }
 
-    var body: some View {
-        HStack(spacing: 16) {
-            ForEach(0..<4, id: \.self) { index in
-                Circle()
-                    .fill(cream.opacity(index < workDone ? 0.9 : 0.18))
-                    .frame(width: 20, height: 20)
-            }
-            Text(phase == .work ? "work · 25 min" : phase == .shortBreak ? "break · 5 min" : "long break · 15 min")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(NotchPalette.secondary)
-                .padding(.leading, 8)
-        }
-        .frame(maxWidth: .infinity).frame(height: 56)
+    /// Words centred on `x`, standing on `y`.
+    func words(_ text: Text, _ x: CGFloat, _ y: CGFloat) {
+        let words = resolve(text), room = CGSize(width: 1000, height: 1000)
+        draw(words, at: CGPoint(x: x, y: y - words.firstBaseline(in: room)), anchor: .top)
     }
 }
 
 /// The ruler's input: dragged sideways (left adds minutes) or scrolled, one minute per `pitch`.
-private struct RulerInput: NSViewRepresentable {
+struct RulerInput: NSViewRepresentable {
     let pitch: CGFloat
     let onStep: (Int) -> Void
     func makeNSView(context: Context) -> NSView { InputView(pitch: pitch, onStep: onStep) }

@@ -15,9 +15,36 @@ struct AgendaEntry: Identifiable, Equatable, Sendable {
     var editable = true
     /// A public holiday, here.
     var holiday = false
+    /// A reminder with no day; `date` counts for nothing.
+    var someday = false
+    /// Others are invited: they may be told when it moves.
+    var others = false
 
     var id: String { "\(key) \(date.timeIntervalSinceReferenceDate)" }
     var item: MorningCards.Item { .init(title: title, time: timed ? date : nil) }
+
+    /// Dragged from one day to another (nil: no day) on Home's week, at the same time of day. An event
+    /// goes on or back by as many days, so one over several days can be taken by any of them; nil if
+    /// it can't go there.
+    func moved(from: Date?, to: Date?, calendar: Calendar = .current) -> AgendaEntry? {
+        guard editable, from != to else { return nil }
+        var new = self
+        guard let to else {
+            guard kind == .reminder else { return nil }
+            (new.someday, new.timed) = (true, false)
+            return new
+        }
+        new.someday = false
+        if kind == .event {
+            guard let from, let days = calendar.dateComponents([.day], from: from, to: to).day,
+                  let date = calendar.date(byAdding: .day, value: days, to: date) else { return nil }
+            new.date = date
+        } else {
+            let time = calendar.dateComponents([.hour, .minute], from: date)
+            new.date = timed ? calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: to) ?? to : to
+        }
+        return new
+    }
 }
 
 /// The Mac's own holiday calendars: only the one of the country its time zone is in counts.
@@ -54,12 +81,13 @@ enum HolidayCalendars {
 /// 2026-12-25). Of a repeating event, only the day shown changes.
 enum AgendaStore {
     enum Failure: LocalizedError {
-        case gone, notAllowed, noCalendar
+        case gone, notAllowed, noCalendar, repeats
 
         var errorDescription: String? {
             switch self {
             case .gone: "That isn't there any more."
             case .notAllowed: "Deckhand isn't allowed to add events. Turn it on in System Settings → Privacy & Security → Calendars."
+            case .repeats: "A repeating reminder needs a day."
             case .noCalendar: "There's no calendar to add to. Open Calendar once to set one up."
             }
         }
@@ -74,7 +102,8 @@ enum AgendaStore {
             try store.save(event, span: .thisEvent, commit: true)
         case .reminder:
             let reminder = try reminder(old, in: store)
-            apply(new, to: reminder, moved: new.date != old.date || new.timed != old.timed)
+            if new.someday, reminder.hasRecurrenceRules { throw Failure.repeats }
+            apply(new, to: reminder, moved: new.date != old.date || new.timed != old.timed || new.someday != old.someday)
             try store.save(reminder, commit: true)
         }
     }
@@ -93,15 +122,15 @@ enum AgendaStore {
         try store.save(reminder, commit: true)
     }
 
-    /// An all-day event; its row is where a time is set.
-    static func addEvent(_ title: String, on day: Date) async throws {
+    /// All day, or an hour from the time said.
+    static func addEvent(_ title: String, on day: Date, timed: Bool) async throws {
         let store = EKEventStore()
         guard try await store.requestFullAccessToEvents() else { throw Failure.notAllowed }
         guard let calendar = store.defaultCalendarForNewEvents else { throw Failure.noCalendar }
         let event = EKEvent(eventStore: store)
         event.calendar = calendar
         event.title = title
-        (event.startDate, event.endDate, event.isAllDay) = (day, day, true)
+        (event.startDate, event.endDate, event.isAllDay) = (day, timed ? day.addingTimeInterval(3600) : day, !timed)
         try store.save(event, span: .thisEvent, commit: true)
     }
 
@@ -122,7 +151,7 @@ enum AgendaStore {
         reminder.title = new.title
         guard moved else { return }
         let parts: Set<Calendar.Component> = new.timed ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day]
-        reminder.dueDateComponents = Calendar.current.dateComponents(parts, from: new.date)
+        reminder.dueDateComponents = new.someday ? nil : Calendar.current.dateComponents(parts, from: new.date)
         for alarm in reminder.alarms ?? [] where alarm.absoluteDate != nil { reminder.removeAlarm(alarm) }
         if new.timed { reminder.addAlarm(EKAlarm(absoluteDate: new.date)) }
     }

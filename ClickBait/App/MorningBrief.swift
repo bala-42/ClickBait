@@ -83,18 +83,39 @@ final class MorningBrief {
 
     nonisolated private static func reminders(on day: Date, in store: EKEventStore) async -> [AgendaEntry] {
         guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess,
-              let span = Calendar.current.dateInterval(of: .day, for: day) else { return [] }
-        let start = Calendar.current.isDateInToday(day) ? nil : span.start, end = span.end
-        let predicate = store.predicateForIncompleteReminders(withDueDateStarting: start, ending: end, calendars: nil)
+              let predicate = due(on: day, in: store) else { return [] }
         return await withCheckedContinuation { continuation in
             store.fetchReminders(matching: predicate) { found in
-                let items = (found ?? []).map { reminder in
-                    // No hour: due that day, at no time.
-                    AgendaEntry(kind: .reminder, key: reminder.calendarItemIdentifier, title: reminder.title ?? "",
-                                date: reminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) } ?? span.start,
-                                timed: reminder.dueDateComponents?.hour != nil, editable: reminder.calendar?.allowsContentModifications ?? false)
-                }
-                continuation.resume(returning: items.filter { !$0.title.isEmpty })
+                continuation.resume(returning: (found ?? []).map { entry($0, else: day) }.filter { !$0.title.isEmpty })
+            }
+        }
+    }
+
+    /// macOS leaves out what's due at the search's very start and counts its very end, and a reminder with no
+    /// time is due at midnight: tomorrow's showed under today, and one dragged there went back. So a second earlier.
+    nonisolated static func due(on day: Date, in store: EKEventStore) -> NSPredicate? {
+        guard let span = Calendar.current.dateInterval(of: .day, for: day) else { return nil }
+        return store.predicateForIncompleteReminders(withDueDateStarting: Calendar.current.isDateInToday(day) ? nil : span.start.addingTimeInterval(-1),
+                                                     ending: span.end.addingTimeInterval(-1), calendars: nil)
+    }
+
+    /// No hour: due that day, at no time.
+    nonisolated private static func entry(_ reminder: EKReminder, else day: Date) -> AgendaEntry {
+        AgendaEntry(kind: .reminder, key: reminder.calendarItemIdentifier, title: reminder.title ?? "",
+                    date: reminder.dueDateComponents.flatMap { Calendar.current.date(from: $0) } ?? day,
+                    timed: reminder.dueDateComponents?.hour != nil, editable: reminder.calendar?.allowsContentModifications ?? false,
+                    someday: reminder.dueDateComponents == nil)
+    }
+
+    /// Incomplete reminders with no day, if allowed.
+    nonisolated static func undated() async -> [AgendaEntry] {
+        guard EKEventStore.authorizationStatus(for: .reminder) == .fullAccess else { return [] }
+        let store = EKEventStore()
+        let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
+        return await withCheckedContinuation { continuation in
+            store.fetchReminders(matching: predicate) { found in
+                let undated = (found ?? []).filter { $0.dueDateComponents == nil }
+                continuation.resume(returning: undated.map { entry($0, else: .distantPast) }.filter { !$0.title.isEmpty })
             }
         }
     }
@@ -124,7 +145,8 @@ final class MorningBrief {
                 guard let title = event.title, !title.isEmpty else { return nil }
                 return AgendaEntry(kind: .event, key: event.eventIdentifier ?? "", title: title, date: event.startDate, timed: !event.isAllDay,
                                    editable: event.calendar?.allowsContentModifications ?? false,
-                                   holiday: event.calendar.map { holidays.contains($0.calendarIdentifier) } ?? false)
+                                   holiday: event.calendar.map { holidays.contains($0.calendarIdentifier) } ?? false,
+                                   others: event.hasAttendees)
             }
     }
 }

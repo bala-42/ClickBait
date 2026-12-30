@@ -25,8 +25,8 @@ struct ShelfPillsRenderTests {
 
     @Test func renderTimer() throws {
         let view = NotchTimerView(interactive: false)
-            .frame(width: 600, height: 110)
-            .background(Color.black)
+            .frame(width: 600, height: 269)
+            .background(Color(red: 0.949, green: 0.533, blue: 0.463))
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         let image = try #require(renderer.nsImage)
