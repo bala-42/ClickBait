@@ -35,22 +35,22 @@ public enum GlanceLayout {
 
     public struct Place: Equatable, Sendable {
         public let frame: CGRect
-        /// It grows to the left: no room on the right.
+        /// Left of the thing: its list is on the right, next to it.
         public let flipped: Bool
     }
 
-    /// `list` is its width before it grows and `full` at its widest: which way it grows is settled first, so the list never moves from under the pointer.
-    public static func place(_ size: CGSize, list: CGFloat, full: CGFloat, at anchor: CGRect, _ side: Side, on screen: CGRect) -> Place {
+    /// Centred on a thing in the Dock, as far as the screen allows (user's ask, 2026-12-30); beside a file, on the side with room for `widest`, so it never changes sides.
+    /// `list`, when the pointer is on a list that wide at the paper's left (`from`, before): the paper stops short of the middle rather than leave the pointer off it.
+    public static func place(_ size: CGSize, widest: CGFloat, at anchor: CGRect, _ side: Side, list: CGFloat? = nil, pointer: CGFloat = 0, from: CGRect = .null, on screen: CGRect) -> Place {
         let room = screen.insetBy(dx: margin, dy: margin)
         var flipped = false, x: CGFloat, y: CGFloat
         switch side {
         case .above:
-            let left = max(min(anchor.midX - list / 2, room.maxX - list), room.minX)
-            flipped = left + full > room.maxX
-            x = flipped ? left + list - size.width : left
+            x = anchor.midX - size.width / 2
+            if let list, pointer <= from.minX + list { x = max(min(x, pointer - 24), pointer - list + 24) }
             y = anchor.maxY + gap
         case .rightOf, .leftOf, .beside:
-            flipped = side == .leftOf || side == .beside && anchor.maxX + gap + full > room.maxX && anchor.minX - gap - full >= room.minX
+            flipped = side == .leftOf || side == .beside && anchor.maxX + gap + widest > room.maxX && anchor.minX - gap - widest >= room.minX
             x = flipped ? anchor.minX - gap - size.width : anchor.maxX + gap
             y = side == .beside ? anchor.maxY - size.height : anchor.midY - size.height / 2
         }

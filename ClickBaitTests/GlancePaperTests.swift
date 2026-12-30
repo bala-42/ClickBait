@@ -1,4 +1,5 @@
 import AppKit
+import QuickLookUI
 import SwiftUI
 import Testing
 @testable import ClickBait
@@ -53,20 +54,28 @@ struct GlancePaperTests {
         #expect(look.rows.map(\.date) == look.rows.map(\.date).sorted { ($0 ?? .distantPast) > ($1 ?? .distantPast) })
         model.set(read)
         try draw(model, "folder")
-        // No taller than its three files.
-        #expect(model.size == CGSize(width: 272, height: 36 + 3 * 40 + 4))
+        // As wide as the file beside the list makes it, from the start.
+        func fits() -> Bool { model.size == CGSize(width: 292 + min(max(model.pane?.size.width ?? 0, 160), 380) + 10, height: 220) }
+        #expect(fits() && model.listHeight == 190)
+        let newest = look.rows.first { !$0.isFolder }?.name
+        #expect(model.pane?.url.lastPathComponent == newest)  // unasked
         // Resting on a file: its content beside the list, at its own shape.
         model.rest(on: look.rows.first { $0.name == "Garden.png" })
-        for _ in 0..<40 where model.pane == nil { try await Task.sleep(for: .milliseconds(50)) }
-        #expect(model.pane?.live == false && model.pane?.size == CGSize(width: 300, height: 200) && model.size == CGSize(width: 580, height: 216))
+        for _ in 0..<40 where model.pane?.live != false { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.pane?.live == false && model.pane?.size == CGSize(width: 300, height: 200) && model.size == CGSize(width: 602, height: 220))
         try draw(model, "folder-pane")
+        // Another file, another width, the same height.
+        model.rest(on: look.rows.first { $0.name == "Shopping list.txt" })
+        for _ in 0..<40 where model.pane?.live != true { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(fits() && model.size.width == 682)
+        try draw(model, "folder-words")
         model.flipped = true
         try draw(model, "folder-flipped")
         // Into a folder, and back.
         model.open(try #require(look.rows.first { $0.isFolder }))
         for _ in 0..<40 where model.trail.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         guard case .folder(let inside) = model.content else { Issue.record("not a folder"); return }
-        #expect(inside.rows.map(\.name) == ["March.txt"] && model.pane == nil)
+        #expect(inside.rows.map(\.name) == ["March.txt"] && model.pane?.url.lastPathComponent == "March.txt")
         model.back()
         for _ in 0..<40 where !model.trail.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         #expect(model.trail.isEmpty)
@@ -79,6 +88,12 @@ struct GlancePaperTests {
             try draw(model, live ? "words" : "picture", open: live ? [1] : [0, 0.1, 0.3, 0.6, 1])
         }
         #expect((await FolderLook.read(folder.appending(path: "gone"))).problem != nil)
+    }
+
+    /// Quick Look aborts the app when it's closed out of its window; SwiftUI often takes it out first.
+    @Test func aPreviewAlreadyGoneIsNotClosed() throws {
+        let view = try #require(QLPreviewView(frame: CGRect(x: 0, y: 0, width: 200, height: 200), style: .compact))
+        GlanceQuickLook.dismantleNSView(view, coordinator: ())
     }
 
     @Test func aZipShowsWhatIsInIt() async throws {
@@ -101,9 +116,14 @@ struct GlancePaperTests {
         }
         let model = GlanceModel(app: SwitcherModel(windows: windows))
         model.set(.windows(name: "Finder", icon: icon, note: nil))
-        #expect(model.rows.map(\.count) == [3] && model.size == CGSize(width: 3 * (218 + 8) + 8, height: 36 + 136 + 24 + 8))
+        #expect(model.rows.map(\.count) == [3] && model.size == CGSize(width: 3 * (218 + 10) + 10, height: 52 + 136 + 28 + 10))
         try draw(model, "windows")
         model.set(.windows(name: "Finder", icon: icon, note: "No windows open"))
         try draw(model, "no-windows")
+        // A longer message gets a second line's room.
+        let short = model.size.height
+        model.set(.windows(name: "Finder", icon: icon, note: "Allow Screen Recording in Settings to see its windows"))
+        #expect(model.size.height > short + 10)
+        try draw(model, "not-allowed")
     }
 }

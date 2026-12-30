@@ -211,11 +211,11 @@ final class Glance {
 
     private func place(gliding: Bool) {
         guard let frame = panel?.frame else { return }
-        let place = GlanceLayout.place(model.size, list: model.listed, full: model.fullWidth, at: anchor, side, on: frame)
+        // Its width changes with the file: the list may slide, but not out from under the pointer.
+        let old = paperFrame, mouse = NSEvent.mouseLocation, isOnList = gliding && model.pane != nil && old.contains(mouse)
+        let place = GlanceLayout.place(model.size, widest: model.widest, at: anchor, side, list: isOnList ? GlanceModel.listWidth : nil, pointer: mouse.x, from: old, on: frame)
         withAnimation(gliding ? Self.motion(Look.Motion.reveal) : nil) {
             model.flipped = place.flipped
-            // The list keeps to the side the paper is held by.
-            model.edge = side == .above ? .bottom : side == .beside ? .top : .center
             model.paper = CGRect(origin: local(CGPoint(x: place.frame.minX, y: place.frame.maxY)), size: place.frame.size)
         }
     }
@@ -243,15 +243,17 @@ final class GlanceModel {
         case folder(FolderLook)
         case file(FileLook)
     }
-    static let listWidth: CGFloat = 272, row: CGFloat = 40, header: CGFloat = 36, pad: CGFloat = 8
-    /// The most room a file has beside the list, which it's about as tall as.
-    static let paneWidth: CGFloat = 380
+    /// `pad` goes round the paper and between its parts; a list's rows are closer, `between`. Icons sit in a `slot`, `inset` into their strip, so names line up under the title.
+    static let pad: CGFloat = 10, between: CGFloat = 4, inset: CGFloat = 10, slot: CGFloat = 28, strip: CGFloat = 32, row: CGFloat = 40, listWidth: CGFloat = 292
+    /// The title's strip, with its room above and below.
+    static let header = strip + 2 * pad
+    /// A file beside the list is as wide as its shape makes it, between these.
+    static let paneWidths: ClosedRange<CGFloat> = 160...380
     /// A window's picture is this tall, with its title under it.
-    static let pictured: CGFloat = 136, title: CGFloat = 24
+    static let pictured: CGFloat = 136, title: CGFloat = 28
 
     var isOpen = false
     var flipped = false
-    var edge = VerticalAlignment.top
     private(set) var content: Content?
     /// Folders gone into, the first one last out.
     private(set) var trail: [FolderLook] = []
@@ -266,6 +268,8 @@ final class GlanceModel {
     @ObservationIgnored var fold: () -> Void = {}
     @ObservationIgnored private var most = CGSize(width: 680, height: 480)
     @ObservationIgnored private var room: CGFloat = 1000
+    /// The newest file in the folder last read, so the paper opens at its width.
+    @ObservationIgnored private var ready: FileLook?
     @ObservationIgnored private var resting: Task<Void, Never>?
     @ObservationIgnored private var pictures: Task<Void, Never>?
 
@@ -307,7 +311,9 @@ final class GlanceModel {
             return .windows(name: name, icon: icon, note: note)
         case .file(let url):
             if FolderLook.isFolder(url) || ArchiveTree.isArchiveName(url.lastPathComponent) {
-                return .folder(await Task.detached(priority: .userInitiated) { await FolderLook.read(url) }.value)
+                let look = await Task.detached(priority: .userInitiated) { await FolderLook.read(url) }.value
+                ready = await Self.newest(in: look)
+                return .folder(look)
             }
             return .file(await FileLook.read(url, most: most))
         }
@@ -316,6 +322,8 @@ final class GlanceModel {
     func set(_ new: Content) {
         resting?.cancel()
         (content, trail, pane, note) = (new, [], nil, nil)
+        if case .folder(let look) = new, let ready, ready.url == Self.newestFile(in: look) { pane = ready }
+        ready = nil
     }
 
     /// As wide as the window's own shape makes it.
@@ -340,33 +348,49 @@ final class GlanceModel {
     var size: CGSize {
         switch content {
         case .windows(_, _, let note):
-            if note != nil { return CGSize(width: 240, height: Self.header + 28) }
+            if let note { return CGSize(width: 260, height: Self.header + Self.tall(note, in: 260) + Self.pad) }
             let rows = rows, widest = rows.map { $0.reduce(0) { $0 + Self.width(of: $1) + Self.pad } }.max() ?? 0
             return CGSize(width: max(widest + Self.pad, 176), height: Self.header + min(CGFloat(rows.count), 3.5) * (Self.pictured + Self.title + Self.pad))
         case .folder:
-            guard let pane else { return CGSize(width: Self.listWidth, height: listHeight) }
-            return CGSize(width: Self.listWidth + pane.size.width + Self.pad, height: max(listHeight, pane.size.height + 2 * Self.pad))
+            guard pane != nil else { return CGSize(width: Self.listWidth, height: listHeight) }
+            return CGSize(width: Self.listWidth + paneSize.width + Self.pad, height: paneSize.height + 2 * Self.pad)
         case .file(let look): return CGSize(width: max(look.size.width, 208) + 2 * Self.pad, height: Self.header + look.size.height + Self.pad)
         case nil: return .zero
         }
     }
 
-    var listHeight: CGFloat {
-        guard case .folder(let look) = content else { return 0 }
-        return Self.header + (look.rows.isEmpty ? 28 : CGFloat(min(look.rows.count, 11)) * Self.row + Self.pad / 2)
+    /// What a folder says when it has no files to show.
+    static func words(_ look: FolderLook) -> String? { look.problem ?? (look.rows.isEmpty ? "Nothing in here" : nil) }
+
+    /// How tall a message is on a paper this wide.
+    private static func tall(_ words: String, in width: CGFloat) -> CGFloat {
+        ceil((words as NSString).boundingRect(with: CGSize(width: width - 2 * (pad + inset), height: 400), options: .usesLineFragmentOrigin, attributes: [.font: NSFont.systemFont(ofSize: 13)]).height)
     }
 
-    var listed: CGFloat { if case .folder = content { Self.listWidth } else { size.width } }
-    var fullWidth: CGFloat { if case .folder = content { Self.listWidth + Self.paneWidth + Self.pad } else { size.width } }
+    var listHeight: CGFloat { if case .folder(let look) = content { Self.listHeight(look) } else { 0 } }
+    private static func listHeight(_ look: FolderLook) -> CGFloat {
+        Self.header + (Self.words(look).map { Self.tall($0, in: Self.listWidth) } ?? CGFloat(min(look.rows.count, 11)) * (Self.row + Self.between) - Self.between) + Self.pad
+    }
+
+    /// Only its width is the file's: another height would move the rows from under the pointer.
+    var paneSize: CGSize { CGSize(width: min(max(pane?.size.width ?? 0, Self.paneWidths.lowerBound), Self.paneWidths.upperBound), height: Self.paneHeight(listHeight)) }
+    var widest: CGFloat { if pane != nil { Self.listWidth + Self.paneWidths.upperBound + Self.pad } else { size.width } }
+    private static func paneHeight(_ list: CGFloat) -> CGFloat { max(200, list - 2 * pad) }
+
+    private static func newestFile(in look: FolderLook) -> URL? { look.rows.first { !$0.isFolder && $0.url != nil }?.url }
+    private static func newest(in look: FolderLook) async -> FileLook? {
+        guard let url = newestFile(in: look) else { return nil }
+        return await FileLook.read(url, most: CGSize(width: paneWidths.upperBound, height: paneHeight(listHeight(look))))
+    }
 
     /// Resting on a file shows it beside the list.
     func rest(on row: FolderLook.Row?) {
         resting?.cancel()
         guard let row, let url = row.url, !row.isFolder else { return }
         resting = Task {
-            try? await Task.sleep(for: .milliseconds(pane == nil ? 280 : 90))  // not in passing
+            try? await Task.sleep(for: .milliseconds(90))  // not in passing
             guard !Task.isCancelled else { return }
-            let look = await FileLook.read(url, most: CGSize(width: Self.paneWidth, height: max(200, listHeight - 2 * Self.pad)))
+            let look = await FileLook.read(url, most: CGSize(width: Self.paneWidths.upperBound, height: paneSize.height))
             guard !Task.isCancelled else { return }
             withAnimation(Look.Motion.reveal) { pane = look }
             changed()
@@ -393,10 +417,11 @@ final class GlanceModel {
         resting?.cancel()
         resting = Task {
             let look = await Task.detached(priority: .userInitiated) { await read() }.value
+            let first = await Self.newest(in: look)
             guard !Task.isCancelled else { return }
             withAnimation(Look.Motion.reveal) {
                 let (folder, trail) = next(look)
-                (content, self.trail, pane) = (.folder(folder), trail, nil)
+                (content, self.trail, pane) = (.folder(folder), trail, first)
             }
             changed()
         }

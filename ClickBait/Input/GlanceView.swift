@@ -38,11 +38,11 @@ struct GlancePaper: View, Animatable {
         let outline = CopyOutline(rect: rect, open: open), shown = CopyMorphView.ramp(open, 0.08, 0.5), clear = CopyMorphView.ramp(open, 0.7, 1)
         ZStack(alignment: .topLeading) {
             CompanionTriangle(tone: .idle, pulsing: false).position(x: rect.midX, y: rect.midY).opacity(1 - CopyMorphView.ramp(open, 0, 0.2))
-            // What's behind, blurred, comes through once the paper is out: blurring under a moving outline would stall.
-            if open > 0.7 { frost.frame(width: rect.width, height: rect.height).position(x: rect.midX, y: rect.midY).opacity(clear) }
-            outline.fill(Paper.warm).opacity(1 - 0.52 * clear)
+            // What's behind comes through once the paper is out, a little of it sharp, as under tracing paper: blurring under a moving outline would stall.
+            if open > 0.7 { frost.frame(width: rect.width, height: rect.height).position(x: rect.midX, y: rect.midY).opacity(0.7 * clear) }
+            outline.fill(Paper.warm).opacity(1 - 0.8 * clear)
             ZStack(alignment: .topLeading) {
-                VellumGrain()
+                VellumGrain().opacity(1 - 0.4 * clear)
                 GlanceContent(model: model)
                     .frame(width: paper.width, height: paper.height, alignment: model.flipped ? .topTrailing : .topLeading)
                     .scaleEffect(mix(side / max(paper.width, paper.height, 1), 1))
@@ -56,7 +56,7 @@ struct GlancePaper: View, Animatable {
 
     @ViewBuilder private var frost: some View {
         let shape = RoundedRectangle(cornerRadius: Look.Corner.card)
-        if #available(macOS 26, *) { Color.clear.glassEffect(.regular, in: shape) } else { shape.fill(.ultraThinMaterial) }
+        if #available(macOS 26, *) { Color.clear.glassEffect(.clear, in: shape) } else { shape.fill(.ultraThinMaterial) }
     }
 }
 
@@ -72,7 +72,6 @@ private struct GlanceContent: View {
                 header(look.url.lastPathComponent, look.about, icon: nil)
                 GlanceFile(look: look, isStill: model.isOpen).frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, GlanceModel.pad)
             .frame(width: model.size.width)
         case nil: EmptyView()
         }
@@ -80,24 +79,32 @@ private struct GlanceContent: View {
 
     /// One line: what it is, and quietly how many or how big.
     private func header(_ title: String, _ about: String?, icon: NSImage?, back: (() -> Void)? = nil) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             if let back {
-                Button(action: back) { Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).frame(width: 24, height: 28).contentShape(.rect) }
+                Button(action: back) { Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).frame(width: GlanceModel.slot, height: GlanceModel.strip).contentShape(.rect) }
                     .buttonStyle(.plain).accessibilityLabel("Back")
-            } else if let icon { Image(nsImage: icon).resizable().frame(width: 22, height: 22) }
+            } else if let icon { Image(nsImage: icon).resizable().frame(width: 22, height: 22).frame(width: GlanceModel.slot) }
             Text(title).font(.system(size: 13, weight: .semibold)).truncationMode(.middle)
             Spacer(minLength: 4)
             if let about { Text(about).font(.system(size: 11, weight: .medium)).fixedSize() }
         }
         .lineLimit(1)
-        .frame(height: GlanceModel.header)
+        .padding(.horizontal, GlanceModel.inset)
+        .frame(height: GlanceModel.strip)
+        .background(RoundedRectangle(cornerRadius: Look.Corner.tile).fill(Paper.warm.opacity(0.45)))
+        .padding(GlanceModel.pad)
+    }
+
+    /// In line with the title.
+    private func message(_ words: String) -> some View {
+        Text(words).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, GlanceModel.pad + GlanceModel.inset)
     }
 
     private func windows(_ name: String, _ icon: NSImage?, _ note: String?) -> some View {
         let rows = model.rows, count = model.app.windows.count
         return VStack(alignment: .leading, spacing: 0) {
-            header(name, note == nil ? model.note ?? "\(count) window\(count == 1 ? "" : "s")" : nil, icon: icon).padding(.horizontal, GlanceModel.pad)
-            if let note { Text(note).font(.system(size: 13)).padding(.horizontal, GlanceModel.pad) } else {
+            header(name, note == nil ? model.note ?? "\(count) window\(count == 1 ? "" : "s")" : nil, icon: icon)
+            if let note { message(note) } else {
                 ScrollView {
                     VStack(spacing: GlanceModel.pad) {
                         ForEach(rows.indices, id: \.self) { row in
@@ -116,16 +123,15 @@ private struct GlanceContent: View {
     private func folder(_ look: FolderLook) -> some View {
         let back: (() -> Void)? = model.trail.isEmpty ? nil : { model.back() }
         let count = look.total > look.rows.count ? "newest \(look.rows.count) of \(look.total)" : "\(look.total) item\(look.total == 1 ? "" : "s")"
-        return HStack(alignment: model.edge, spacing: 0) {
+        return HStack(alignment: .top, spacing: 0) {
             if model.flipped { pane }
             VStack(alignment: .leading, spacing: 0) {
                 header(FileManager.default.displayName(atPath: look.url.path), count, icon: NSWorkspace.shared.icon(forFile: look.url.path), back: back)
-                    .padding(.horizontal, GlanceModel.pad)
-                if let words = look.problem ?? (look.rows.isEmpty ? "Nothing in here" : nil) {
-                    Text(words).font(.system(size: 13)).padding(.horizontal, GlanceModel.pad)
+                if let words = GlanceModel.words(look) {
+                    message(words)
                 } else {
                     ScrollView {
-                        LazyVStack(spacing: 0) { ForEach(look.rows) { GlanceRow(row: $0, model: model) } }
+                        LazyVStack(spacing: GlanceModel.between) { ForEach(look.rows) { GlanceRow(row: $0, model: model) } }.padding([.horizontal, .bottom], GlanceModel.pad)
                     }
                     .scrollIndicators(.never)
                     .id(look.url)
@@ -134,15 +140,15 @@ private struct GlanceContent: View {
             .frame(width: GlanceModel.listWidth, height: model.listHeight, alignment: .top)
             if !model.flipped { pane }
         }
-        .frame(height: model.size.height, alignment: Alignment(horizontal: .center, vertical: model.edge))
     }
 
     @ViewBuilder private var pane: some View {
         if let look = model.pane {
-            GlanceFile(look: look, isStill: model.isOpen)
+            RoundedRectangle(cornerRadius: Look.Corner.tile).fill(Paper.warm.opacity(0.45))
+                .overlay { GlanceFile(look: look, isStill: model.isOpen) }
+                .frame(width: model.paneSize.width, height: model.paneSize.height)
                 .padding(.vertical, GlanceModel.pad)
                 .padding(model.flipped ? .leading : .trailing, GlanceModel.pad)
-                .transition(.opacity)
         }
     }
 }
@@ -172,8 +178,8 @@ private struct GlanceRow: View {
             Group {
                 if let picture { Image(nsImage: picture).resizable().aspectRatio(contentMode: .fit) } else if let url = row.url { Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable() } else { Image(systemName: row.isFolder ? "folder" : "doc") }
             }
-            .frame(width: 28, height: 28)
-            VStack(alignment: .leading, spacing: 0) {
+            .frame(width: GlanceModel.slot, height: GlanceModel.slot)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(row.name).font(.system(size: 13)).truncationMode(.middle)
                 Text(about).font(.system(size: 11))
             }
@@ -181,12 +187,10 @@ private struct GlanceRow: View {
             Spacer(minLength: 0)
             if row.isFolder, row.url != nil { Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)) }
         }
-        .padding(.horizontal, 6)
-        .frame(height: GlanceModel.row - 4)
+        .padding(.horizontal, GlanceModel.inset)
+        .frame(height: GlanceModel.row)
         // A strip of the paper laid double, so its name reads over anything behind.
-        .background(RoundedRectangle(cornerRadius: Look.Corner.tile).fill(Paper.warm.opacity(isOver ? 0.85 : 0.35)))
-        .padding(.horizontal, GlanceModel.pad)
-        .padding(.bottom, 4)
+        .background(RoundedRectangle(cornerRadius: Look.Corner.tile).fill(Paper.warm.opacity(isOver ? 0.85 : 0.45)))
         .contentShape(.rect)
     }
 
@@ -212,10 +216,10 @@ private struct GlanceWindow: View {
                 }
                 .frame(width: width, height: GlanceModel.pictured)
                 .clipped()
-                Text(window.title).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 8)
+                Text(window.title).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle).padding(.horizontal, GlanceModel.inset)
                     .frame(width: width, height: GlanceModel.title)
             }
-            .background(Paper.warm.opacity(isOver ? 0.85 : 0.35))
+            .background(Paper.warm.opacity(isOver ? 0.85 : 0.45))
             .clipShape(.rect(cornerRadius: Look.Corner.tile))
             .overlay(RoundedRectangle(cornerRadius: Look.Corner.tile).stroke(CompanionTone.idle.color, lineWidth: 2).opacity(isOver ? 1 : 0))
             .contentShape(.rect)
@@ -259,7 +263,7 @@ private struct GlanceFile: View {
             if isLive { GlanceQuickLook(url: look.url) }
         }
         .frame(width: look.size.width, height: look.size.height, alignment: .topLeading)
-        .clipShape(.rect(cornerRadius: 6))
+        .clipShape(.rect(cornerRadius: Look.Corner.tile))
         .task(id: look.url) {
             isLive = false
             guard look.live, isStill else { return }
@@ -270,7 +274,7 @@ private struct GlanceFile: View {
     }
 }
 
-private struct GlanceQuickLook: NSViewRepresentable {
+struct GlanceQuickLook: NSViewRepresentable {
     let url: URL
 
     func makeNSView(context: Context) -> NSView {
@@ -281,5 +285,8 @@ private struct GlanceQuickLook: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSView, context: Context) {}
-    static func dismantleNSView(_ view: NSView, coordinator: ()) { (view as? QLPreviewView)?.close() }
+    /// Quick Look aborts the whole app when a preview is closed after it has left its window, where it shuts down by itself (crash, 2026-12-30).
+    static func dismantleNSView(_ view: NSView, coordinator: ()) {
+        if view.window != nil { (view as? QLPreviewView)?.close() }
+    }
 }
