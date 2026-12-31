@@ -144,13 +144,21 @@ private struct GlanceContent: View {
     }
 
     /// A folder's or a zip's files, beside the list it's in.
-    @ViewBuilder private func contents(_ inside: FolderLook) -> some View {
+    private func contents(_ inside: FolderLook) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !model.above.isEmpty { GlanceUp(name: FileManager.default.displayName(atPath: inside.url.path), model: model) }
+            files(inside)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .clipShape(.rect(cornerRadius: Look.Corner.tile))
+    }
+
+    @ViewBuilder private func files(_ inside: FolderLook) -> some View {
         if let words = GlanceModel.words(inside) { message(words) } else {
             ScrollView {
                 LazyVStack(spacing: GlanceModel.between) { ForEach(inside.rows) { GlanceRow(row: $0, model: model, rests: false) } }.padding(GlanceModel.between)
             }
             .scrollIndicators(.never)
-            .clipShape(.rect(cornerRadius: Look.Corner.tile))
             .id(inside.url)
         }
     }
@@ -166,10 +174,38 @@ private struct GlanceContent: View {
     }
 }
 
+/// Over the files of a folder gone into: back to the one it's in, by resting on it or a click.
+private struct GlanceUp: View {
+    let name: String
+    let model: GlanceModel
+    @State private var isOver = false
+
+    var body: some View {
+        Button { model.up() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).frame(width: GlanceModel.slot)
+                Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, GlanceModel.inset)
+            .frame(height: GlanceModel.strip)
+            .background(RoundedRectangle(cornerRadius: Look.Corner.tile).fill(Paper.warm.opacity(isOver ? 0.85 : 0.45)))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { over in
+            isOver = over
+            if over { model.enter(nil) } else { model.leave() }
+        }
+        .padding([.horizontal, .top], GlanceModel.between)
+        .accessibilityLabel("Back from \(name)")
+    }
+}
+
 private struct GlanceRow: View {
     let row: FolderLook.Row
     let model: GlanceModel
-    /// Shows itself beside the list; not when it's what is beside it, which would take it from under the pointer.
+    /// Shows itself beside the list; when it's already beside it, only a folder does something, and takes that place.
     var rests = true
     @State private var picture: NSImage?
     @State private var isOver = false
@@ -181,7 +217,7 @@ private struct GlanceRow: View {
                 .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
                 .onHover { over in
                     isOver = over
-                    if rests { model.rest(on: over ? row : nil) }
+                    if rests { model.rest(on: over ? row : nil) } else if row.isFolder { over ? model.enter(row) : model.leave() }
                 }
                 .task { if !row.isFolder { picture = await FileLook.picture(of: url, most: CGSize(width: 28, height: 28)) } }
                 .accessibilityHint(row.isFolder ? "Shows what's in it" : "Opens it")

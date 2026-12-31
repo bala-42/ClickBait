@@ -84,12 +84,35 @@ struct GlancePaperTests {
         #expect(nested.rows[deep + 1].name == "Paid" && nested.rows[deep + 1].depth == 1)
         #expect(nested.rows[(deep + 2)...(deep + 10)].map(\.depth) == Array(repeating: 2, count: 9) && nested.rows[deep + 10].name == "2 more")
         try draw(model, "folder-in-folder")
+        // Resting on one of those goes into it, all of its files, with no click; a pointer that hasn't moved since goes no further.
+        var pointer = CGPoint(x: 10, y: 10)
+        model.pointer = { pointer }
+        model.enter(nested.rows[deep])
+        for _ in 0..<60 where model.above.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.pane?.url.lastPathComponent == "2025" && model.above.count == 1 && fits())
+        let paid = try #require(model.pane?.inside?.rows.first)
+        model.enter(paid)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(model.above.count == 1)
+        pointer.x += 20
+        for _ in 0..<60 where model.above.count == 1 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.pane?.url.lastPathComponent == "Paid" && model.pane?.inside?.rows.count == 10 && model.trail.isEmpty)
+        try draw(model, "folder-rested-into")
+        // Leaving in time stops it; resting on the strip above goes back out.
+        pointer.x += 20
+        model.enter(nil)
+        model.leave()
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(model.above.count == 2)
+        model.enter(nil)
+        for _ in 0..<60 where model.above.count == 2 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.pane?.url.lastPathComponent == "2025" && model.above.count == 1)
         // Into a folder, and back.
         let before = model.listHeight
         model.open(try #require(look.rows.first { $0.isFolder }))
         for _ in 0..<40 where model.trail.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         guard case .folder(let inside) = model.content else { Issue.record("not a folder"); return }
-        #expect(Set(inside.rows.map(\.name)) == ["March.txt", "2025"] && model.pane?.url.lastPathComponent == "March.txt")
+        #expect(Set(inside.rows.map(\.name)) == ["March.txt", "2025"] && model.pane?.url.lastPathComponent == "March.txt" && model.above.isEmpty)
         #expect(model.listHeight == before)  // one file, and still under the pointer
         model.back()
         for _ in 0..<40 where !model.trail.isEmpty { try await Task.sleep(for: .milliseconds(50)) }

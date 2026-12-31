@@ -123,7 +123,7 @@ struct FolderLook: Equatable, Sendable {
     }
 
     /// A folder only in a cloud: listing it would fetch it.
-    nonisolated private static func isAway(_ url: URL) -> Bool {
+    nonisolated static func isAway(_ url: URL) -> Bool {
         var about = stat()
         return lstat(url.path, &about) == 0 && about.st_flags & UInt32(SF_DATALESS) != 0
     }

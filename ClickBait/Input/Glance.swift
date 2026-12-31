@@ -259,6 +259,8 @@ final class GlanceModel {
     /// Folders gone into, the first one last out.
     private(set) var trail: [FolderLook] = []
     private(set) var pane: FileLook?
+    /// The folders gone into beside the list, by resting on them, the first one last out.
+    private(set) var above: [FileLook] = []
     /// Its windows, when it's an app.
     let app: SwitcherModel
     var note: String?
@@ -273,6 +275,10 @@ final class GlanceModel {
     /// The newest file in the folder last read, so the paper opens at its width.
     @ObservationIgnored private var ready: FileLook?
     @ObservationIgnored private var resting: Task<Void, Never>?
+    @ObservationIgnored private var entering: Task<Void, Never>?
+    /// Where the pointer was when what's beside the list last changed under it.
+    @ObservationIgnored private var landed: CGPoint?
+    @ObservationIgnored var pointer: () -> CGPoint = { NSEvent.mouseLocation }
     @ObservationIgnored private var pictures: Task<Void, Never>?
 
     init(app: SwitcherModel = SwitcherModel()) { self.app = app }
@@ -324,7 +330,7 @@ final class GlanceModel {
 
     func set(_ new: Content) {
         resting?.cancel()
-        (content, trail, pane, note) = (new, [], nil, nil)
+        (content, trail, pane, above, note) = (new, [], nil, [], nil)
         if case .folder(let look) = new, let ready, ready.url == Self.newestFile(in: look) { pane = ready }
         ready = nil
     }
@@ -397,8 +403,45 @@ final class GlanceModel {
             guard !Task.isCancelled else { return }
             let look = await FileLook.read(url, most: CGSize(width: Self.paneWidths.upperBound, height: paneSize.height))
             guard !Task.isCancelled else { return }
-            withAnimation(Look.Motion.reveal) { pane = look }
+            withAnimation(Look.Motion.reveal) { (pane, above) = (look, []) }
+            landed = nil
             changed()
+        }
+    }
+
+    /// Resting on a folder beside the list goes into it, and on the strip above its files (`row` nil) back out: no clicks (user's ask, 2026-12-31).
+    func enter(_ row: FolderLook.Row?) {
+        guard let from = pane, row != nil || !above.isEmpty else { return }
+        afterRest { [self] in
+            if let row {
+                guard let url = row.url, !FolderLook.isAway(url) else { return }
+                let look = await FileLook.read(url, most: CGSize(width: Self.paneWidths.upperBound, height: paneSize.height))
+                guard !Task.isCancelled, pane?.url == from.url else { return }
+                withAnimation(Look.Motion.reveal) { (pane, above) = (look, above + [from]) }
+                landed = pointer()
+            } else if pane?.url == from.url { up() }
+        }
+    }
+
+    func up() {
+        entering?.cancel()
+        guard let last = above.last else { return }
+        withAnimation(Look.Motion.reveal) { (pane, above) = (last, above.dropLast()) }
+        landed = pointer()
+    }
+
+    func leave() { entering?.cancel() }
+
+    /// What has just changed under a still pointer isn't being rested on: it would fall from folder to folder.
+    private func afterRest(_ act: @escaping () async -> Void) {
+        entering?.cancel()
+        entering = Task {
+            while let landed, hypot(pointer().x - landed.x, pointer().y - landed.y) < 4 {
+                try? await Task.sleep(for: .milliseconds(40))
+                if Task.isCancelled { return }
+            }
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled { await act() }
         }
     }
 
@@ -425,7 +468,7 @@ final class GlanceModel {
             let (folder, trail) = next(look), first = await Self.newest(in: folder, from: trail)
             guard !Task.isCancelled else { return }
             withAnimation(Look.Motion.reveal) {
-                (content, self.trail, pane) = (.folder(folder), trail, first)
+                (content, self.trail, pane, above) = (.folder(folder), trail, first, [])
             }
             changed()
         }
