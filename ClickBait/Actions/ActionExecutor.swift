@@ -351,34 +351,38 @@ enum Screenshots {
         switch kind {
         case .full:
             // ScreenCaptureKit, so ClickBait's own triangle and pills aren't in it.
-            let capture = try await ScreenCapturer().captureDisplayUnderCursor(excluding: blocklist, ignoreClickBait: ignoreClickBait)
-            guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            try save(await ScreenCapturer().captureDisplayUnderCursor(excluding: blocklist, ignoreClickBait: ignoreClickBait).image, to: file)
+        case .area:
+            // ClickBait's own picker: macOS's doesn't say how big its box is, and the pill shows that (user's ask, 2026-12-31).
+            guard let area = await withCheckedContinuation({ picked in WatchAreaPicker.pick(showsSize: true) { picked.resume(returning: $0) } }) else { return "Screenshot cancelled" }
+            let capture = try await ScreenCapturer().captureDisplayUnderCursor(excluding: blocklist, at: NSPoint(x: area.midX, y: area.midY))
+            guard let image = capture.image.cropping(to: ScreenArea.pixels(of: area, in: capture.displayFrame, scale: capture.backingScale)) else {
                 throw FileActionError.failed("couldn't save the screenshot")
             }
-            CGImageDestinationAddImage(destination, capture.image, nil)
-            guard CGImageDestinationFinalize(destination) else { throw FileActionError.failed("couldn't save the screenshot") }
-        case .area, .window:
+            try save(image, to: file)
+            NSSound(contentsOfFile: "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Screen Capture.aif", byReference: true)?.play()
+        case .window:
             // macOS's own picker; Esc cancels and leaves no file.
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            process.arguments = ["-i", kind == .area ? "-s" : "-W", file.path]
+            process.arguments = ["-i", "-W", file.path]
             try process.run()
-            // Its picker is macOS's, so the press that starts the box is watched for: the pill is gone before the picture.
-            let hint = kind == .area ? Task { @MainActor in
-                WatchAreaPicker.dragHint(true)
-                while !Task.isCancelled, NSEvent.pressedMouseButtons == 0 { try? await Task.sleep(for: .milliseconds(30)) }
-                WatchAreaPicker.dragHint(false)
-            } : nil
             await withCheckedContinuation { continuation in
                 process.terminationHandler = { _ in continuation.resume() }
             }
-            hint?.cancel()
-            await hint?.value
             guard FileManager.default.fileExists(atPath: file.path) else { return "Screenshot cancelled" }
         }
         last = file
         let place = folder.standardizedFileURL == (try? Places.url(for: .desktop))?.standardizedFileURL ? "the Desktop" : folder.lastPathComponent
         return "Saved a screenshot to \(place)"
+    }
+
+    private static func save(_ image: CGImage, to file: URL) throws {
+        guard let destination = CGImageDestinationCreateWithURL(file as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            throw FileActionError.failed("couldn't save the screenshot")
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw FileActionError.failed("couldn't save the screenshot") }
     }
 
     @MainActor private static var last: URL?

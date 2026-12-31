@@ -10,11 +10,12 @@ enum ScreenArea {
     /// That part of the screen (global points), at full resolution; ClickBait's own windows left out.
     static func picture(of area: CGRect, blocklist: AppBlocklist, with capturer: ScreenCapturer = ScreenCapturer()) async -> CGImage? {
         guard let capture = try? await capturer.captureDisplayUnderCursor(excluding: blocklist, at: NSPoint(x: area.midX, y: area.midY)) else { return nil }
-        let scale = capture.backingScale
-        let crop = CGRect(x: (area.minX - capture.displayFrame.minX) * scale,
-                          y: (capture.displayFrame.maxY - area.maxY) * scale,
-                          width: area.width * scale, height: area.height * scale).integral
-        return capture.image.cropping(to: crop)
+        return capture.image.cropping(to: pixels(of: area, in: capture.displayFrame, scale: capture.backingScale))
+    }
+
+    /// The area's place in its display's picture, in whole pixels.
+    static func pixels(of area: CGRect, in display: CGRect, scale: CGFloat) -> CGRect {
+        CGRect(x: (area.minX - display.minX) * scale, y: (display.maxY - area.maxY) * scale, width: area.width * scale, height: area.height * scale).integral
     }
 
     /// Copy text (user's ask, 2026-11-02): a QR code's contents, else the
@@ -46,12 +47,12 @@ enum ScreenArea {
 enum WatchAreaPicker {
     private static var panels: [NSPanel] = []
     private static var done: ((CGRect?) -> Void)?
-    /// "click and drag" by the pointer (user's ask, 2026-12-26): true while a box is waited for, false once
-    /// the mouse is pressed or it's over (set by the app delegate).
-    static var dragHint: (Bool) -> Void = { _ in }
+    /// The pill by the pointer (set by the app delegate): "click and drag" while a box is waited for (user's ask, 2026-12-26), nil once
+    /// the mouse is pressed or it's over; for a screenshot, its size while the box is dragged (user's ask, 2026-12-31).
+    static var dragHint: (String?) -> Void = { _ in }
 
-    /// `hint`: what to do, near the top of each screen until the drag starts.
-    static func pick(hint: String? = nil, _ completion: @escaping (CGRect?) -> Void) {
+    /// `hint`: what to do, near the top of each screen until the drag starts. `showsSize`: the picture's size in pixels while dragging.
+    static func pick(hint: String? = nil, showsSize: Bool = false, _ completion: @escaping (CGRect?) -> Void) {
         finish(nil)
         done = completion
         panels = NSScreen.screens.map { screen in
@@ -61,13 +62,13 @@ enum WatchAreaPicker {
             panel.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)  // the companion and its pill over the dimming
             panel.ignoresMouseEvents = false
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            panel.contentView = PickerView(frame: CGRect(origin: .zero, size: screen.frame.size), screenOrigin: screen.frame.origin, hint: hint)
+            panel.contentView = PickerView(frame: CGRect(origin: .zero, size: screen.frame.size), screenOrigin: screen.frame.origin, hint: hint, showsSize: showsSize)
             panel.orderFrontRegardless()
             panel.makeKey()
             return panel
         }
         NSCursor.crosshair.push()
-        dragHint(true)
+        dragHint("click and drag")
     }
 
     static func finish(_ area: CGRect?) {
@@ -75,7 +76,7 @@ enum WatchAreaPicker {
         if !panels.isEmpty { NSCursor.pop() }
         panels.forEach { $0.orderOut(nil) }
         panels = []
-        dragHint(false)
+        dragHint(nil)
         let completion = done
         done = nil
         completion?(area)
@@ -88,11 +89,12 @@ enum WatchAreaPicker {
     private final class PickerView: NSView {
         let screenOrigin: CGPoint
         let hint: String?
+        let showsSize: Bool
         private var start: CGPoint?
         private var current: CGPoint?
 
-        init(frame: CGRect, screenOrigin: CGPoint, hint: String?) {
-            (self.screenOrigin, self.hint) = (screenOrigin, hint)
+        init(frame: CGRect, screenOrigin: CGPoint, hint: String?, showsSize: Bool) {
+            (self.screenOrigin, self.hint, self.showsSize) = (screenOrigin, hint, showsSize)
             super.init(frame: frame)
         }
         required init?(coder: NSCoder) { nil }
@@ -100,8 +102,17 @@ enum WatchAreaPicker {
         override var acceptsFirstResponder: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func keyDown(with event: NSEvent) { if event.keyCode == 53 { WatchAreaPicker.finish(nil) } }
-        override func mouseDown(with event: NSEvent) { WatchAreaPicker.dragHint(false); start = convert(event.locationInWindow, from: nil); current = start; needsDisplay = true }
-        override func mouseDragged(with event: NSEvent) { current = convert(event.locationInWindow, from: nil); needsDisplay = true }
+        override func mouseDown(with event: NSEvent) { WatchAreaPicker.dragHint(nil); start = convert(event.locationInWindow, from: nil); current = start; needsDisplay = true }
+        override func mouseDragged(with event: NSEvent) {
+            let point = convert(event.locationInWindow, from: nil)
+            // Space moves the box, as in macOS's own picker.
+            if let start, let current, CGEventSource.keyState(.combinedSessionState, key: 49) { self.start = CGPoint(x: start.x + point.x - current.x, y: start.y + point.y - current.y) }
+            current = point
+            needsDisplay = true
+            guard showsSize, let box else { return }
+            let size = ScreenArea.pixels(of: box, in: bounds, scale: window?.backingScaleFactor ?? 2).size
+            WatchAreaPicker.dragHint("\(Int(size.width)) × \(Int(size.height))")
+        }
         override func mouseUp(with event: NSEvent) {
             guard let box = box, box.width > 12, box.height > 8 else { WatchAreaPicker.finish(nil); return }
             WatchAreaPicker.finish(box.offsetBy(dx: screenOrigin.x, dy: screenOrigin.y))
@@ -109,7 +120,7 @@ enum WatchAreaPicker {
 
         private var box: CGRect? {
             guard let start, let current else { return nil }
-            return CGRect(x: min(start.x, current.x), y: min(start.y, current.y), width: abs(current.x - start.x), height: abs(current.y - start.y))
+            return CGRect(x: min(start.x, current.x), y: min(start.y, current.y), width: abs(current.x - start.x), height: abs(current.y - start.y)).intersection(bounds)  // no further than its screen
         }
 
         override func draw(_ dirtyRect: NSRect) {

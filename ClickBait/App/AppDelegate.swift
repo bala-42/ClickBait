@@ -1263,8 +1263,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
-        WatchAreaPicker.dragHint = { [weak self] on in
-            if on { self?.overlay.showReadyNote("click and drag", for: .seconds(120)) } else { self?.overlay.clearShortAnswer() }
+        WatchAreaPicker.dragHint = { [weak self] words in
+            if let words { self?.overlay.showReadyNote(words, for: .seconds(120)) } else { self?.overlay.clearShortAnswer() }
         }
         ScreenSwitches.shared.onChoosing = { [weak self] on in
             guard on else { self?.overlay.clearShortAnswer(); return }
