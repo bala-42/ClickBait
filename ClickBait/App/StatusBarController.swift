@@ -329,7 +329,6 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
             Volume HUD lettering: Press Start 2P, © 2012 The Press Start 2P Project Authors (cody@zone38.net), \
             licensed under the SIL Open Font License 1.1.
-            App icon background: the Hubble Ultra Deep Field. Image: NASA, ESA, and S. Beckwith (STScI).
             """
         let style = NSMutableParagraphStyle()
         style.alignment = .center
