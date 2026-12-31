@@ -1270,16 +1270,27 @@ struct NotchDeckTests {
 
         clock.choose(.stopwatch)
         try await Task.sleep(for: .milliseconds(100))
-        try await click(FluxDrawing.spot(FluxDrawing.crown, turn: 15))
+        clock.split()
+        #expect(clock.splits.isEmpty)  // not while it stands still
+        let start = CGPoint(x: 263, y: 208), split = CGPoint(x: 370, y: 208)
+        try await click(start)
         #expect(clock.running)
-        try await Task.sleep(for: .milliseconds(900))
+        for count in 1...3 {
+            try await Task.sleep(for: .milliseconds(500))
+            try await click(split)
+            #expect(clock.splits.count == count)
+        }
+        #expect(clock.splits.allSatisfy { $0 > 0.4 && $0 < 2 })  // each its own length, not the total
+        try await Task.sleep(for: .milliseconds(500))
         try picture("stopwatch-running")
-        try await click(CGPoint(x: 504, y: 126))
+        try await click(CGPoint(x: 534, y: 104))  // an older split, in the log
+        try await click(start)
         #expect(!clock.running && clock.elapsedBefore > 0.5)
         try await Task.sleep(for: .milliseconds(600))
         try picture("stopwatch-paused")
-        try await click(FluxDrawing.spot(FluxDrawing.side, turn: 15))
-        #expect(clock.elapsedBefore == 0)
+        #expect(clock.shown(at: Date()) > clock.splits.reduce(0, +))
+        try await click(CGPoint(x: 441, y: 208))
+        #expect(clock.elapsedBefore == 0 && clock.splits.isEmpty)
     }
 
     /// The companion's own triangle at one end, the whole card at the other, and never a jump between.

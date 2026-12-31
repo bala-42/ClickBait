@@ -25,6 +25,8 @@ final class NotchTimerClock {
     /// clock, to the sub-millisecond) and what it had before.
     private(set) var startedAt: TimeInterval?
     private(set) var elapsedBefore: TimeInterval = 0
+    /// The stopwatch's finished splits, each its own length (user's ask, 2026-12-31).
+    private(set) var splits: [TimeInterval] = []
     /// Pomodoro: phases finished so far, and the one running or next.
     private(set) var pomodorosDone = 0
     var phase: NotchTimer.Phase { NotchTimer.pomodoroPhase(after: pomodorosDone) }
@@ -85,11 +87,17 @@ final class NotchTimerClock {
         ticker?.cancel()
     }
 
+    func split() {
+        guard running, mode == .stopwatch else { return }
+        splits.append(shown(at: Date()) - splits.reduce(0, +))
+    }
+
     /// Back to the start: the ruler's length, a fresh Pomodoro, the stopwatch at zero.
     func reset() {
         ticker?.cancel()
         (running, endsAt, leftWhenPaused, startedAt, elapsedBefore) = (false, nil, nil, nil, 0)
         pomodorosDone = 0
+        splits = []
     }
 
     /// Changing mode or length while stopped starts that one afresh.

@@ -2,7 +2,7 @@ import ClickBaitCore
 import SwiftUI
 
 /// Clocks in the middle card (user's asks, 2026-12-30): Timer, a flip clock; Pomodoro, a pixel clock with a tomato; Stopwatch, a flux
-/// box wired to a chronograph. Each a machine in thin lines, like the calculator.
+/// box wired to time circuits. Each a machine in thin lines, like the calculator.
 struct NotchTimerView: View {
     var clock = NotchTimerClock.shared
     /// False only to draw it to an image (AppKit input can't be drawn there).
@@ -57,6 +57,11 @@ extension NotchTimerClock {
         startOrPause()
     }
 
+    func pressSplit() {
+        SoundCues.play(.startBeep)
+        split()
+    }
+
     func pressReset() {
         SoundCues.play(.resetBeep)
         reset()
@@ -76,15 +81,19 @@ struct MachineBody: View {
     }
 }
 
-/// Start (or pause, resume, stop) and reset, at the machine's right.
+/// Start (or pause, resume, stop) and reset, and the stopwatch's split.
 struct ClockKeys: View {
     let clock: NotchTimerClock
     let main: CGRect, reset: CGRect
+    var split: CGRect?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             key(clock.ringing ? "stop alarm" : clock.running ? "pause" : clock.held ? "resume" : "start", main,
                 clock.ringing ? Color(hex: 0xE0115F) : Color(hex: 0xEA6F5A), clock.ringing ? .white : Paper.ink) { clock.press() }
+            if let split {
+                key("split", split, Color(hex: 0xFFFBF7), Paper.ink.opacity(clock.running ? 1 : 0.4)) { clock.pressSplit() }.disabled(!clock.running)
+            }
             key("reset", reset, Color(hex: 0xFFFBF7), Paper.ink) { clock.pressReset() }
         }
     }

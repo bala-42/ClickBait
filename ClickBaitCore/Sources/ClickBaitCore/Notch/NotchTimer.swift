@@ -32,6 +32,12 @@ public enum NotchTimer {
             : String(format: "%d:%02d.%03d", minutes, secs, millis % 1000)
     }
 
+    /// A time circuit's eleven digits: the split's number, hours, minutes, seconds and thousandths, cut like the readout.
+    public static func circuit(split: Int, _ seconds: TimeInterval) -> [Character] {
+        let millis = max(0, Int((seconds * 1000).rounded(.down))), total = millis / 1000
+        return Array(String(format: "%02d%02d%02d%02d%03d", split % 100, total / 3600 % 100, total % 3600 / 60, total % 60, millis % 1000))
+    }
+
     /// The flip clock's six flaps, hours to seconds: "001234".
     public static func flaps(_ seconds: TimeInterval) -> [String] {
         let total = max(0, Int(seconds.rounded(.up)))

@@ -84,7 +84,7 @@ extension ToolCard {
                           "It's ready to paste", "Snippets hold what you reuse")
         case .note: ("Keep a note over any app", "it stays on top", ["Click it to write", "Drag it by its top strip", "Press + for another"],
                      "A note always in sight", "The first is in Inventory too")
-        case .timer: ("Time your work and breaks", "or anything else", ["Timer counts down to a ring", "Pomodoro: work 25, rest 5", "Stopwatch counts up"],
+        case .timer: ("Time your work and breaks", "or anything else", ["Timer counts down to a ring", "Pomodoro: work 25, rest 5", "Stopwatch with splits"],
                      "The time left, in sight", "In the notch while it runs")
         case .units: ("Turn feet into metres", "or dollars into euros", ["Type 5 ft to cm, or a sum", "Pick a key for what it is", "Click an answer to copy it"],
                       "The same, said eight ways", "Money needs Internet Mode for its rates")

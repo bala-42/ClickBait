@@ -23,6 +23,12 @@ struct NotchTimerTests {
         #expect(NotchTimer.length(of: .work) == 1500)
     }
 
+    @Test func aCircuitsDigits() {
+        #expect(String(NotchTimer.circuit(split: 4, 3723.5009)) == "04010203500")
+        #expect(String(NotchTimer.circuit(split: 0, -1)) == "00000000000")
+        #expect(String(NotchTimer.circuit(split: 104, 360_000)) == "04000000000")  // rolls over, never wider
+    }
+
     @Test func preciseReadout() {
         #expect(NotchTimer.preciseReadout(0) == "0:00.000")
         #expect(NotchTimer.preciseReadout(7.0429) == "0:07.042")
