@@ -95,16 +95,18 @@ private struct GlanceContent: View {
         .padding(GlanceModel.pad)
     }
 
-    /// In line with the title.
+    /// Instead of files or windows: bold, in the middle of their place (user's ask, 2026-12-31).
     private func message(_ words: String) -> some View {
-        Text(words).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true).padding(.horizontal, GlanceModel.pad + GlanceModel.inset)
+        Text(words).font(.system(size: 13, weight: .bold)).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, GlanceModel.pad + GlanceModel.inset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func windows(_ name: String, _ icon: NSImage?, _ note: String?) -> some View {
         let rows = model.rows, count = model.app.windows.count
         return VStack(alignment: .leading, spacing: 0) {
             header(name, note == nil ? model.note ?? "\(count) window\(count == 1 ? "" : "s")" : nil, icon: icon)
-            if let note { message(note) } else {
+            if let note { message(note).padding(.bottom, GlanceModel.pad) } else {
                 ScrollView {
                     VStack(spacing: GlanceModel.pad) {
                         ForEach(rows.indices, id: \.self) { row in
@@ -129,7 +131,7 @@ private struct GlanceContent: View {
             VStack(alignment: .leading, spacing: 0) {
                 header(FileManager.default.displayName(atPath: look.url.path), count, icon: NSWorkspace.shared.icon(forFile: look.url.path), back: back)
                 if let words = GlanceModel.words(look) {
-                    message(words)
+                    message(words).padding(.bottom, GlanceModel.pad)  // as much as over it, under the title
                 } else {
                     ScrollView {
                         LazyVStack(spacing: GlanceModel.between) { ForEach(look.rows) { GlanceRow(row: $0, model: model) } }.padding([.horizontal, .bottom], GlanceModel.pad)
@@ -311,6 +313,7 @@ private struct GlanceFile: View {
 
     var body: some View {
         ZStack {
+            if let markdown = look.markdown { MarkdownView(look: markdown).id(look.url) }
             if let image = look.image { Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: look.live ? .fill : .fit) }
             if isLive { GlanceQuickLook(url: look.url) }
         }

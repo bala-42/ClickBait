@@ -370,21 +370,17 @@ private struct OpenNotch: View {
                 NotesHead(title: group.headline) { model.toolBack() }
                     .padding(.top, top - DeckLayout.cardTop(top))  // it starts at the panel's top
                     .transition(.opacity)
-            } else {
-                OpenCard(card: model.tab, title: title, closeLabel: back ? "Back" : "Close", closeSymbol: back ? "arrow.left" : "xmark", symbol: model.job(model.tab)?.job.kind.symbol, mat: model.mat(model.tab), onClose: {
-                    if back { model.goBack() } else { model.editing = false; onCollapse() }
-                }) { corner } content: {
-                    ZStack(alignment: .top) {
-                        // Its page as it was, sliding in; the live one comes up over it.
-                        if model.sliding, let picture = model.pictures[model.tab] {
-                            Image(nsImage: picture)
-                                .accessibilityHidden(true)
-                                .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.1).delay(0.15))))
-                        }
-                        if !model.sliding { card.transition(.opacity) }
-                    }
-                        .animation(.easeOut(duration: 0.15), value: model.sliding)
-                }
+            }
+            // Toolbox's tiles stay built under its notes and tools: built again on the way back, they froze it 50-100 ms (2026-12-31).
+            if model.tab == .toolbox {
+                let front = model.tool == nil
+                openCard(title: "TOOLBOX", back: false) { ToolGallery(model: model) }
+                    .opacity(front ? 1 : 0)
+                    .allowsHitTesting(front)
+                    .accessibilityHidden(!front)
+            }
+            if model.fan == nil, model.tab != .toolbox || model.openTool != nil {
+                openCard(title: title, back: back) { card }
                     // Only from behind the card (user's ask, 2026-12-28); the panel's edge ends it.
                     .background { if let color = model.backlight { Backlight(color: color, size: DeckLayout.card, corner: DeckLayout.corner) } }
                     .opacity(chatting ? 0 : 1)
@@ -432,6 +428,23 @@ private struct OpenNotch: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         // Mirror / prompter's is the black and white of its "Start prompter" pill (user's ask, 2026-12-27).
         .cardMenus(tint: model.tab == .mirror ? .white : model.tab.note, top: DeckLayout.cardTop(top))
+    }
+
+    private func openCard(title: String, back: Bool, @ViewBuilder page: @escaping () -> some View) -> some View {
+        OpenCard(card: model.tab, title: title, closeLabel: back ? "Back" : "Close", closeSymbol: back ? "arrow.left" : "xmark", symbol: model.job(model.tab)?.job.kind.symbol, mat: model.mat(model.tab), onClose: {
+            if back { model.goBack() } else { model.editing = false; onCollapse() }
+        }) { corner } content: {
+            ZStack(alignment: .top) {
+                // Its page as it was, sliding in; the live one comes up over it.
+                if model.sliding, let picture = model.pictures[model.tab] {
+                    Image(nsImage: picture)
+                        .accessibilityHidden(true)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.1).delay(0.15))))
+                }
+                if !model.sliding { page().transition(.opacity) }
+            }
+                .animation(.easeOut(duration: 0.15), value: model.sliding)
+        }
     }
 
     /// Where answers come from, the keys and Settings: beside every card's ✕.
@@ -507,7 +520,7 @@ private struct OpenNotch: View {
         case .monitor where tool != nil: HealthPage().cardTool()
         case .monitor: MonitorFront(model: model)
         case .toolbox:
-            if let card = model.openTool { ToolPage(card: card).cardTool() } else { ToolGallery(model: model) }
+            if let card = model.openTool { ToolPage(card: card).cardTool() }  // its tiles: `stage`
         case .job(let id):
             if let entry = model.jobs.first(where: { $0.id == id }) {
                 JobFront(entry: entry, onGo: { onCollapse(); model.goToJob(id) }, onRemove: { model.removeJob(id) }, onAsk: { text in
@@ -1164,23 +1177,48 @@ private struct ShelfView: View {
         .accessibilityLabel(shelf.files.isEmpty ? "Inventory, empty. Drop files, pictures, text or links here." : "Inventory, \(shelf.files.count) files")
     }
 
-    private var noteCard: some View {
+    @ViewBuilder private var noteCard: some View {
+        if PadController.shared.out { padOut } else { noteIn }
+    }
+
+    /// While the pad is out: the page's place, and the way back.
+    private var padOut: some View {
+        VStack(spacing: 10) {
+            Text("The pad is out").font(.system(size: 15, weight: .bold))
+            Text("Drag it back to the notch, or").font(.system(size: 13)).foregroundStyle(NotchPalette.secondary)
+            Button("Bring it back") { PadController.shared.putBack() }
+                .buttonStyle(PlayerPressStyle())
+                .font(.system(size: 13, weight: .semibold))
+                .padding(.horizontal, 14).frame(height: 28)
+                .background(NotchPalette.text.opacity(0.1), in: Capsule())
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .shelfBox(lines: 32)
+    }
+
+    private var noteIn: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
+            HStack(spacing: 1) {
                 if let cleared {
                     Button("cleared · undo") { note.textView?.replaceAll(with: cleared); self.cleared = nil }
                         .buttonStyle(.plain)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(NotchPalette.highlight)
+                    Spacer(minLength: 0)
                 } else {
-                    LinedPage.heading(noteStatus ?? "Note").layoutPriority(1)
+                    // Pulled out by its heading: the larger pad (user's ask, 2026-12-31).
+                    HStack(spacing: 0) {
+                        LinedPage.heading(noteStatus ?? "Note").layoutPriority(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: 24)
+                    .overlay { PadHandle { PadController.shared.pull() }.pointerStyle(.grabIdle).help("Drag it out for the whole pad").accessibilityHidden(true) }
                 }
-                Spacer(minLength: 2)
-                NotchHeaderIcon(symbol: "list.bullet", label: "Bullet this line") { onCaret(NoteEditing.toggleBullet) }
-                NotchHeaderIcon(symbol: "checklist", label: "Checkbox on this line") { onCaret(NoteEditing.toggleCheckbox) }
-                NotchHeaderIcon(symbol: "doc.on.doc", label: "Copy the note", action: copyNote)
-                NotchHeaderIcon(symbol: "note.text.badge.plus", label: "Send to Notes", action: sendToNotes)
-                NotchHeaderIcon(symbol: "trash", label: "Clear the note", action: clearNote)
+                NotchHeaderIcon(symbol: "list.bullet", label: "Bullet this line", hint: "bullet") { note.onCaret(NoteEditing.toggleBullet) }
+                NotchHeaderIcon(symbol: "checklist", label: "Checkbox on this line", hint: "checkbox") { note.onCaret(NoteEditing.toggleCheckbox) }
+                NotchHeaderIcon(symbol: "doc.on.doc", label: "Copy the note", hint: "copy", action: copyNote)
+                NotchHeaderIcon(symbol: "note.text.badge.plus", label: "Send to Notes", hint: "notes", action: sendToNotes)
+                NotchHeaderIcon(symbol: "trash", label: "Clear the note", hint: "clear", action: clearNote)
             }
             ZStack(alignment: .topLeading) {
                 NoteTextView(note: note) { focused in
@@ -1189,7 +1227,7 @@ private struct ShelfView: View {
                 }
                 if note.text.isEmpty {
                     Text("Write a note…")
-                        .font(.system(size: 13))
+                        .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(NotchPalette.tertiary)
                         .padding(.leading, NoteTextBox.left).padding(.top, 4)
                         .allowsHitTesting(false)
@@ -1202,36 +1240,28 @@ private struct ShelfView: View {
         .shelfBox(lines: nil)
         .overlay(RoundedRectangle(cornerRadius: Look.Corner.card, style: .continuous)
             .strokeBorder(NotchPalette.highlight.opacity(noteFocused ? 0.5 : 0), lineWidth: 1))
+        .overlay(alignment: .bottomTrailing) { expand }
         .animation(.easeOut(duration: 0.14), value: noteFocused)
     }
 
-    /// A list button: acts on the line the caret is on (the end, if the note isn't being typed in).
-    private func onCaret(_ edit: (String, Int) -> NoteEditing.Edit) {
-        guard let box = note.textView else { return }
-        let caret = box.window?.firstResponder === box ? box.selectedRange().location : (note.text as NSString).length
-        box.apply(edit(note.text, caret))
-        box.window?.makeFirstResponder(box)
+    /// The note's corner, dragged out or clicked for the whole pad (user's ask, 2026-12-31).
+    private var expand: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(LinedPage.heading)
+            .frame(width: 30, height: 30)
+            .overlay { PadHandle(onClick: { PadController.shared.open() }) { PadController.shared.pull() }.pointerStyle(.grabIdle) }
+            .modifier(HoverHint(word: "expand"))
+            .accessibilityElement()
+            .accessibilityLabel("Take the pad out")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { PadController.shared.open() }
     }
 
-    private func copyNote() {
-        guard !note.text.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(note.text, forType: .string)
-        flash("copied")
-    }
+    private func copyNote() { if note.copy() { flash("copied") } }
 
     private func sendToNotes() {
-        let text = note.text
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        flash("sending…")
-        Task { @MainActor in
-            do {
-                _ = try await ActionExecutor.run(.makeNote(text))
-                flash("sent to Notes")
-            } catch {
-                flash("couldn't reach Notes")
-            }
-        }
+        Task { if let said = await note.sendToNotes(saying: flash) { flash(said) } }
     }
 
     /// Clear, with a few seconds to undo (⌘Z works too).

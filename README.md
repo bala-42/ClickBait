@@ -37,7 +37,7 @@ Each group opens into six paper notes. Point at one to see what it does, and cli
 | Group | Tools |
 |---|---|
 | **Capture** | Screenshot, record screen, copy text from anything on screen, mark up, QR code, pick a colour |
-| **Desk** | Clipboard history, floating note, AI agents, clocks (timer, pomodoro and stopwatch), unit and currency converter, scientific calculator that prints on paper |
+| **Desk** | Clipboard history, a notepad with pages, AI agents, clocks (timer, pomodoro and stopwatch), unit and currency converter, scientific calculator that prints on paper |
 | **Controls** | Displays (each screen's brightness, a monitor's input, Night Shift, True Tone), volume, mute mic, switches, windows, devices & Wi-Fi |
 | **Upkeep** | Undo, quit apps, cleaning mode, uninstall an app, cleaner, ports |
 
@@ -72,6 +72,7 @@ Shake while you drag something, and a ring of actions opens round the pointer: a
 | Hold **⌥⌘** and circle or box something | Explains what you circled |
 | Double-tap **⌥⌘** | Opens a chat to type into |
 | Hold **fn+⌃** and speak | Types what you say where you're typing, or writes it for you if you ask ("reply to this email") |
+| Hold **⌃⇧**, move to an app, let go | Opens your own ring of apps, files, folders and links, with folders of more inside. Tap ⌃⇧ and it stays for a click (can be turned off) |
 | Press **⌘⇥** | Switches between windows, not just apps (can be turned off) |
 | Point at a Dock app, a folder or a file and hold **⌘** | Shows its windows, its files or its content, in the Dock, Finder and on the desktop (can be turned off) |
 | Press **Esc** | Stops whatever it's doing |

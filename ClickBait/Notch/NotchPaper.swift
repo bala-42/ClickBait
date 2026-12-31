@@ -30,14 +30,18 @@ enum Paper {
 /// Paper's grain, laid over a card's colour and under its words (user's ask, 2026-12-28, after
 /// NotchOwl's cards; drawn afresh): a fine tooth, cream flecks and a few dark specks. One picture,
 /// made once and as big as the open card, so moving cards only ever moves it. Stronger since
-/// 2026-12-30, like felt (user's pick); the floating note, the copy preview and the printed paper keep the fine one.
+/// 2026-12-30, like felt (user's pick); the copy preview and the printed paper keep the fine one.
 struct PaperGrain: View {
     /// On white or cream paper, where cream flecks don't show: tan ones.
     var pale = false
+    /// Repeated, on something that can be larger than a card (the pad).
+    var tiled = false
 
     var body: some View {
         Color.clear.overlay {
-            if let sheet = pale ? Self.paleFelt : Self.felt { Image(decorative: sheet, scale: 2) }
+            if let sheet = pale ? Self.paleFelt : Self.felt {
+                if tiled { Image(decorative: sheet, scale: 2).resizable(resizingMode: .tile) } else { Image(decorative: sheet, scale: 2) }
+            }
         }
         .clipped()
         .allowsHitTesting(false)
@@ -306,11 +310,12 @@ struct LinedPage: View {
     /// Where the first line is; nil for a bare page (the note rules itself, so its lines scroll with its words).
     var top: CGFloat? = 32
     var sheet = Self.sheet
+    var tiled = false
 
     var body: some View {
         ZStack {
             sheet
-            PaperGrain(pale: true)
+            PaperGrain(pale: true, tiled: tiled)
             if let top {
                 Canvas { context, size in
                     for y in stride(from: top, to: size.height, by: Self.pitch) {

@@ -263,9 +263,10 @@ final class OverlayController {
     }
 
     /// A command was carried out: brief confirmation, then fade.
-    func showDone(_ message: String) {
+    func showDone(_ message: String, for time: Duration = .seconds(3)) {
+        setCompanionHidden(false)
         model.bubble = .done(message)
-        scheduleDismiss(after: .seconds(3))
+        scheduleDismiss(after: time)
     }
 
     private func scheduleDismiss(after delay: Duration) {

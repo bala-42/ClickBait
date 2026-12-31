@@ -696,6 +696,30 @@ struct NotchDeckTests {
         }
     }
 
+    /// The white cards come out though they were built before they were asked for: from their tile once Toolbox is still, and
+    /// back from a tool opened directly (user's report, 2026-12-31: "what happened to the toolbox white cards?").
+    @Test(arguments: [nil, NotchController.Model.Tool.kit(.timer)]) func cardsBuiltEarlyStillComeOut(tool: NotchController.Model.Tool?) async throws {
+        let (notch, settings) = try makeNotch()
+        settings.notchDeckSeen = true
+        let model = notch.model
+        model.settled = true
+        let picture = try #require(await notch.film(tab: .toolbox, tool: tool, at: 1.6) {
+            if tool == nil { model.use(.group(.desk)) } else { model.toolBack() }
+        })
+        #expect(model.fan == .desk)
+        // The cards' warm white covers a good part of the picture; without them there's only the heading.
+        var white = 0, seen = 0
+        for x in stride(from: 0, to: picture.pixelsWide, by: 12) {
+            for y in stride(from: 0, to: picture.pixelsHigh, by: 12) {
+                guard let color = picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                seen += 1
+                if min(color.redComponent, color.greenComponent, color.blueComponent) > 0.8 { white += 1 }
+            }
+        }
+        print("CARDS", tool as Any, white, "of", seen)
+        #expect(Double(white) > Double(seen) * 0.1)
+    }
+
     /// The opening and the closing, a frame each, to compare: `TEST_RUNNER_CLICKBAIT_FILM=1`.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["CLICKBAIT_FILM"] != nil)) func filmFold() async throws {
         let (notch, _) = try makeNotch()
@@ -838,10 +862,6 @@ struct NotchDeckTests {
             try #require(notch.snapshot(.expanded, tab: .toolbox, tool: tool)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "box-\(name).png"))
         }
         notch.model.picked = nil
-        let note = NSHostingView(rootView: FloatingNoteView(note: .init(text: "Milk\nCall the bank", save: { _ in })) {}.frame(width: 280, height: 240))
-        note.frame = NSRect(x: 0, y: 0, width: 280, height: 240)
-        note.layoutSubtreeIfNeeded()
-        try note.sharpRep()?.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "tools-note.png"))
         DisplaysModel.shared.debugFill([.init(id: 2, name: "X270 PRO", builtIn: false, level: 0.6, inputs: [0x11, 0x12, 0x0F, 0x10], input: 0x11),
                                         .init(id: 1, name: "This Mac", builtIn: true, level: 0.38)], keyboard: 0.13, nightShift: false, trueTone: true)
         defer { DisplaysModel.shared.debugFill([], keyboard: nil, nightShift: nil, trueTone: nil) }
@@ -988,54 +1008,6 @@ struct NotchDeckTests {
             let spot = try #require(rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 3)?.usingColorSpace(.sRGB))
             #expect(image == nil || spot.blueComponent - spot.redComponent > 0.3)  // the picture itself is there
         }
-    }
-
-    /// Its strip picks the floating note up; the ✕ and the words keep their clicks.
-    @Test func theFloatingNoteMovesByItsStrip() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 280, height: 240), styleMask: .borderless, backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        let note = NSHostingView(rootView: FloatingNoteView(note: .init(text: "Milk", save: { _ in })) {})
-        window.contentView = note
-        note.layoutSubtreeIfNeeded()
-        // `hitTest` takes the superview's coordinates: from the bottom left.
-        func drags(_ x: CGFloat, _ fromTop: CGFloat) -> Bool { note.hitTest(NSPoint(x: x, y: 240 - fromTop)) is WindowDragArea.DragView }
-        #expect(drags(20, 14) && drags(140, 4) && drags(220, 24))
-        #expect(!drags(265, 14) && !drags(240, 14) && !drags(140, 60))
-    }
-
-    /// + adds a note, kept and brought back; an empty one put away is gone. See-through, and deaf to keys, until clicked.
-    @Test func floatingNotesAddUpAndWaitForAClick() async throws {
-        let suite = "NotchDeckTests-\(UUID())", defaults = try #require(UserDefaults(suiteName: suite)), notes = FloatingNote(defaults: defaults)
-        defer { notes.ids.forEach(notes.hide); defaults.removePersistentDomain(forName: suite) }
-        notes.toggle(.init(text: "Milk", save: { _ in }))
-        let first = try #require(notes.ids.first), panel = try #require(notes.panel(first))
-        #expect(!panel.canBecomeKey && !panel.awake)
-        panel.makeKey()
-        #expect(!panel.isKeyWindow)
-        notes.add(from: first)
-        notes.add(from: first)
-        let added = notes.extras.map(\.id), one = try #require(notes.panel(added[0]))
-        #expect(notes.ids.count == 3 && one.frame.size == panel.frame.size && one.frame.minX > panel.frame.minX)
-        #expect(!panel.canBecomeKey, "adding one wakes only that one")
-        let box = try #require(one.firstResponder as? NoteTextBox)
-        box.replaceAll(with: "Eggs")
-        // Clicked elsewhere: back to rest.
-        one.resignKey()
-        #expect(!one.canBecomeKey)
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(abs(one.alphaValue - FloatingNote.NotePanel.resting) < 0.01 || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)
-        // A click on its words wakes it.
-        let click = try #require(NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: 100, y: 100), modifierFlags: [], timestamp: 0, windowNumber: one.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0))
-        one.sendEvent(click)
-        #expect(!one.awake, "only a press does")
-        one.wake()
-        #expect(one.canBecomeKey)
-        // All away, all back: with their words, without the empty one. The same after a restart.
-        notes.toggle(.init(text: "Milk", save: { _ in }))
-        #expect(!notes.shown && notes.extras.map(\.text) == ["Eggs"])
-        #expect(FloatingNote(defaults: defaults).extras.map(\.text) == ["Eggs"])
-        notes.toggle(.init(text: "Milk", save: { _ in }))
-        #expect(notes.ids == [first, added[0]])
     }
 
     /// Esc goes back a step at a time, and one press counts once.
@@ -1315,6 +1287,31 @@ struct NotchDeckTests {
             #expect(next.width > last.width && next.height > last.height && next.height - last.height < 8)
             last = next
         }
+    }
+
+    /// A click says "copied" once, the preview stays away from the pill, and is back after it if the pointer is still there.
+    @Test func copyingAnItemSaysSo() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "clipboard-\(UUID())"), board = NSPasteboard(name: .init("clipboard-\(UUID())"))
+        defer { try? FileManager.default.removeItem(at: folder); board.releaseGlobally() }
+        let history = ClipboardHistory(folder: folder, board: board), preview = CopyPreview(), overlay = OverlayController()
+        board.clearContents()
+        board.setString("two lines,\nso worth a preview", forType: .string)
+        history.check()
+        let entry = try #require(history.entries.first)
+        var said = 0
+        (preview.overlay, preview.say) = (overlay, { said += 1 })
+        preview.point(at: entry)
+        #expect(preview.current == entry.id)
+        preview.copied(entry)
+        #expect(preview.current == nil)
+        preview.point(at: entry)
+        #expect(preview.current == nil)
+        for _ in 0..<60 where preview.current == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(preview.current == entry.id && said == 1)
+        preview.copied(entry)  // this time the pointer leaves
+        preview.leave(entry.id)
+        try await Task.sleep(for: CopyPreview.saying + .milliseconds(300))
+        #expect(preview.current == nil && said == 2)
     }
 
     /// The same thing is never in the list twice, whoever puts it back on the clipboard (user's report, 2026-12-28).

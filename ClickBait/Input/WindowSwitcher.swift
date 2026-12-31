@@ -132,6 +132,53 @@ final class WindowSwitcher {
         }
     }
 
+    /// A Chrome tab on screen, whichever desktop or display its window is on. "Chrome in front" said it had worked while
+    /// another of its windows was showing (user's report, 2026-12-31: "take me there! is not taking me there"), so the
+    /// window itself is gone to, and looked for afterwards. False when the tab is gone.
+    static func show(_ tab: BrowserTab, in app: NSRunningApplication) async -> Bool {
+        let pid = app.processIdentifier
+        guard var place = await Task.detached(priority: .userInitiated, operation: { ChromeTabs.select(tab, pid: pid) }).value else { return false }
+        for attempt in 1...2 {
+            // The window takes the tab's name a moment after it's selected.
+            var found: (window: WindowSwitch.Placed, sure: Bool)?
+            for _ in 0..<8 {
+                found = WindowSwitch.match(title: place.title, frame: place.frame, among: placed(pid))
+                if found?.sure == true { break }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard let window = found?.window else {
+                // Without Screen Recording macOS gives no window names, so there's nothing to match: Chrome itself, as before.
+                Log.app.notice("Show tab: its window isn't in the list; Chrome brought forward")
+                AXInspector.bringToFront(pid: pid)
+                if let url = app.bundleURL { _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) }
+                return true
+            }
+            bringForward(SwitcherModel.Item(id: window.id, pid: pid, title: window.title, appName: app.localizedName ?? "", icon: nil,
+                                            frame: CGRect(x: window.frame.x, y: window.frame.y, width: window.frame.width, height: window.frame.height)))
+            for _ in 0..<24 {
+                try? await Task.sleep(for: .milliseconds(50))
+                if NSWorkspace.shared.frontmostApplication == app, placed(pid, onScreen: true).first?.id == window.id {
+                    Log.app.notice("Show tab: its window is showing (try \(attempt, privacy: .public))")
+                    return true
+                }
+            }
+            Log.app.notice("Show tab: window \(window.id, privacy: .public) not showing after try \(attempt, privacy: .public)")
+            place = await Task.detached(priority: .userInitiated, operation: { ChromeTabs.select(tab, pid: pid) }).value ?? place
+        }
+        return true
+    }
+
+    /// An app's real windows, front to back: on every desktop, or only those showing now.
+    private static func placed(_ pid: pid_t, onScreen: Bool = false) -> [WindowSwitch.Placed] {
+        let list = CGWindowListCopyWindowInfo(onScreen ? [.optionOnScreenOnly, .excludeDesktopElements] : [.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.compactMap { info in
+            guard info[kCGWindowOwnerPID as String] as? Int32 == pid, info[kCGWindowLayer as String] as? Int == 0,
+                  let id = info[kCGWindowNumber as String] as? UInt32, let title = info[kCGWindowName as String] as? String, !title.isEmpty,
+                  let bounds = info[kCGWindowBounds as String] as? [String: Double] else { return nil }
+            return WindowSwitch.Placed(id: id, title: title, frame: Rect(x: bounds["X"] ?? 0, y: bounds["Y"] ?? 0, width: bounds["Width"] ?? 0, height: bounds["Height"] ?? 0))
+        }
+    }
+
     /// Accessibility's window → its window number (`_AXUIElementGetWindow`, private, what AltTab
     /// uses; looked up at run time like the brightness calls): an exact match, not by title.
     private typealias WindowNumber = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError

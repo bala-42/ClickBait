@@ -105,6 +105,8 @@ public struct AskRequest: Sendable {
     public var writeAs: String?
     public var writeSubject: String?
     public var writeScreen: String?
+    /// Things the user wrote before (`WritingMemory`), to write as they do.
+    public var writeLike: [String] = []
     /// For that step: words read on this Mac near the pointer (never sent anywhere but Ollama),
     /// and the chat's earlier question for a follow-up like "look it up".
     public var screenWords: String?

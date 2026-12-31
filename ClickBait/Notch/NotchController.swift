@@ -35,7 +35,10 @@ final class NotchController {
     /// The quick note, kept in `AppSettings`.
     @MainActor @Observable
     final class Note {
-        var text: String { didSet { save(text) } }
+        var text: String { didSet { save(text); onEdit?(text) } }
+        /// Told of each edit, and of Return with the line it's on; true when that was all of it (`PadController`).
+        @ObservationIgnored var onEdit: ((String) -> Void)?
+        @ObservationIgnored var onReturn: ((String, Bool, NoteTextBox) -> Bool)?
         /// Its text view while the shelf shows (`NoteTextView`): the bullet and checkbox
         /// buttons act on its caret, dictation types into it.
         @ObservationIgnored weak var textView: NoteTextBox?
@@ -139,7 +142,7 @@ final class NotchController {
             for card in group.tools {
                 let turn = NoteLayout.place(card).turn
                 Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(turn * 0.08))
+                    try? await Task.sleep(for: .seconds(turn * NoteLayout.apart))
                     if self?.tool == .fan(group) { SoundCues.play(.deal, step: Int(turn)) }
                 }
             }
@@ -1117,6 +1120,16 @@ final class NotchController {
            model.state == .expanded || onHandle {
             apply(pulled)
         }
+    }
+
+    /// Something is being dragged, wherever it is: onto the handle, and Inventory opens at once to take it (user's ask,
+    /// 2026-12-31). The folded notch itself gets no drags, and not every app tells of the pointer's moves during one.
+    func dragMoved() {
+        guard model.state == .collapsed else { return pointerMoved() }
+        let mouse = NSEvent.mouseLocation
+        guard targets.contains(where: { NotchPanel.takesDrag(Point(x: mouse.x, y: mouse.y), handle: Self.rect($0.value)) }) else { return }
+        hold(nil)
+        dragArrived()
     }
 
     /// A file dragged onto the closed notch: open on the shelf, ready to drop.

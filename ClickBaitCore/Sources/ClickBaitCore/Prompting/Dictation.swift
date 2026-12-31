@@ -92,6 +92,32 @@ public enum Dictation {
         return Array(words.prefix(maxHintWords))
     }
 
+    static let maxScreenNames = 20
+
+    /// The made-up names anywhere on screen ("TypeWhisper", "WhatsApp"), most written first, from the screen's lines and the
+    /// app each is in (user's report, 2026-12-31: the name was in the browser below the window being typed in). Code is left
+    /// out: its names are made of everyday words ("ActionButton").
+    public static func screenNames(_ lines: [(text: String, app: String?)]) -> [String] {
+        var counts: [String: (count: Int, first: Int)] = [:]
+        for (index, line) in lines.enumerated() where Style(app: line.app) != .code {
+            for raw in line.text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }) {
+                let word = String(raw)
+                guard (5...24).contains(word.count), word.first?.isUppercase == true, word.contains(where: \.isLowercase),
+                      zip(word, word.dropFirst()).contains(where: { $0.isLowercase && $1.isUppercase }) else { continue }
+                counts[word, default: (0, index)].count += 1
+            }
+        }
+        return counts.sorted { ($1.value.count, $0.value.first, $0.key) < ($0.value.count, $1.value.first, $1.key) }.prefix(maxScreenNames).map(\.key)
+    }
+
+    static let maxKeptNames = 60
+
+    /// `names` seen just now, then those seen before, the latest first (user's ask, 2026-12-31: a name still works after its
+    /// page is closed).
+    public static func keeping(_ names: [String], over kept: [String]) -> [String] {
+        Array((names + kept.filter { !names.contains($0) }).prefix(maxKeptNames))
+    }
+
     /// `text` without the first word of each line and sentence.
     static func midSentence(_ text: String) -> String {
         var starts = true

@@ -21,4 +21,17 @@ struct WindowSwitchTests {
         #expect(WindowSwitch.first(count: 1, backwards: false) == 0)
         #expect(WindowSwitch.step(2, count: 3, backwards: false) == 0 && WindowSwitch.step(0, count: 3, backwards: true) == 2)
     }
+
+    @Test("A browser's window is found by name and place, though others share one of them")
+    func match() {
+        let half = Rect(x: 0, y: 717, width: 1280, height: 686), full = Rect(x: 0, y: 88, width: 2560, height: 1352)
+        let windows = [WindowSwitch.Placed(id: 1, title: "WhatsApp", frame: half), .init(id: 2, title: "Green Light - YouTube", frame: half),
+                       .init(id: 3, title: "WhatsApp", frame: full), .init(id: 4, title: "Mail", frame: full)]
+        func found(_ title: String, _ frame: Rect) -> String? { WindowSwitch.match(title: title, frame: frame, among: windows).map { "\($0.window.id) \($0.sure)" } }
+        #expect(found("WhatsApp", full) == "3 true")
+        #expect(found("Green Light - YouTube", half) == "2 true")
+        #expect(found("Green Light - YouTube", full) == "2 false")  // moved meanwhile
+        #expect(found("New name", half) == nil && WindowSwitch.match(title: "a", frame: half, among: []) == nil)
+        #expect(WindowSwitch.match(title: "New name", frame: half, among: [windows[1]])?.window.id == 2)
+    }
 }

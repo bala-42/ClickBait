@@ -409,6 +409,55 @@ enum AXInspector {
         return Rect(x: rect.minX, y: rect.minY, width: max(rect.width, 1), height: rect.height)
     }
 
+    /// Where the user is typing, for "finish my sentence": the text just before the caret and the caret's place.
+    struct TypingSpot: Equatable, Sendable {
+        var before: String, next: Character?
+        var role: String?, subrole: String?
+        /// The caret (Quartz; no width), and the field's right edge.
+        var caret: Rect, fieldRight: Double
+        var fontName: String?, fontSize: Double?
+    }
+
+    /// Only a text area with no selection; never a password field's text. Off the main thread.
+    static func typingSpot(pid: pid_t) -> TypingSpot? {
+        requestAccessibilityTree(pid: pid)
+        guard isTrusted, let focused = element(appElement(pid)).element(kAXFocusedUIElementAttribute) else { return nil }
+        let role = focused.string(kAXRoleAttribute), subrole = focused.string(kAXSubroleAttribute)
+        guard role == "AXTextArea", subrole != "AXSecureTextField", let field = focused.frame,
+              let selection = focused.attribute(kAXSelectedTextRangeAttribute), CFGetTypeID(selection) == AXValueGetTypeID() else { return nil }
+        var caret = CFRange()
+        // Type ID checked above.
+        guard AXValueGetValue(unsafeDowncast(selection, to: AXValue.self), .cfRange, &caret), caret.length == 0, caret.location > 0 else { return nil }
+        func ask(_ attribute: String, _ location: Int, _ length: Int) -> AnyObject? {
+            var range = CFRange(location: location, length: length), answer: AnyObject?
+            guard let value = AXValueCreate(.cfRange, &range),
+                  AXUIElementCopyParameterizedAttributeValue(focused.ref, attribute as CFString, value, &answer) == .success else { return nil }
+            return answer
+        }
+        // A piece of the text, not all of it: a long document is read at every pause.
+        let from = max(0, caret.location - SentenceCompletion.maxContext - 100)
+        guard let before = ask(kAXStringForRangeParameterizedAttribute, from, caret.location - from) as? String,
+              let bounds = ask(kAXBoundsForRangeParameterizedAttribute, caret.location - 1, 1), CFGetTypeID(bounds) == AXValueGetTypeID()
+        else { return nil }
+        var last = CGRect.zero
+        // Type ID checked above.
+        guard AXValueGetValue(unsafeDowncast(bounds, to: AXValue.self), .cgRect, &last), last.height > 0 else { return nil }
+        let count = (focused.attribute(kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue ?? caret.location
+        let next = caret.location < count ? (ask(kAXStringForRangeParameterizedAttribute, caret.location, 1) as? String)?.first : nil
+        let styled = ask(kAXAttributedStringForRangeParameterizedAttribute, caret.location - 1, 1) as? NSAttributedString
+        let font = styled.flatMap { $0.length > 0 ? $0.attribute(NSAttributedString.Key("AXFont"), at: 0, effectiveRange: nil) as? [String: Any] : nil }
+        return TypingSpot(before: before, next: next, role: role, subrole: subrole,
+                          caret: Rect(x: last.maxX, y: last.minY, width: 0, height: last.height), fieldRight: field.x + field.width,
+                          fontName: font?["AXFontName"] as? String, fontSize: (font?["AXFontSize"] as? NSNumber)?.doubleValue)
+    }
+
+    /// The words in the window around the field being typed in, without the field's own. Off the main thread.
+    static func textAroundField(pid: pid_t) -> String? {
+        guard isTrusted else { return nil }
+        let app = element(appElement(pid))
+        return app.element(kAXFocusedWindowAttribute).map { windowText($0, focused: app.element(kAXFocusedUIElementAttribute)) }
+    }
+
     /// The app's focused window on the current desktop (Quartz), for placing the chat.
     static func focusedWindowFrameOnScreen(pid: pid_t) -> Rect? {
         guard isTrusted else { return nil }

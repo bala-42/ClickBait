@@ -6,9 +6,12 @@ import Observation
 @MainActor
 @Observable
 final class AppSettings {
+    /// The pad's page on top; the pad starts from it (`PadController`).
+    nonisolated static let noteKey = "settings.notchNote"
+
     private enum Key {
         static let notchPanel = "settings.notchPanel"
-        static let notchNote = "settings.notchNote"
+        static let notchNote = AppSettings.noteKey
         static let userName = "settings.userName"
         static let notchDeckSeen = "settings.notchDeckSeen"
         static let notchVolumeHUD = "settings.notchVolumeHUD"
@@ -20,6 +23,11 @@ final class AppSettings {
         static let healthAlerts = "settings.healthAlerts"
         static let windowSwitcher = "settings.windowSwitcher"
         static let glances = "settings.glances"
+        static let launcher = "settings.launcher"
+        static let finishSentences = "settings.finishSentences"
+        static let finishOnBattery = "settings.finishOnBattery"
+        static let finishNever = "settings.finishNever"
+        static let rememberWriting = "settings.rememberWriting"
         static let greetings = "settings.greetings"
         static let morningCards = "settings.morningCards"
         static let searchPhotos = "settings.searchPhotos"
@@ -37,6 +45,7 @@ final class AppSettings {
         static let ignoreNotchInCaptures = "settings.ignoreNotchInCaptures"
         static let speechModel = "settings.speechModel"
         static let fillerWords = "settings.fillerWords"
+        static let ownWords = "settings.ownWords"
         static let ollamaModel = "settings.ollamaModel"
         static let ollamaFastModel = "settings.ollamaFastModel"
         static let geminiInternetAnswers = "settings.geminiInternetAnswers"
@@ -69,6 +78,10 @@ final class AppSettings {
         didSet { defaults.set(speechModel.rawValue, forKey: Key.speechModel) }
     }
 
+    /// Words always spelled the user's way, comma-separated (`OwnWords`).
+    var ownWords: String {
+        didSet { defaults.set(ownWords, forKey: Key.ownWords) }
+    }
     /// The user's own filler words and phrases, comma-separated, taken out of dictation.
     var fillerWords: String {
         didSet { defaults.set(fillerWords, forKey: Key.fillerWords) }
@@ -157,8 +170,24 @@ final class AppSettings {
         didSet { defaults.set(windowSwitcher, forKey: Key.windowSwitcher) }
     }
     /// ⌘ held over an app, a folder or a file shows what's inside (`Glance`); on unless turned off.
+    /// ⌃⇧ opens the launcher (`LauncherController`).
+    var launcher: Bool { didSet { defaults.set(launcher, forKey: Key.launcher) } }
     var glances: Bool {
         didSet { defaults.set(glances, forKey: Key.glances) }
+    }
+    /// "Finish my sentence" (`SentenceFinisher`): off until switched on; on battery too unless told not to; never in these apps.
+    var finishSentences: Bool {
+        didSet { defaults.set(finishSentences, forKey: Key.finishSentences) }
+    }
+    var finishOnBattery: Bool {
+        didSet { defaults.set(finishOnBattery, forKey: Key.finishOnBattery) }
+    }
+    var finishNever: AppBlocklist {
+        didSet { save(finishNever, forKey: Key.finishNever) }
+    }
+    /// "Remember how I write" (`WritingStore`), for finishing sentences and dictation: off until switched on.
+    var rememberWriting: Bool {
+        didSet { defaults.set(rememberWriting, forKey: Key.rememberWriting) }
     }
     /// Asked once whether to add the hooks (yes or no, never again).
     var agentNoticesAsked: Bool {
@@ -277,6 +306,7 @@ final class AppSettings {
             // Never chosen: whoever already has Base (the default before 2026-12-26) keeps it.
             ?? (defaults.string(forKey: Key.speechModelFolder(.baseEnglish)) != nil ? .baseEnglish : .default)
         fillerWords = defaults.string(forKey: Key.fillerWords) ?? ""
+        ownWords = defaults.string(forKey: Key.ownWords) ?? ""
         // A new install starts on the brain that suits this Mac; a chosen model is kept.
         ollamaModel = Self.nonEmpty(defaults.string(forKey: Key.ollamaModel)) ?? Brain.recommended(macMemoryGB: MachineFacts.memoryGB).model
         ollamaFastModel = Self.nonEmpty(defaults.string(forKey: Key.ollamaFastModel)) ?? OllamaProvider.defaultFastModel
@@ -300,6 +330,11 @@ final class AppSettings {
         healthAlerts = defaults.object(forKey: Key.healthAlerts) as? Bool ?? true
         windowSwitcher = defaults.object(forKey: Key.windowSwitcher) as? Bool ?? true
         glances = defaults.object(forKey: Key.glances) as? Bool ?? true
+        launcher = defaults.object(forKey: Key.launcher) as? Bool ?? true
+        finishSentences = defaults.bool(forKey: Key.finishSentences)
+        finishOnBattery = defaults.object(forKey: Key.finishOnBattery) as? Bool ?? true
+        rememberWriting = defaults.bool(forKey: Key.rememberWriting)
+        finishNever = Self.load(AppBlocklist.self, from: defaults, forKey: Key.finishNever) ?? AppBlocklist(apps: [])
         greetings = defaults.object(forKey: Key.greetings) as? Bool ?? true
         microphoneUID = defaults.string(forKey: Microphones.defaultsKey)
         morningCards = defaults.bool(forKey: Key.morningCards)

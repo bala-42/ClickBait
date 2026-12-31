@@ -311,6 +311,8 @@ public enum Prompt {
             return ["App: \(request.context.appName ?? "unknown")", "Style: \(style)",
                     document ? nil : request.writeAs.map { "The user's name: \($0)" },
                     document && !ScreenNeed.pointsAtSomething(instruction) ? nil : request.writeScreen.map { "On screen (context; may be cut short):\n\(String($0.prefix(DictationWriting.maxScreen)))" },
+                    document || request.writeLike.isEmpty ? nil
+                        : "How the user writes (match the tone and wording only; never use what they say):\n" + request.writeLike.map { "- \($0)" }.joined(separator: "\n"),
                     request.writeSubject.map { "Text to rework:\n\(String($0.prefix(DictationWriting.maxSubject)))" },
                     "Request: \(instruction)"]
                 .compactMap { $0 }.joined(separator: "\n\n")

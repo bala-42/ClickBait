@@ -18,6 +18,7 @@ public struct Modifiers: OptionSet, Hashable, Sendable {
 ///   was is decided by the app from what happened between press and release.
 /// - **Dictate** — hold fn+⌃ (Function+Control) alone, talk, let go: the words are typed
 ///   into the focused field (`Dictation`).
+/// - **Launch** — ⌃⇧ (Control+Shift) alone, held or tapped: the launcher (`LauncherRing`).
 ///
 /// Pressing any other key, or adding another modifier, means the user is reaching for a
 /// real shortcut (⌃⌥←, ⌥⌘Esc, ⌥⌘D…): either chord is cancelled.
@@ -32,12 +33,19 @@ public struct ChordDetector: Sendable {
         case dictatePressed
         case dictateReleased
         case dictateCancelled
+        case launchPressed
+        case launchReleased
+        case launchCancelled
     }
 
     public static let ask: Modifiers = [.control, .option]
     public static let explain: Modifiers = [.option, .command]
     public static let dictate: Modifiers = [.control, .function]
 
+    public static let launch: Modifiers = [.control, .shift]
+
+    private var launchHeld = false
+    private var last: Modifiers = []
     private var askHeld = false
     private var dictateHeld = false
     private var explainArmed = false
@@ -46,6 +54,19 @@ public struct ChordDetector: Sendable {
 
     public mutating func modifiersChanged(to modifiers: Modifiers) -> [Event] {
         var events: [Event] = []
+        let before = last
+        last = modifiers
+
+        if modifiers == Self.launch {
+            // Only pressed, not what's left as another shortcut's keys come up.
+            if !launchHeld, before.isSubset(of: Self.launch) {
+                launchHeld = true
+                events.append(.launchPressed)
+            }
+        } else if launchHeld {
+            launchHeld = false
+            events.append(modifiers.isStrictSubset(of: Self.launch) ? .launchReleased : .launchCancelled)
+        }
 
         if modifiers == Self.ask {
             if !askHeld {
@@ -81,7 +102,7 @@ public struct ChordDetector: Sendable {
     }
 
     /// Holding a chord (ask, dictate) or armed for a tap (explain).
-    public var isHolding: Bool { askHeld || dictateHeld || explainArmed }
+    public var isHolding: Bool { askHeld || dictateHeld || explainArmed || launchHeld }
 
     /// A chord whose keys are no longer down (`live`, read from the keyboard itself) lost its
     /// release: a secure text field or a lost event swallowed it. It is cancelled, never
@@ -91,11 +112,17 @@ public struct ChordDetector: Sendable {
         if askHeld, modifiers != Self.ask { askHeld = false; events.append(.askCancelled) }
         if dictateHeld, modifiers != Self.dictate { dictateHeld = false; events.append(.dictateCancelled) }
         if explainArmed, modifiers != Self.explain { explainArmed = false; events.append(.explainCancelled) }
+        if launchHeld, modifiers != Self.launch { launchHeld = false; events.append(.launchCancelled) }
+        last = modifiers
         return events
     }
 
     public mutating func keyPressed() -> [Event] {
         var events: [Event] = []
+        if launchHeld {
+            launchHeld = false
+            events.append(.launchCancelled)
+        }
         if explainArmed {
             explainArmed = false
             events.append(.explainCancelled)

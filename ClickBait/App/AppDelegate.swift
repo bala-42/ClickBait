@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var hotkey = HotkeyMonitor { [weak self] event in
         switch event {
         case .dictatePressed, .dictateReleased, .dictateCancelled: self?.dictation.handle(event)
+        case .launchPressed, .launchReleased, .launchCancelled: self?.launcher.handle(event)
         default: self?.coordinator.handle(event)
         }
     }
@@ -47,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var offeredPeeks: Set<URL> = []
     private let confirm = ConfirmController()
     private let escape = InputInterceptor()
+    private lazy var launcher = LauncherController(overlay: overlay)
     /// Shake while dragging: the companion opens into the file options.
     private lazy var dropRing: DropRingController = DropRingController(shelf: notch.shelf, overlay: overlay, confirm: confirm,
                                                    ask: { [weak self] files in
@@ -173,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !Self.isHostingTests else { return }
         NSApp.mainMenu = Self.mainMenu()
         dictation.noteTarget = { [weak self] in
-            guard let note = self?.notch.model.note, note.isTyping else { return FloatingNote.shared.typing }
+            guard let note = self?.notch.model.note, note.isTyping else { return PadController.shared.typing }
             return note.textView
         }
         NSApp.servicesProvider = servicesProvider
@@ -273,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let options = settings.visionOptions
             let why = !settings.visionDescribe ? "Describe multimedia is off"
                 : !options.onBattery && VisionOptions.onBatteryPower ? "I read them while the Mac is plugged in" : nil
-            return (settings.notchNote, options, why)
+            return (PadController.shared.words, options, why)
         }
         notchChat.model.internet = settings.internet
         UnitsModel.shared.internet = settings.internet
@@ -398,6 +400,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wireGallery()
         ClipboardHistory.shared.start()
         CopyPreview.shared.overlay = overlay
+        CopyPreview.shared.say = { [weak self] in self?.overlay.showDone("copied", for: CopyPreview.saying) }
         // The timer bubble's countdown or Pomodoro phase ended: a pill by the cursor.
         NotchTimerClock.shared.onFinish = { [weak self] text, alarm in
             guard let self else { return }
@@ -425,11 +428,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         ShelfDrop.act = { [weak self] option, choice, files in self?.dropRing.act(option, choice: choice, on: files) }
+        dropRing.onDrag = { [weak self] in self?.notch.dragMoved() }
         dropRing.start()
+        launcher.enabled = { [weak self] in self?.settings.launcher ?? false }
         coordinator.overlayQuietDone = { [weak self] in
             self?.overlay.endWorking()
             self?.overlay.dismissAnswer()
         }
+        PadController.shared.attach(notch.model.note)
+        PadController.shared.onOut = { [weak self] in self?.notch.makeRoom() }
+        ClipboardHistory.shared.onText = { PadController.shared.copied($0) }
         TakeMeThere.say = { [weak self] text in self?.overlay.showHoverHint(text) }
         // Never over what it's in the middle of; the button says "Copied" either way.
         CodeBlock.onCopy = { [weak self] in
@@ -449,6 +457,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Glance.shared.overlay = overlay
         Glance.shared.enabled = { [weak self] in self?.settings.glances ?? false }
         Glance.shared.start()
+        let finisher = SentenceFinisher.shared
+        finisher.enabled = { [weak self] in
+            guard let self, settings.finishSentences, settings.finishOnBattery || !VisionOptions.onBatteryPower else { return false }
+            return !overlay.looksBusy && !coordinator.ownsEscape
+        }
+        finisher.refuses = { [weak self] id in
+            guard let self else { return true }
+            return settings.blocklist.isBlocked(bundleID: id) || settings.finishNever.isBlocked(bundleID: id)
+        }
+        finisher.provider = { [weak self] in self?.settings.makeProvider() }
+        finisher.remembers = { [weak self] in self?.settings.rememberWriting ?? false }
+        escape.onFinish = { finisher.take($0) }
+        escape.onTyped = { finisher.typed($0, isShortcut: $1) }
         escape.onPrompterKey = { code in
             let studio = StudioModel.shared
             guard studio.prompting else { return false }
@@ -1238,7 +1259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch action {
             case .note:
                 notch.makeRoom()
-                FloatingNote.shared.toggle(notch.model.note)
+                PadController.shared.toggle()
             case .markup:
                 guard let file = Screenshots.latest() else { return ToolHooks.say("take a screenshot first, then mark it up") }
                 notch.makeRoom()
@@ -1533,7 +1554,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var found = false
         if let tab = homeTab {
             switch tab.browser {
-            case .chrome: found = await Task.detached(priority: .userInitiated) { ChromeTabs.select(tab, pid: pid) }.value
+            case .chrome: found = await WindowSwitcher.show(tab, in: homeApp)
             case .safari: found = (try? await AppleScriptRunner.run(tab.safariReturnScript, app: tab.browser.name)) == "true"
             }
             if found { Log.app.notice("Go there: its tab, by \(tab.browser.name, privacy: .public)") }
@@ -1802,7 +1823,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = notchChat.model.voice.start()
             let dictation = coordinator.startDictation()
             check(dictation == nil && !coordinator.isCardRecording, "dictation takes over (got \(dictation ?? "nil"))")
-            _ = await coordinator.finishDictation(prompt: "")
+            _ = await coordinator.finishDictation(prompt: "", words: OwnWords(settings.ownWords))
             coordinator.endDictation()
             // 4. Esc stops a recording.
             _ = notchChat.model.voice.start()

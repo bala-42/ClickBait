@@ -35,8 +35,10 @@ enum NoteLayout {
     }
 
     /// How long after they're thrown the last note's drawing is done (`ToolFan`'s wait, then `ToolSketch`'s strokes).
-    static func drawn(_ count: Int) -> Double { landed + Double(count - 1) * 0.08 + 0.65 }
+    static func drawn(_ count: Int) -> Double { landed + Double(count - 1) * apart + 0.65 }
     static let landed = 0.38
+    /// Between one note's throw and the next: close enough to read as one sweep (user's ask, 2026-12-31: smoother; it was 0.08).
+    static let apart = 0.055
 
     static func place(_ card: ToolCard) -> Place {
         let tools = card.group.tools
@@ -100,19 +102,19 @@ extension ToolCard {
     }
 }
 
-/// Every tile's notes; those not out are tucked in the notch.
+/// Every tile's notes; those not out are tucked in the notch. Built a tile at a time once nothing moves:
+/// all 24 as Toolbox arrived froze it 140-390 ms (measured 2026-12-31).
 struct ToolFan: View {
     let model: NotchController.Model
     /// Where the open card starts.
     let top: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var built: Set<ToolGroup> = []
 
     var body: some View {
+        let still = model.settled && !model.sliding && model.showsGallery
         ZStack(alignment: .top) {
-            ForEach(ToolGroup.allCases) { group in
-                ForEach(Array(group.tools.enumerated()), id: \.element) { index, card in
-                    note(card, index: index, group: group)
-                }
+            ForEach(ToolGroup.allCases.filter { built.contains($0) || model.fan == $0 || model.openTool?.group == $0 }) { group in
+                TileNotes(model: model, top: top, group: group).onAppear { built.insert(group) }
             }
         }
         .frame(width: DeckLayout.size.width, height: DeckLayout.size.height, alignment: .top)
@@ -120,33 +122,67 @@ struct ToolFan: View {
         .accessibilityHidden(model.fan == nil)
         .onAppear { model.micMuted = SystemAudio.inputMuted }
         .onDisappear { model.picked = nil }
+        .task(id: still) {
+            guard still, !model.still else { return }
+            for group in ToolGroup.allCases where !built.contains(group) {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard !Task.isCancelled else { return }
+                built.insert(group)
+            }
+        }
+    }
+}
+
+/// One tile's notes.
+private struct TileNotes: View {
+    let model: NotchController.Model
+    let top: CGFloat
+    let group: ToolGroup
+    /// Drawn once tucked away, so they come out of the notch even when they were built for it just now.
+    @State private var ready = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // Read every time, not only once its tile is open: SwiftUI kept the old value of one it hadn't seen read, and
+        // the notes built ahead never came out (user's report, 2026-12-31).
+        let ready = self.ready
+        ZStack(alignment: .top) {
+            ForEach(Array(group.tools.enumerated()), id: \.element) { index, card in note(card, index: index, ready: ready) }
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(20))
+            self.ready = true
+        }
     }
 
-    private func note(_ card: ToolCard, index: Int, group: ToolGroup) -> some View {
-        let there = model.fan == group && model.state == .expanded, grown = model.openTool == card, picked = there && !model.drawing && model.picked == .tool(card)
+    private func note(_ card: ToolCard, index: Int, ready: Bool) -> some View {
+        let there = model.fan == group && model.state == .expanded && (ready || model.still), grown = model.openTool == card, picked = there && !model.drawing && model.picked == .tool(card)
         let place = NoteLayout.place(card), full = ToolGrowth.full(NoteLayout.size)
         // The others in its row make room for the picked one's yellow page.
         let across = NoteLayout.across(group.tools.count)
         let front = there && !model.drawing ? group.tools.firstIndex { model.picked == .tool($0) }.flatMap { $0 / across == index / across ? $0 : nil } : nil
         let aside = front.map { (index < $0 ? -NoteLayout.room : NoteLayout.room) * place.scale } ?? 0
-        let spin = Double(place.x > 0 ? -1 : 1) * (abs(place.x) > 300 ? 42 : 30)
+        let spin = Double(place.x > 0 ? -1 : 1) * (abs(place.x) > 300 ? 20 : 14)
+        // Out one after another; back the other way round, closer together.
+        let turn = there ? place.turn * NoteLayout.apart : (Double(group.tools.count - 1) - place.turn) * 0.02
         return PaperNote(card: card, state: card.state(micMuted: model.micMuted),
-                         picked: picked, blank: grown, drawn: there || grown, wait: NoteLayout.landed + place.turn * 0.08, low: index >= across) { model.use(card) }
+                         picked: picked, blank: grown, drawn: there || grown, page: there && !model.drawing, wait: NoteLayout.landed + place.turn * NoteLayout.apart, low: index >= across) { model.use(card) }
+            .equatable()  // the pointer going from one to another redraws those two, not all of them
             .onHover { inside in
                 if inside { model.picked = .tool(card) } else if model.picked == .tool(card) { model.picked = nil }
             }
             // Over the card it becomes, gone as that one takes over.
             .opacity(there ? 1 : 0)
             .animation(reduceMotion ? .easeOut(duration: 0.15) : grown ? .easeOut(duration: 0.16).delay(0.2) : .easeOut(duration: 0.08), value: grown)
-            .animation(reduceMotion ? .easeOut(duration: 0.15) : there ? .easeOut(duration: 0.12).delay(place.turn * 0.08) : .easeIn(duration: 0.1).delay(0.1), value: there)
-            .scaleEffect(grown ? full : there || reduceMotion ? CGSize(width: place.scale, height: place.scale) : CGSize(width: 0.2, height: 0.2))
+            .animation(reduceMotion ? .easeOut(duration: 0.15) : there ? .easeOut(duration: 0.18).delay(turn) : .easeInOut(duration: 0.2).delay(turn + 0.04), value: there)
+            .scaleEffect(grown ? full : there || reduceMotion ? CGSize(width: place.scale, height: place.scale) : CGSize(width: 0.35, height: 0.35))
             .rotationEffect(.degrees(grown ? 0 : there || reduceMotion ? place.tilt * (picked ? 0.4 : 1) : spin))
             .offset(x: grown ? 0 : there || reduceMotion ? place.x + aside : place.x * 0.12,
                     y: grown ? ToolGrowth.middle(top, NoteLayout.size) : there || reduceMotion ? place.y : -70)
             .zIndex(grown ? 2 : picked ? 1 : 0)
             .animation(reduceMotion ? nil : Look.Motion.grow, value: grown)
             .animation(reduceMotion ? nil : .spring(response: 0.36, dampingFraction: 0.82), value: model.picked)
-            .animation(reduceMotion ? nil : there ? .spring(response: 0.46, dampingFraction: 0.74).delay(place.turn * 0.08) : .easeIn(duration: 0.2), value: there)
+            .animation(reduceMotion ? nil : Look.Motion.grow.delay(turn), value: there)
             .allowsHitTesting(there)
             .accessibilityHidden(!there)
     }
@@ -178,7 +214,11 @@ struct ToolGrowth: ViewModifier {
     }
 }
 
-private struct PaperNote: View {
+private struct PaperNote: View, Equatable {
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        (a.card, a.state, a.picked, a.blank, a.drawn, a.page) == (b.card, b.state, b.picked, b.blank, b.drawn, b.page) && (a.wait, a.low) == (b.wait, b.low)
+    }
+
     static let blue = Color(hex: 0x2F56C8)
     let card: ToolCard
     let state: String?
@@ -186,6 +226,8 @@ private struct PaperNote: View {
     /// Only its paper, turning into the open card's colour, while it's that size.
     let blank: Bool
     let drawn: Bool
+    /// Its yellow page is behind it, ready to slide out: only once the notes are out and still.
+    let page: Bool
     /// Before its drawing starts: it has landed.
     let wait: Double
     /// In the second row.
@@ -223,13 +265,17 @@ private struct PaperNote: View {
             .frame(width: NoteLayout.size.width, height: NoteLayout.size.height)
             .background { if blank { NotchController.Model.Tab.toolbox.note } else { ZStack { Paper.warm; DotGrid(); PaperGrain(pale: true) } } }
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+            // A plain shape's shadow: the whole note's was blurred afresh for every stroke of its drawing.
+            .background {
+                RoundedRectangle(cornerRadius: 14, style: .continuous).fill(blank ? NotchController.Model.Tab.toolbox.note : Paper.warm)
+                    .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+            }
             .background(alignment: .topLeading) {
-                PlanPage(steps: words.steps, get: words.get, more: words.more, out: picked)
+                if page || picked { PlanPage(steps: words.steps, get: words.get, more: words.more, out: picked)
                     .opacity(picked ? 1 : 0)
                     .animation(.easeOut(duration: 0.05).delay(picked ? 0 : 0.15), value: picked)
                     .rotationEffect(.degrees(picked ? -2.5 : 0))
-                    .offset(x: picked ? -NoteLayout.reach : 20, y: NoteLayout.planTop(low: low))
+                    .offset(x: picked ? -NoteLayout.reach : 20, y: NoteLayout.planTop(low: low)) }
             }
             // The pointer may be over the yellow page too: the note moved out from under it.
             .padding(.leading, picked ? NoteLayout.reach : 0)

@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import Testing
 @testable import ClickBait
+import ClickBaitCore
 @preconcurrency import WhisperKit
 
 /// Whisper models compared on the same spoken sentences (macOS voices, `say`): word error
@@ -75,6 +76,16 @@ struct SpeechBenchTests {
         #expect(try await hear("Anna", "Wo finde ich die Einstellungen für den Drucker").contains("Einstellungen für den Drucker"))
         #expect(try await hear("Tingting", "明天早上提醒我给妈妈打电话").contains("妈妈打电话"))
         #expect(try await hear("Vani", "நாளை காலை அம்மாவை அழைக்க நினைவூட்டு").contains("அம்மாவை"))
+        // A made-up name on the user's list, or on screen (user's report, 2026-12-31).
+        let names = OwnWords("").adding(screen: ["TypeWhisper", "WhatsApp"])
+        for voice in ["Samantha", "Daniel", "Karen", "Rishi"] {
+            for said in ["Type Whisper", "I just tried Type Whisper and it was hard to dictate"] {
+                let clip = try Self.clip(voice, said, "pair"), plain = try await speech.transcribe(clip, prompt: "Atlas.")
+                let heard = try await speech.transcribe(clip, prompt: "Atlas.", words: names)
+                print("BENCH names \(voice): \(plain) → \(heard)")
+                #expect(heard.contains("TypeWhisper"))
+            }
+        }
         #expect(try await hear("Rishi", "Send the invoice PDF to Priya over AirDrop", "Messages Priya Raghunathan invoice.pdf Share AirDrop").contains("Priya "))
     }
 

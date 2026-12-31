@@ -4,7 +4,7 @@ import ClickBaitCore
 /// fn+⌃ dictation (`Dictation`): hold, speak, let go — the words go into the focused field.
 /// At the press: the microphone starts, the companion turns Shamrock with bars that follow the
 /// voice, and the focused field and the words on screen are read (accessibility, off the main
-/// thread, no screenshot). At the release: Whisper writes the words with the screen's words as
+/// thread), and the names anywhere on that screen from one picture of it (`ScreenNames`). At the release: Whisper writes the words with the screen's words as
 /// spelling hints, the local model tidies them for the app (raw words if it's slow), and they
 /// are pasted — or only copied ("transcribed · ⌘V to paste") with no text field, in a password
 /// field, or when another app came to the front meanwhile. Another key, or another modifier,
@@ -14,6 +14,7 @@ final class DictationController {
     private let coordinator: AskCoordinator
     private let overlay: OverlayController
     private var targetTask: Task<DictationTarget, Never>?
+    private var namesTask: Task<[String], Never>?
     private var app: NSRunningApplication?
     private var work: Task<Void, Never>?
     private var recording = false
@@ -47,6 +48,9 @@ final class DictationController {
         self.app = app
         let pid = app?.processIdentifier
         targetTask = Task.detached(priority: .userInitiated) { AXInspector.dictationTarget(pid: pid) }
+        namesTask = Task { [coordinator] in
+            await ScreenNames.read(capturer: coordinator.capturer, blocklist: coordinator.settings.blocklist, pid: pid)
+        }
         Log.ask.notice("Dictation: listening")
     }
 
@@ -69,8 +73,11 @@ final class DictationController {
         let target = await targetTask?.value ?? DictationTarget()
         let hints = Dictation.hints(windowTitle: target.windowTitle, labels: target.labels, textBeforeCaret: target.textBeforeCaret,
                                     windowText: target.windowText)
+        // Read while the user spoke; a very short dictation waits a moment for it, never long.
+        let words = OwnWords(coordinator.settings.ownWords).adding(screen: await ScreenNames.within(.milliseconds(900), namesTask))
+            .adding(screen: writing?.memory.names ?? [])
         let heard: String
-        switch await coordinator.finishDictation(prompt: hints) {
+        switch await coordinator.finishDictation(prompt: hints, words: words) {
         case .success(let text): heard = text
         case .failure(let error):
             overlay.setDictating(false)
@@ -105,23 +112,25 @@ final class DictationController {
         let heardAt = ContinuousClock.now
         let names = Dictation.glossary(windowTitle: target.windowTitle, labels: target.labels, textBeforeCaret: target.textBeforeCaret,
                                        windowText: target.windowText)
-        let tidied = await coordinator.tidyDictation(spoken, app: app?.localizedName, screenWords: names.joined(separator: ", "),
+        let tidied = await coordinator.tidyDictation(spoken, app: app?.localizedName, screenWords: (words.words + names).joined(separator: ", "),
                                                      before: note == nil ? target.textBeforeCaret : nil)
         if let note {
             overlay.setDictating(false)
             let before = (note.string as NSString).substring(to: min(note.selectedRange().location, (note.string as NSString).length))
-            note.insertAtCaret(Dictation.joined(Dictation.parseTidy(tidied, raw: spoken), after: before))
+            note.insertAtCaret(Dictation.joined(words.spell(Dictation.parseTidy(tidied, raw: spoken)), after: before))
             Log.ask.notice("Dictation: typed into the shelf note")
             return
         }
-        let clean = Dictation.withoutRepeat(Dictation.parseTidy(tidied, raw: spoken), of: target.textBeforeCaret, heard: spoken)
+        let clean = Dictation.withoutRepeat(words.spell(Dictation.parseTidy(tidied, raw: spoken)), of: target.textBeforeCaret, heard: spoken)
         let text = Dictation.joined(clean, after: target.textBeforeCaret)
         let sameApp = app != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == app?.processIdentifier
         let delivery = Dictation.delivery(role: target.role, subrole: target.subrole, editable: target.editable, sameApp: sameApp)
         overlay.setDictating(false)
         let appName = app?.localizedName ?? "?"
         switch delivery {
-        case .paste: Clipboard.paste(text)
+        case .paste:
+            Clipboard.paste(text)
+            if !coordinator.settings.blocklist.isBlocked(bundleID: app?.bundleIdentifier) { writing?.add(clean, app: app?.localizedName) }
         case .copyOnly:
             Clipboard.copy(text)
             overlay.showDone(Dictation.copiedNote)
@@ -133,6 +142,9 @@ final class DictationController {
             tidied \(tidied == nil ? "no (raw)" : "yes", privacy: .public) in \(String(describing: ContinuousClock.now - heardAt), privacy: .public))
             """)
     }
+
+    /// How the user writes, if they've let Deckhand learn it.
+    private var writing: WritingStore? { coordinator.settings.rememberWriting ? .shared : nil }
 
     /// Writes what was asked for and puts it in: over the selection, the last result or the draft
     /// it reworks (selected first, so the paste replaces it), or at the caret. ⌘Z undoes it.
@@ -147,7 +159,8 @@ final class DictationController {
         case .screen: nil
         }
         guard let written = await coordinator.writeDictation(instruction, subject: reworked, screen: target.windowText,
-                                                             app: app?.localizedName) else {
+                                                             app: app?.localizedName,
+                                                             like: writing?.memory.examples(app: app?.localizedName, subject: instruction) ?? []) else {
             overlay.show(.error("Couldn't write that. Try again, or start with \"type\" to type your words."))
             Log.ask.notice("Dictation: writing failed (\(subject.rawValue, privacy: .public))")
             return
@@ -179,6 +192,7 @@ final class DictationController {
         guard recording else { return }
         recording = false
         targetTask?.cancel()
+        namesTask?.cancel()
         end()
         Log.ask.notice("Dictation dropped: \(reason, privacy: .public)")
     }
@@ -187,6 +201,7 @@ final class DictationController {
         coordinator.endDictation()
         if overlay.model.isDictating { overlay.setDictating(false) }
         targetTask = nil
+        namesTask = nil
         app = nil
         work = nil
     }

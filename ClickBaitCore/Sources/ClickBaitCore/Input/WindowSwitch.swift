@@ -34,4 +34,21 @@ public enum WindowSwitch {
         guard count > 0 else { return 0 }
         return (index + (backwards ? -1 : 1) + count) % count
     }
+
+    /// A window and where it is (Quartz).
+    public struct Placed: Equatable, Sendable {
+        public let id: UInt32, title: String, frame: Rect
+        public init(id: UInt32, title: String, frame: Rect) { (self.id, self.title, self.frame) = (id, title, frame) }
+    }
+
+    /// The window a browser means by `title` and `frame`. Several can share a place (one behind another, or on other desktops)
+    /// and two can share a title; `sure` when both fit. Nil when neither says which.
+    public static func match(title: String, frame: Rect, among windows: [Placed]) -> (window: Placed, sure: Bool)? {
+        func there(_ window: Placed) -> Bool {
+            abs(window.frame.x - frame.x) < 3 && abs(window.frame.y - frame.y) < 3 && abs(window.frame.width - frame.width) < 3 && abs(window.frame.height - frame.height) < 3
+        }
+        if let both = windows.first(where: { $0.title == title && there($0) }) { return (both, true) }
+        let named = windows.filter { $0.title == title }, placed = windows.filter(there)
+        return (named.count == 1 ? named.first : placed.count == 1 ? placed.first : named.first).map { ($0, false) }
+    }
 }

@@ -8,6 +8,8 @@ public enum NoteEditing {
     public struct Edit: Equatable, Sendable {
         public let text: String
         public let caret: Int
+        /// What stays selected from the caret on.
+        public var length = 0
     }
 
     public static let bullet = "• "
@@ -29,7 +31,7 @@ public enum NoteEditing {
         if content.hasSuffix("\n") { content.removeLast() }
         let indent = String(content.prefix { $0 == " " })
         let rest = String(content.dropFirst(indent.count))
-        let marker = [bullet, unchecked, checked].first { rest.hasPrefix($0) }
+        let marker = [bullet, unchecked, checked].first { rest.hasPrefix($0) } ?? rest.prefixMatch(of: /\d{1,3}\.[ ]/).map { String($0.output) }
         return Line(range: range, indent: indent, marker: marker, body: marker.map { String(rest.dropFirst($0.count)) } ?? rest)
     }
 
@@ -37,15 +39,22 @@ public enum NoteEditing {
     public static func newline(in text: String, at caret: Int) -> Edit? {
         let ns = text as NSString
         let current = line(in: ns, at: caret)
-        guard let marker = current.marker else { return nil }
+        guard let marker = current.marker else {
+            // A `list` page's first line is followed by its first box.
+            guard current.range.location == 0, PadPage.kind(of: text) == .list else { return nil }
+            let next = "\n" + unchecked, after = caret + next.utf16.count
+            return Edit(text: boxed(ns.replacingCharacters(in: NSRange(location: caret, length: 0), with: next), from: after), caret: after)
+        }
+        guard number(marker) == nil || hasLists(text) else { return nil }
         if current.body.trimmingCharacters(in: .whitespaces).isEmpty {
             // An empty item: the list ends here; the marker goes.
             let markerRange = NSRange(location: current.range.location + (current.indent as NSString).length, length: (marker as NSString).length)
             let edited = ns.replacingCharacters(in: markerRange, with: "")
             return Edit(text: edited, caret: markerRange.location)
         }
-        let next = "\n" + current.indent + (marker == checked ? unchecked : marker)
-        return Edit(text: ns.replacingCharacters(in: NSRange(location: caret, length: 0), with: next), caret: caret + (next as NSString).length)
+        let next = "\n" + current.indent + (marker == checked ? unchecked : number(marker).map { "\($0 + 1). " } ?? marker)
+        let after = caret + (next as NSString).length
+        return Edit(text: renumber(ns.replacingCharacters(in: NSRange(location: caret, length: 0), with: next), after: after), caret: after)
     }
 
     /// The bullet button: bullets the caret's line, or takes its bullet off.

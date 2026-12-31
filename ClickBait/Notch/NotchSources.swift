@@ -179,12 +179,10 @@ final class MusicBridge {
         case .chrome:
             // Whichever Chrome process has the tab (a hidden one can share the bundle id).
             let apps = NSRunningApplication.runningApplications(withBundleIdentifier: tab.browser.rawValue)
-            let chrome = apps.first { ChromeTabs.select(tab, pid: $0.processIdentifier) }
-            Log.app.notice("Notch cover: tab in Chrome \(chrome != nil ? "selected" : "NOT found", privacy: .public) (\(apps.count, privacy: .public) Chrome process(es))")
-            // Selecting the tab doesn't bring Chrome forward from a click in the notch (macOS
-            // ignores an activation asked for by an app that isn't in front: user's report,
-            // 2026-11-01). As "go there" does: accessibility raises it, then it's checked.
-            if let chrome { bringForward(chrome) }
+            Task {
+                for app in apps where await WindowSwitcher.show(tab, in: app) { return }
+                Log.app.notice("Notch cover: tab in Chrome NOT found (\(apps.count, privacy: .public) Chrome process(es))")
+            }
         case .safari:
             Task {
                 let found = (try? await AppleScriptRunner.run(tab.safariReturnScript, app: tab.browser.name)) == "true"

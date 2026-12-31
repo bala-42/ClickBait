@@ -23,7 +23,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .timer: "Clocks"
         case .units: "Units"
         case .calculator: "Calculator"
-        case .note: "Floating note"
+        case .note: "Notepad"
         case .undo: "Undo"
         case .devices: "Devices & Wi-Fi"
         case .agents: "AI Agents"
@@ -108,7 +108,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
     @MainActor func state(micMuted: Bool) -> String? {
         switch self {
         case .recording where ScreenRecorder.shared.recording: "Recording, click to stop"
-        case .note where FloatingNote.shared.shown: "Showing, click to hide"
+        case .note where PadController.shared.out: "Out, click to put back"
         case .timer: NotchTimerClock.shared.running ? "Running" : nil
         case .mic where micMuted: "Muted, click for on"
         default: nil

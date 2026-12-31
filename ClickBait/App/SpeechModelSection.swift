@@ -38,6 +38,11 @@ struct SpeechModelSection: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             if showsPicker {  // Settings only: setup is just the model
+            TextField("Your words", text: $settings.ownWords, prompt: Text("e.g. TypeWhisper, cube control = kubectl"))
+            Text("Names and terms to spell your way whenever you speak, separated by commas. If one is heard as something else, write \"what's heard = what to write\". Names on your screen are picked up by themselves, and remembered until you quit.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             TextField("Your filler words", text: $settings.fillerWords, prompt: Text("e.g. kind of, you see"))
             Text("Dictation already drops \"um\", \"erm\" and openers like \"yeah, so, hi, just\". Add your own here, separated by commas.")
                 .font(.callout)

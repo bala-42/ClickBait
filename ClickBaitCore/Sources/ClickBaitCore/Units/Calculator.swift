@@ -63,7 +63,7 @@ public struct Calculator: Sendable {
         public let value: Double
     }
 
-    enum Function: String { case sin, cos, tan, asin = "sin⁻¹", acos = "cos⁻¹", atan = "tan⁻¹", ln, log, root = "√", cube = "³√" }
+    enum Function: String { case sin, cos, tan, asin = "sin⁻¹", acos = "cos⁻¹", atan = "tan⁻¹", ln, log, root = "√", cube = "³√", log2 = "log₂", ceil, floor }
 
     enum Token: Equatable {
         case digit(Character), number(Double), plus, minus, times, divide, power, fraction, negative
@@ -144,8 +144,10 @@ public struct Calculator: Sendable {
         add(.number(line.value))
     }
 
-    private func answered() throws -> Double {
-        var sum = try Sum(tokens, degrees: degrees, answer: value)
+    private func answered() throws -> Double { try Self.value(of: tokens, degrees: degrees, answer: value) }
+
+    static func value(of tokens: [Token], degrees: Bool = true, answer: Double) throws -> Double {
+        var sum = try Sum(tokens, degrees: degrees, answer: answer)
         return try sum.answer()
     }
 
@@ -420,9 +422,11 @@ public struct Calculator: Sendable {
             case .asin: return Darwin.asin(x) * back
             case .acos: return Darwin.acos(x) * back
             case .atan: return Darwin.atan(x) * back
-            case .ln, .log:
+            case .ln, .log, .log2:
                 guard x > 0 else { throw Wrong.sum }
-                return function == .ln ? Darwin.log(x) : log10(x)
+                return function == .ln ? Darwin.log(x) : function == .log ? log10(x) : Darwin.log2(x)
+            case .ceil: return x.rounded(.up)
+            case .floor: return x.rounded(.down)
             case .root: return x.squareRoot()
             case .cube: return cbrt(x)
             }

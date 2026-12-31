@@ -117,6 +117,17 @@ struct GlancePaperTests {
         model.back()
         for _ in 0..<40 where !model.trail.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         #expect(model.trail.isEmpty)
+        // An empty folder says so, in the list and beside one.
+        let empty = folder.appending(path: "Empty")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        model.set(await model.read(.file(empty), on: screen))
+        try draw(model, "folder-empty")
+        model.set(await model.read(.file(folder), on: screen))
+        guard case .folder(let whole) = model.content else { Issue.record("not a folder"); return }
+        model.rest(on: try #require(whole.rows.first { $0.name == "Empty" }))
+        for _ in 0..<60 where model.pane?.url.lastPathComponent != "Empty" { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(model.pane?.inside.flatMap(GlanceModel.words) == "Nothing in here")
+        try draw(model, "folder-empty-beside")
         // Files by themselves: a picture at its size, words to scroll.
         for (name, live) in [("Garden.png", false), ("Shopping list.txt", true)] {
             let read = await model.read(.file(folder.appending(path: name)), on: screen)
@@ -129,6 +140,60 @@ struct GlancePaperTests {
     }
 
     /// Quick Look aborts the app when it's closed out of its window; SwiftUI often takes it out first.
+    /// Markdown is formatted, with the picture beside it; as tall as what it says.
+    @Test func markdownIsFormatted() async throws {
+        let folder = try folder(), screen = try #require(NSScreen.main)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let long = folder.appending(path: "Trip.md"), short = folder.appending(path: "Short.md")
+        try Data("""
+        ---
+        title: Garden plan
+        tags: [spring, beds]
+        ---
+        # Garden plan
+        What goes **where**, and *when*. See [the guide](https://example.com) or `plan.swift`.[^1]
+
+        - [x] Dig the beds
+        - [ ] Plant
+          1. Tomatoes
+          2. Beans
+
+        > [!TIP]
+        > Water in the morning.
+        >
+        > Never at noon.
+
+        ## Costs
+        | Thing | Where | Price |
+        |:--|:--|--:|
+        | Seeds | Market | 12.50 |
+        | Soil, four large bags of the dark kind | Garden centre | 40 |
+
+        ```swift
+        let beds = 4 // each 2 m
+        ```
+
+        ![The garden](Garden.png)
+
+        > As my aunt says.
+
+        [^1]: Not written yet.
+        """.utf8).write(to: long)
+        try Data("# Hi\n\nShort.".utf8).write(to: short)
+        for (file, name) in [(long, "markdown"), (short, "markdown-short")] {
+            let model = GlanceModel(), read = await model.read(.file(file), on: screen)
+            guard case .file(let look) = read else { Issue.record("not a file"); return }
+            let page = try #require(look.markdown)
+            #expect(look.image == nil && !look.live && page.pictures.count == (file == long ? 1 : 0))
+            #expect(file == long ? look.size.height > 400 : (50...130).contains(look.size.height))
+            model.set(read)
+            try draw(model, name)
+        }
+        try Data().write(to: short)
+        let empty = await FileLook.read(short, most: CGSize(width: 500, height: 500))
+        #expect(empty.markdown == nil)
+    }
+
     @Test func aPreviewAlreadyGoneIsNotClosed() throws {
         let view = try #require(QLPreviewView(frame: CGRect(x: 0, y: 0, width: 200, height: 200), style: .compact))
         GlanceQuickLook.dismantleNSView(view, coordinator: ())

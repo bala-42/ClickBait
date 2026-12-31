@@ -94,20 +94,21 @@ enum ChromeTabs {
         return execute(javascript, tabID: tab.tab, pid: pid)
     }
 
-    /// Selects the tab (wherever it is now), brings its window to the front and Chrome
-    /// forward, which switches to that window's desktop. False when the tab is gone.
-    static func select(_ target: BrowserTab, pid: pid_t) -> Bool {
-        guard let app = chrome(pid) else { return false }
+    /// Selects the tab (wherever it is now) and makes its window Chrome's first; says which window that is, or nil when the
+    /// tab is gone. Chrome isn't brought forward here: already in front with another window, it stays on that one's desktop
+    /// (`WindowSwitcher.show` goes to the window itself).
+    static func select(_ target: BrowserTab, pid: pid_t) -> (title: String, frame: Rect)? {
+        guard let app = chrome(pid) else { return nil }
         for window in snapshot(app.value(forKey: "windows")) {
             for (index, tab) in snapshot(window.value(forKey: "tabs")).enumerated() {
                 guard number(tab.value(forKey: "id")) == target.tab else { continue }
                 window.setValue(index + 1, forKey: "activeTabIndex")
                 window.setValue(1, forKey: "index")
-                app.activate()
-                return true
+                let bounds = rect(window.value(forKey: "bounds")) ?? .zero
+                return (string(window.value(forKey: "title")) ?? "", Rect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height))
             }
         }
-        return false
+        return nil
     }
 
     private static func resolved(_ value: Any?) -> Any? {

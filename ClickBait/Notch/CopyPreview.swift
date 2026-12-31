@@ -9,7 +9,14 @@ final class CopyPreview {
     static let shared = CopyPreview()
     /// Set by the app delegate.
     weak var overlay: OverlayController?
-    private var current: UUID?
+    /// "copied" with a tick, by the companion (set by the app delegate).
+    var say: () -> Void = {}
+    private(set) var current: UUID?
+    /// How long the companion says so, before it turns into the item again.
+    static let saying = Duration.seconds(1.5)
+    /// Just copied: not shown again while the companion says so, or it would take the pill's place.
+    private var justCopied: UUID?
+    private var telling: Task<Void, Never>?
     private var loading: Task<Void, Never>?
     private var leaving: Task<Void, Never>?
     private var folding: Task<Void, Never>?
@@ -23,6 +30,8 @@ final class CopyPreview {
     func point(at entry: ClipboardHistory.Entry) {
         lastPoint = NSEvent.mouseLocation
         guard entry.id != current else { return place() }
+        guard entry.id != justCopied else { return }
+        justCopied = nil
         guard entry.isWorthPreviewing, overlay?.looksBusy == false else { return fold() }
         leaving?.cancel()
         loading?.cancel()
@@ -45,11 +54,29 @@ final class CopyPreview {
 
     /// Off that row, or the row is gone. A moment's grace: the next row may be a few points away.
     func leave(_ id: UUID) {
+        if id == justCopied { justCopied = nil }
         guard id == current else { return }
         leaving?.cancel()
         leaving = Task {
             try? await Task.sleep(for: .milliseconds(120))
             if !Task.isCancelled { fold() }
+        }
+    }
+
+    /// A click copied it: the companion turns back from its preview, says so, and is the item again
+    /// if the pointer is still on it (user's asks, 2026-12-31).
+    func copied(_ entry: ClipboardHistory.Entry) {
+        fold()
+        justCopied = entry.id
+        telling?.cancel()
+        telling = Task {
+            if away { await folding?.value }
+            guard !Task.isCancelled else { return }
+            say()
+            try? await Task.sleep(for: Self.saying)
+            guard !Task.isCancelled, justCopied == entry.id else { return }  // it has left
+            justCopied = nil
+            point(at: entry)  // a resting pointer doesn't say so itself
         }
     }
 

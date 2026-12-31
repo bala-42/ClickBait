@@ -11,7 +11,9 @@ final class NotchTimerClock {
 
     var mode: NotchTimer.Mode = .timer
     /// The ruler's minute (the countdown's length).
-    var minutes = 15
+    var minutes = 15 { didSet { length = nil } }
+    /// A length no whole minute has, asked for in words ("timer 3:30"); the ruler takes it back.
+    var length: TimeInterval?
     private(set) var running = false { didSet { if running != oldValue { onRunning?() } } }
     /// Told when it starts and stops (set by the notch).
     @ObservationIgnored var onRunning: (() -> Void)?
@@ -54,7 +56,7 @@ final class NotchTimerClock {
         case .timer, .pomodoro:
             if let endsAt { return endsAt.timeIntervalSince(now) }
             if let leftWhenPaused { return leftWhenPaused }
-            return mode == .timer ? TimeInterval(minutes * 60) : NotchTimer.length(of: phase)
+            return mode == .timer ? length ?? TimeInterval(minutes * 60) : NotchTimer.length(of: phase)
         }
     }
 
@@ -96,6 +98,7 @@ final class NotchTimerClock {
     func reset() {
         ticker?.cancel()
         (running, endsAt, leftWhenPaused, startedAt, elapsedBefore) = (false, nil, nil, nil, 0)
+        length = nil
         pomodorosDone = 0
         splits = []
     }

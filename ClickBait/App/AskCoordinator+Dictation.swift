@@ -20,7 +20,7 @@ extension AskCoordinator {
 
     /// Stops the microphone and returns what was said ("" when nothing was), with `prompt`'s
     /// words as Whisper's spelling hints. Dictation stays on until `endDictation()`.
-    func finishDictation(prompt: String) async -> Result<String, CardVoiceError> {
+    func finishDictation(prompt: String, words: OwnWords) async -> Result<String, CardVoiceError> {
         guard isDictating else { return .failure(CardVoiceError(message: "The recording had already stopped.")) }
         let samples = recorder.stop()
         // Off the main thread: on a long recording it froze it ~110 ms (stall trap, 2026-10-25).
@@ -29,7 +29,7 @@ extension AskCoordinator {
         }.value
         guard !audio.isSilent else { return .success("") }
         do {
-            return .success(try await speech.transcribe(audio.samples, prompt: prompt))
+            return .success(try await speech.transcribe(audio.samples, prompt: prompt, words: words))
         } catch {
             Log.ask.error("Dictation: transcription failed: \(error.localizedDescription, privacy: .public)")
             return .failure(CardVoiceError(message: "Couldn't understand the recording: \(error.localizedDescription)"))
@@ -47,12 +47,13 @@ extension AskCoordinator {
     /// slower than `Dictation.tidyLimit` or fails; the caller then uses the raw words.
     /// fn+⌃ writing: the request carried out by the local model; nil when it couldn't (never
     /// the raw request, which isn't text to type).
-    func writeDictation(_ instruction: String, subject: String?, screen: String?, app: String?) async -> String? {
+    func writeDictation(_ instruction: String, subject: String?, screen: String?, app: String?, like: [String] = []) async -> String? {
         var ask = AskRequest(question: "", screenshotJPEG: Data(), screenshotWidth: 0, screenshotHeight: 0,
                              context: ScreenContext(appName: app), selectedText: nil)
         ask.writeInstruction = instruction
         ask.writeSubject = subject
         ask.writeAs = AppSettings.callsYou()
+        ask.writeLike = like
         ask.writeScreen = screen?.isEmpty == false ? screen : nil
         return DictationWriting.parse(await Self.reply(from: settings.makeProvider(), to: ask, within: .seconds(90)))
     }

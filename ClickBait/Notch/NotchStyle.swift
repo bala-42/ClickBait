@@ -58,6 +58,8 @@ struct NotchHeaderIcon: View {
     let symbol: String
     let label: String
     var on = false
+    /// One small word in the companion's pill while the pointer is on it, in place of the tooltip.
+    var hint: String?
     let action: () -> Void
     @State private var hovering = false
     @Environment(\.stripInk) private var ink
@@ -72,8 +74,35 @@ struct NotchHeaderIcon: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help(label)
+        .help(hint == nil ? label : "")
+        .modifier(HoverHint(word: hint))
         .accessibilityLabel(label)
+    }
+}
+
+/// What an icon does, in one small word by the pointer (user's ask, 2026-12-31).
+struct HoverHint: ViewModifier {
+    let word: String?
+    @State private var id = UUID()
+    /// The one speaking: moving to the next icon, that one's word comes before this one's end.
+    @MainActor private static var speaking: UUID?
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { $0 ? start() : end() }
+            .onDisappear { end() }
+    }
+
+    private func start() {
+        guard let word else { return }
+        TakeMeThere.say?(nil)
+        Self.speaking = id
+        TakeMeThere.say?(word)
+    }
+    private func end() {
+        guard Self.speaking == id else { return }
+        Self.speaking = nil
+        TakeMeThere.say?(nil)
     }
 }
 

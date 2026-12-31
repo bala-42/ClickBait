@@ -169,6 +169,26 @@ struct SettingsView: View {
                 Divider().overlay(SettingsLook.hairline)
                 ToggleRow("Look inside with ⌘", "Point at an app in the Dock, or a folder or file in the Dock, a Finder window or on the desktop, and hold ⌘: its windows, its files or its content, on paper. Let go to look around; move away or press Esc to close. Needs Accessibility, and Screen Recording for windows.",
                           isOn: $settings.glances)
+                Divider().overlay(SettingsLook.hairline)
+                ToggleRow("Launcher with ⌃⇧", "Hold ⌃⇧, move to an app and let go; or tap ⌃⇧, then click one. The segment with Deckhand's logo changes what's in it. Needs Accessibility.",
+                          isOn: $settings.launcher)
+            }
+            SettingsGroup("Finish my sentence") {
+                ToggleRow("Offer the next words as I type", "Pause while writing and the next few words appear in grey. ⇥ takes one, the key above ⇥ takes them all, Esc hides them. The model on this Mac reads the text in that window, and nothing is kept unless you turn on the next setting. Never in password fields, code editors or terminals. Needs Accessibility.",
+                          isOn: $settings.finishSentences)
+                if settings.finishSentences {
+                    Divider().overlay(SettingsLook.hairline)
+                    ToggleRow("On battery too", "Turn off to save power away from the charger.", isOn: $settings.finishOnBattery)
+                    Divider().overlay(SettingsLook.hairline)
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Not in these apps")
+                        BlocklistEditor(blocklist: $settings.finishNever, hasDefaults: false)
+                    }
+                    .settingsRow()
+                }
+            }
+            SettingsGroup("Remember how I write") {
+                WritingMemorySection(settings: settings)
             }
             SettingsGroup("Vision Memory") {
                 VisionMemorySection(settings: settings)
@@ -648,6 +668,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
 private struct BlocklistEditor: View {
     @Binding var blocklist: AppBlocklist
+    var hasDefaults = true
     @State private var appToAdd: String?
 
     var body: some View {
@@ -681,7 +702,7 @@ private struct BlocklistEditor: View {
                 appToAdd = nil
             }
             Spacer()
-            Button("Restore Defaults") { blocklist = .defaults }
+            if hasDefaults { Button("Restore Defaults") { blocklist = .defaults } }
         }
     }
 
@@ -751,6 +772,57 @@ private struct VoiceSettingsSection: View {
 /// Vision Memory (user's asks, 2026-11-01): what ClickBait reads and describes in pictures,
 /// and the user's control over it — on/off and pause, folders in and out, screenshots,
 /// battery, the Photos library, "me", and what it all takes on disk.
+/// "Remember how I write": the switch, what's kept, and getting rid of it.
+struct WritingMemorySection: View {
+    @Bindable var settings: AppSettings
+    var store = WritingStore.shared
+    @State private var showing = false
+    @State private var confirmDelete = false
+
+    var body: some View {
+        let texts = store.memory.texts
+        VStack(alignment: .leading, spacing: 0) {
+            ToggleRow("Learn from what I write", "Keeps what you dictate, and what you type while Deckhand finishes your sentences, so it learns your names and how you put things. Only on this Mac, for up to \(WritingMemory.maxDays) days. Never passwords, card or ID numbers, or apps on your never-look list.",
+                      isOn: $settings.rememberWriting)
+            if settings.rememberWriting || !texts.isEmpty {
+                Divider().overlay(SettingsLook.hairline)
+                ButtonRow(texts.count == 1 ? "1 text kept" : "\(texts.count.formatted()) texts kept", "Read them, or delete one at a time.", button: "Show…", enabled: !texts.isEmpty) { showing = true }
+                Divider().overlay(SettingsLook.hairline)
+                ButtonRow("Delete everything it learned", "Turning the switch off stops it learning; this forgets what it has.", button: "Delete…", enabled: !texts.isEmpty, destructive: true) { confirmDelete = true }
+            }
+        }
+        .sheet(isPresented: $showing) { list }
+        .confirmationDialog("Delete all \(texts.count) texts?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) { store.deleteAll() }
+        }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("What Deckhand has learned from").font(.headline)
+            List(store.memory.texts) { text in
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(text.text).textSelection(.enabled)
+                        Text([text.app, text.at.formatted(date: .abbreviated, time: .shortened)].compactMap { $0 }.joined(separator: " · "))
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 12)
+                    Button { store.remove(text.id) } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("Delete this text")
+                }
+                .padding(.vertical, 4)
+            }
+            HStack {
+                Spacer()
+                Button("Done") { showing = false }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 520, height: 440)
+    }
+}
+
 struct VisionMemorySection: View {
     @Bindable var settings: AppSettings
     /// The last numbers shown: the page opens with them, not 0 of 0 while the index answers
@@ -1053,6 +1125,7 @@ enum ShortcutList {
         Item(title: "Text mode", detail: "Type to Deckhand instead of talking.", how: "Double-tap", keys: [("⌥", "option"), ("⌘", "command")]),
         Item(title: "Snip", detail: "Hold and circle something to ask about it.", how: "Hold", keys: [("⌥", "option"), ("⌘", "command")]),
         Item(title: "Dictate", detail: "Hold and speak; the words go where you type.", how: "Hold", keys: [("fn", ""), ("⌃", "control")]),
+        Item(title: "Launcher", detail: "Hold, move to an app, let go. Or tap, then click.", how: "Hold", keys: [("⌃", "control"), ("⇧", "shift")]),
         Item(title: "Stop", detail: "Stops what Deckhand is doing.", how: "Press", keys: [("esc", "")]),
     ]
 }

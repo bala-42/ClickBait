@@ -52,6 +52,8 @@ final class DropRingController {
     /// Side to side, or up and down.
     private static let still = (x: DropRing.shake, y: DropRing.shake)
     private var shakes = still
+    /// While something is being dragged, the ring still closed.
+    var onDrag: () -> Void = {}
     /// The drag pasteboard as it was at the press: a new count means something is being dragged.
     private var atPress = NSPasteboard(name: .drag).changeCount
     private var watch: Task<Void, Never>?
@@ -104,6 +106,7 @@ final class DropRingController {
             _ = move(to: CGPoint(x: pointer.x - frame.minX, y: pointer.y - frame.minY))
             return
         }
+        if NSPasteboard(name: .drag).changeCount != atPress { onDrag() }
         let across = shakes.x.add(x: pointer.x, at: now), upright = shakes.y.add(x: pointer.y, at: now)
         guard across || upright, !CleaningMode.shared.on else { return }
         guard NSPasteboard(name: .drag).changeCount != atPress else { return Log.app.notice("Drop ring: a shake with nothing dragged") }

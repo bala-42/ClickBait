@@ -1,11 +1,13 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import ClickBaitCore
 
 /// Input ClickBait has to *take* rather than just watch (a global monitor can only
 /// watch), through an event tap allowed by the Accessibility permission:
 /// - Esc, only while ClickBait is busy, so it stops ClickBait without also closing a
 ///   dialog or leaving full screen in the app in front.
+/// - ⇥, the key above it and Esc, only while "finish my sentence" shows its grey words.
 /// - ⌥⌘ + right-click: opens a chat to type into, without the app's context menu.
 /// - The volume keys, when the notch HUD takes them (`onVolumeKey` says so); otherwise, or
 ///   if anything fails, they go to macOS as always.
@@ -33,6 +35,10 @@ final class InputInterceptor {
     /// ⌃⌘ + P, arrows while Studio's prompter is up (true: taken, the app in front never sees it).
     var onPrompterKey: (_ keyCode: Int64) -> Bool = { _ in false }
     fileprivate var swallowPrompterUp: Int64?
+    /// "Finish my sentence": ⇥, the key above it or Esc while words are offered (true: taken), and every other key as it's typed.
+    var onFinish: (_ key: SentenceFinisher.Key) -> Bool = { _ in false }
+    var onTyped: (_ characters: String, _ isShortcut: Bool) -> Void = { _, _ in }
+    fileprivate var swallowFinishUp: Int64?
     /// The key-up of a taken volume key is taken too.
     fileprivate var swallowVolumeUp: Int?
     /// The matching right-mouse-up is taken too, so the app never sees half a click.
@@ -103,6 +109,38 @@ final class InputInterceptor {
 /// The tap's port for the background check: CFMachPort calls are thread-safe.
 private struct TapPort: @unchecked Sendable {
     let tap: CFMachPort
+}
+
+/// What "finish my sentence" needs of a key press, read off the event.
+private struct TypedKey: Sendable {
+    let code: Int64, flags: CGEventFlags, characters: String, isAboveTab: Bool
+
+    init(_ event: CGEvent) {
+        code = event.getIntegerValueField(.keyboardEventKeycode)
+        flags = event.flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift])
+        // European keyboards have § above ⇥, and ` down by ⇧.
+        let keyboard = Int16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeyboardType))
+        isAboveTab = code == (KBGetLayoutType(keyboard) == UInt32(kKeyboardISO) ? 10 : 50)
+        var length = 0, units = [UniChar](repeating: 0, count: 8)
+        event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &length, unicodeString: &units)
+        characters = String(utf16CodeUnits: units, count: min(length, units.count))
+    }
+}
+
+/// ⇥ and the key above it when words are offered; anything else is typing, passed on.
+@MainActor
+private func finishKey(_ interceptor: InputInterceptor, _ key: TypedKey, isUp: Bool) -> Bool {
+    if isUp {
+        defer { if interceptor.swallowFinishUp == key.code { interceptor.swallowFinishUp = nil } }
+        return interceptor.swallowFinishUp == key.code
+    }
+    let takes: SentenceFinisher.Key? = key.code == 48 ? .word : key.isAboveTab ? .all : nil
+    if let takes, key.flags.isEmpty, interceptor.onFinish(takes) {
+        interceptor.swallowFinishUp = key.code
+        return true
+    }
+    interceptor.onTyped(key.characters, key.flags.contains(.maskCommand) || key.flags.contains(.maskControl))
+    return false
 }
 
 /// Runs on the main run loop (where the tap's source was added), so main-actor state
@@ -203,6 +241,11 @@ private func escapeTapCallback(proxy: CGEventTapProxy, type: CGEventType, event:
             if taken { return nil }
         }
     }
+    if type == .keyDown || type == .keyUp, event.getIntegerValueField(.keyboardEventKeycode) != 53 {
+        let key = TypedKey(event), isUp = type == .keyUp
+        let taken = MainActor.assumeIsolated { finishKey(interceptor, key, isUp: isUp) }
+        if taken { return nil }
+    }
     guard type == .keyDown || type == .keyUp, event.getIntegerValueField(.keyboardEventKeycode) == 53 else {
         return Unmanaged.passUnretained(event)
     }
@@ -219,6 +262,10 @@ private func escapeTapCallback(proxy: CGEventTapProxy, type: CGEventType, event:
         interceptor.swallowEscape = false
         DispatchQueue.main.async { interceptor.onEscapeSeen() }
         guard interceptor.isBusy() else {
+            if interceptor.onFinish(.hide) {  // only puts the grey words away
+                interceptor.swallowEscape = true
+                return true
+            }
             Log.input.notice("Esc passed to the front app (ClickBait idle)")
             return false
         }

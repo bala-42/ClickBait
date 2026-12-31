@@ -211,6 +211,8 @@ final class AskCoordinator {
             ignoreExplainRelease = false
         case .dictatePressed, .dictateReleased, .dictateCancelled:
             break  // `DictationController`
+        case .launchPressed, .launchReleased, .launchCancelled:
+            break  // `LauncherController`
         }
     }
 

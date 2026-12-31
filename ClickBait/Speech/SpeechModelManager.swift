@@ -193,12 +193,17 @@ final class SpeechModelManager {
         state = .downloading(fraction: fraction * 0.95)
     }
 
+    /// `words`: to be spelled exactly so, whichever model hears them; the user's own list unless dictation adds the screen's.
     /// `prompt` (dictation's screen words) only steers Whisper; Parakeet and Apple's recognizer ignore it.
-    func transcribe(_ samples: [Float], prompt: String? = nil) async throws -> String {
+    func transcribe(_ samples: [Float], prompt: String? = nil, words: OwnWords? = nil) async throws -> String {
+        let words = words ?? OwnWords(settings.ownWords)
+        return words.spell(try await hear(samples, prompt: words.prompt(with: prompt), names: !(prompt ?? "").isEmpty))
+    }
+
+    private func hear(_ samples: [Float], prompt: String?, names: Bool) async throws -> String {
         if settings.speechModel == .apple, #available(macOS 26, *) { return try await AppleSpeech.transcribe(samples) }
         guard settings.speechModel.usesParakeet else { return try await transcriber.transcribe(samples, prompt: prompt) }
         let heard = try await parakeet.transcribe(samples)
-        let names = !(prompt ?? "").isEmpty
         guard settings.speechModel == .pair, !samples.isEmpty, !ParakeetSpeech.isSure(heard.confidence, names: names) else { return heard.text }
         Log.app.notice("Speech: Parakeet unsure (\(heard.confidence, format: .fixed(precision: 2), privacy: .public)), Whisper hears it")
         // Whisper failing or hearing nothing leaves Parakeet's words.

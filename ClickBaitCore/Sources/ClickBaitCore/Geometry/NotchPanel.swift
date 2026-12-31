@@ -50,6 +50,11 @@ public enum NotchPanel {
             && point.y >= frame.minY - margin && point.y <= frame.maxY + topOverhang
     }
 
+    /// Something dragged onto the folded `handle`; a hand holding a file needn't be exact.
+    public static func takesDrag(_ point: Point, handle: Rect) -> Bool {
+        point.x >= handle.minX - 24 && point.x <= handle.maxX + 24 && point.y >= handle.minY - 8 && point.y <= handle.maxY + topOverhang
+    }
+
     public static func next(_ state: State, on event: Event) -> State {
         switch (state, event) {
         case (_, .enabled(false)), (_, .displayAvailable(false)): .hidden

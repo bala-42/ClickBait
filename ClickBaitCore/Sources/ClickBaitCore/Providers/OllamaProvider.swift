@@ -185,6 +185,27 @@ public struct OllamaProvider: LLMProvider {
         _ = try? await session.data(for: request)
     }
 
+    /// The next few words of `text` (`SentenceCompletion`): the bare text, no chat around it (asked as a chat, models
+    /// answered most sentences with nothing). `cut`: it stopped at the limit, not by itself.
+    public func complete(_ text: String, within limit: TimeInterval = 2) async throws -> (text: String, cut: Bool) {
+        var request = URLRequest(url: Self.baseURL.appending(path: "api/generate"), timeoutInterval: limit)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: Self.completionBody(text, model: model))
+        let (data, status) = try await HTTPStreaming.data(for: request, session: session, unreachableMessage: Self.unreachable)
+        guard status == 200, let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw LLMError.http(status: status, message: "Ollama didn't finish the sentence")
+        }
+        return (json["response"] as? String ?? "", json["done_reason"] as? String == "length")
+    }
+
+    static func completionBody(_ text: String, model: String) -> [String: Any] {
+        // Raw text skips the model's template, and Gemma writes nonsense without its first token.
+        ["model": model, "prompt": (model.lowercased().hasPrefix("gemma") ? "<bos>" : "") + text, "raw": true, "stream": false,
+         "keep_alive": keepAlive,
+         "options": ["temperature": 0, "num_predict": SentenceCompletion.maxTokens, "num_ctx": contextTokens, "stop": ["\n"]] as [String: Any]]
+    }
+
     /// `llava` matches `llava:latest`; tagged names must match exactly.
     static func isInstalled(_ model: String, among names: [String]) -> Bool {
         let wanted = model.contains(":") ? model : model + ":latest"

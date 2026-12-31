@@ -15,7 +15,17 @@ struct HandText: View {
             .accessibilityLabel(text)
     }
 
+    /// The few words on the notes, each worked out once.
+    private static var kept: [String: (path: Path, size: CGSize)] = [:]
     static func ink(_ text: String, size: CGFloat) -> (path: Path, size: CGSize) {
+        let key = "\(size) \(text)"
+        if let ink = kept[key] { return ink }
+        let ink = write(text, size: size)
+        kept[key] = ink
+        return ink
+    }
+
+    private static func write(_ text: String, size: CGFloat) -> (path: Path, size: CGSize) {
         // HanziPen is a download on some Macs: Bradley Hand is on all of them.
         let font = NSFont(name: "HanziPenSC-W5", size: size) ?? NSFont(name: "BradleyHandITCTT-Bold", size: size) ?? .systemFont(ofSize: size)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))

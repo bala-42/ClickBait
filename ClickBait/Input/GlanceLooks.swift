@@ -141,6 +141,8 @@ struct FileLook {
     var size: CGSize
     /// What's in it, for a folder or a zip beside the list.
     var inside: FolderLook?
+    /// A Markdown file, formatted.
+    var markdown: MarkdownLook?
 
     static func read(_ url: URL, most: CGSize) async -> FileLook {
         if FolderLook.isFolder(url) || ArchiveTree.isArchiveName(url.lastPathComponent) {
@@ -152,6 +154,11 @@ struct FileLook {
         let parts = [type.localizedDescription, values?.fileSize.map { Int64($0).formatted(.byteCount(style: .file)) },
                      values?.contentModificationDate.map { $0.formatted(date: .abbreviated, time: .shortened) }]
         var look = FileLook(url: url, about: parts.compactMap(\.self).joined(separator: ", "), size: CGSize(width: 96, height: 96))
+        if let markdown = await MarkdownLook.read(url) {
+            look.markdown = markdown
+            look.size = markdown.size(most: most)
+            return look
+        }
         guard let image = await picture(of: url, most: most) else {
             look.image = NSWorkspace.shared.icon(forFile: url.path)
             return look
