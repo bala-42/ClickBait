@@ -3,13 +3,23 @@ import Carbon.HIToolbox
 import ClickBaitCore
 
 /// "Finish my sentence" (user's ask, 2026-12-31): pause while writing and the next few words appear in grey at the caret. ⇥ takes
-/// a word, the key above it all of them, Esc puts them away, typing on keeps what still fits. The model Deckhand keeps loaded
+/// a word, → all of them, Esc puts them away, typing on keeps what still fits. The model Deckhand keeps loaded
 /// continues the text before the caret, knowing the window's text around it and, if the user lets it, how they wrote before
 /// (`WritingStore`). Otherwise nothing is saved, and only how long it took is logged.
 @MainActor
 final class SentenceFinisher {
     static let shared = SentenceFinisher()
-    enum Key { case word, all, hide }
+    enum Key {
+        case word, all, hide
+        /// ⇥ a word; → all of them, or the key above ⇥ where that isn't Esc (small keyboards; user's report, 2027-01-01).
+        init?(code: Int64, isAboveTab: Bool) {
+            switch code {
+            case 48: self = .word
+            case 124: self = .all
+            default: if isAboveTab { self = .all } else { return nil }
+            }
+        }
+    }
 
     /// Set by the app delegate.
     var enabled: () -> Bool = { false }
@@ -77,7 +87,7 @@ final class SentenceFinisher {
             hide()
             return ask()
         }
-        spot.caret = Rect(x: spot.caret.x + width(text), y: spot.caret.y, width: 0, height: spot.caret.height)
+        if !spot.isUnder { spot.caret = Rect(x: spot.caret.x + width(text), y: spot.caret.y, width: 0, height: spot.caret.height) }
         show(rest, at: spot)
     }
 
@@ -183,6 +193,10 @@ final class SentenceFinisher {
         guard let words = SentenceCompletion.fitting(words, width: spot.fieldRight - spot.caret.x, measure: { Double(self.width($0)) }) else { return hide() }
         (offered, self.spot) = (words, spot)
         label.stringValue = words
+        // Under a paragraph they're on a strip of their own: there may be text behind.
+        label.drawsBackground = spot.isUnder
+        label.backgroundColor = NSColor(white: 0.13, alpha: 1)
+        label.textColor = NSColor(white: spot.isUnder ? 0.85 : 0.55, alpha: 1)  // 0.55 reads on white and on black: the app may be either
         let size = label.fittingSize, primary = NSScreen.screens.first?.frame.height ?? 0
         // The label pads its text by 2 pt a side; its middle sits on the line's middle.
         panel.setFrame(CGRect(x: spot.caret.x - 2, y: primary - spot.caret.y - spot.caret.height / 2 - size.height / 2,
@@ -232,7 +246,6 @@ final class SentenceFinisher {
         panel.isReleasedWhenClosed = false
         panel.level = WindowLayers.guidance
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        label.textColor = NSColor(white: 0.55, alpha: 1)  // reads on white and on black: the app may be either
         label.maximumNumberOfLines = 1
         panel.contentView = label
         return panel

@@ -416,18 +416,67 @@ enum AXInspector {
         /// The caret (Quartz; no width), and the field's right edge.
         var caret: Rect, fieldRight: Double
         var fontName: String?, fontSize: Double?
+        /// The caret's exact place isn't known: `caret` is the line under its paragraph.
+        var isUnder = false
+    }
+
+    /// Where the words go when an app gives a paragraph's box but no letter's place (Chrome's pages, unless something asked it for
+    /// "text metrics"): at the end of a single line, else under the paragraph. The box is as wide as its longest line, so
+    /// text that wrapped looks far too tall for the size its width suggests.
+    static func place(after text: String, in box: Rect) -> (caret: Rect, size: Double, isUnder: Bool)? {
+        let unit = (text as NSString).size(withAttributes: [.font: NSFont(name: "Arial", size: 100) ?? .systemFont(ofSize: 100)]).width / 100
+        guard unit > 0, box.width > 0, box.height > 0 else { return nil }
+        let size = box.width / unit
+        if box.height < size * 1.7 { return (Rect(x: box.x + box.width, y: box.y, width: 0, height: box.height), size, false) }
+        return (Rect(x: box.x, y: box.y + box.height + 3, width: 0, height: 18), 13, true)
+    }
+
+    /// The piece of text the caret stands at the end of, and its box.
+    private static func piece(endingAt before: String, in field: AXElement) -> (text: String, box: Rect)? {
+        func plain(_ text: String) -> String {
+            text.replacingOccurrences(of: "\u{A0}", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let written = plain(before)
+        func fits(_ element: AXElement) -> (String, Rect)? {
+            guard element.string(kAXRoleAttribute) == "AXStaticText", let text = element.string(kAXValueAttribute).map(plain), !text.isEmpty,
+                  text.hasSuffix(written) || written.hasSuffix(text), let box = element.frame, box.height > 0 else { return nil }
+            return (text, box)
+        }
+        if let range = field.attribute("AXSelectedTextMarkerRange"), CFGetTypeID(range) == AXTextMarkerRangeGetTypeID() {
+            // Type ID checked above, and below.
+            let end = AXTextMarkerRangeCopyEndMarker(unsafeDowncast(range, to: AXTextMarkerRange.self))
+            var value: AnyObject?
+            if AXUIElementCopyParameterizedAttributeValue(field.ref, "AXUIElementForTextMarker" as CFString, end, &value) == .success,
+               let value, CFGetTypeID(value) == AXUIElementGetTypeID(),
+               let found = fits(element(unsafeDowncast(value, to: AXUIElement.self))) { return found }
+        }
+        // The last such piece in the field.
+        var stack = field.children(kAXChildrenAttribute), steps = 0
+        while let next = stack.popLast(), steps < 60 {
+            steps += 1
+            if let found = fits(next) { return found }
+            stack += next.children(kAXChildrenAttribute)
+        }
+        return nil
     }
 
     /// Only a text area with no selection; never a password field's text. Off the main thread.
     static func typingSpot(pid: pid_t) -> TypingSpot? {
         requestAccessibilityTree(pid: pid)
-        guard isTrusted, let focused = element(appElement(pid)).element(kAXFocusedUIElementAttribute) else { return nil }
+        /// Why there's nothing to go on, never what's in the field.
+        func none(_ why: String) -> TypingSpot? {
+            Log.input.info("Finish: nothing to go on (\(why, privacy: .public))")
+            return nil
+        }
+        guard isTrusted else { return none("no Accessibility") }
+        guard let focused = element(appElement(pid)).element(kAXFocusedUIElementAttribute) else { return none("no field") }
         let role = focused.string(kAXRoleAttribute), subrole = focused.string(kAXSubroleAttribute)
-        guard role == "AXTextArea", subrole != "AXSecureTextField", let field = focused.frame,
-              let selection = focused.attribute(kAXSelectedTextRangeAttribute), CFGetTypeID(selection) == AXValueGetTypeID() else { return nil }
+        guard role == "AXTextArea", subrole != "AXSecureTextField" else { return none(role ?? "no role") }
+        guard let field = focused.frame,
+              let selection = focused.attribute(kAXSelectedTextRangeAttribute), CFGetTypeID(selection) == AXValueGetTypeID() else { return none("no caret") }
         var caret = CFRange()
         // Type ID checked above.
-        guard AXValueGetValue(unsafeDowncast(selection, to: AXValue.self), .cfRange, &caret), caret.length == 0, caret.location > 0 else { return nil }
+        guard AXValueGetValue(unsafeDowncast(selection, to: AXValue.self), .cfRange, &caret), caret.length == 0, caret.location > 0 else { return none("caret at the start, or a selection") }
         func ask(_ attribute: String, _ location: Int, _ length: Int) -> AnyObject? {
             var range = CFRange(location: location, length: length), answer: AnyObject?
             guard let value = AXValueCreate(.cfRange, &range),
@@ -436,14 +485,20 @@ enum AXInspector {
         }
         // A piece of the text, not all of it: a long document is read at every pause.
         let from = max(0, caret.location - SentenceCompletion.maxContext - 100)
-        guard let before = ask(kAXStringForRangeParameterizedAttribute, from, caret.location - from) as? String,
-              let bounds = ask(kAXBoundsForRangeParameterizedAttribute, caret.location - 1, 1), CFGetTypeID(bounds) == AXValueGetTypeID()
-        else { return nil }
+        guard let before = ask(kAXStringForRangeParameterizedAttribute, from, caret.location - from) as? String else { return none("no text") }
         var last = CGRect.zero
-        // Type ID checked above.
-        guard AXValueGetValue(unsafeDowncast(bounds, to: AXValue.self), .cgRect, &last), last.height > 0 else { return nil }
+        if let bounds = ask(kAXBoundsForRangeParameterizedAttribute, caret.location - 1, 1), CFGetTypeID(bounds) == AXValueGetTypeID() {
+            // Type ID checked above.
+            AXValueGetValue(unsafeDowncast(bounds, to: AXValue.self), .cgRect, &last)
+        }
         let count = (focused.attribute(kAXNumberOfCharactersAttribute) as? NSNumber)?.intValue ?? caret.location
         let next = caret.location < count ? (ask(kAXStringForRangeParameterizedAttribute, caret.location, 1) as? String)?.first : nil
+        if last.height <= 0 {
+            guard let piece = piece(endingAt: before, in: focused) else { return none("no place for the caret, nor its paragraph") }
+            guard let place = place(after: piece.text, in: piece.box) else { return none("its paragraph has no size") }
+            return TypingSpot(before: before, next: next, role: role, subrole: subrole, caret: place.caret, fieldRight: field.x + field.width,
+                              fontName: "Arial", fontSize: place.size, isUnder: place.isUnder)
+        }
         let styled = ask(kAXAttributedStringForRangeParameterizedAttribute, caret.location - 1, 1) as? NSAttributedString
         let font = styled.flatMap { $0.length > 0 ? $0.attribute(NSAttributedString.Key("AXFont"), at: 0, effectiveRange: nil) as? [String: Any] : nil }
         return TypingSpot(before: before, next: next, role: role, subrole: subrole,

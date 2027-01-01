@@ -5,7 +5,7 @@ Approved in conversation, 2026-12-31. The idea comes from Cotypist; designed and
 **Why:** Deckhand should help while you write, not only when asked.
 
 **What:** pause while typing in a text area and the next few words appear in grey at the caret. ⇥ takes the next word,
-the key above ⇥ takes them all, Esc hides them, typing on keeps what still fits. Works in any app that tells
+→ (or the key above ⇥) takes them all, Esc hides them, typing on keeps what still fits. Works in any app that tells
 Accessibility where the caret is.
 
 **Rules**

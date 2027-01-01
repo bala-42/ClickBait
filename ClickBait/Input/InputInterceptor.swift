@@ -7,7 +7,7 @@ import ClickBaitCore
 /// watch), through an event tap allowed by the Accessibility permission:
 /// - Esc, only while ClickBait is busy, so it stops ClickBait without also closing a
 ///   dialog or leaving full screen in the app in front.
-/// - ⇥, the key above it and Esc, only while "finish my sentence" shows its grey words.
+/// - ⇥, →, the key above ⇥ and Esc, only while "finish my sentence" shows its grey words.
 /// - ⌥⌘ + right-click: opens a chat to type into, without the app's context menu.
 /// - The volume keys, when the notch HUD takes them (`onVolumeKey` says so); otherwise, or
 ///   if anything fails, they go to macOS as always.
@@ -35,7 +35,7 @@ final class InputInterceptor {
     /// ⌃⌘ + P, arrows while Studio's prompter is up (true: taken, the app in front never sees it).
     var onPrompterKey: (_ keyCode: Int64) -> Bool = { _ in false }
     fileprivate var swallowPrompterUp: Int64?
-    /// "Finish my sentence": ⇥, the key above it or Esc while words are offered (true: taken), and every other key as it's typed.
+    /// "Finish my sentence": ⇥, →, the key above ⇥ or Esc while words are offered (true: taken), and every other key as it's typed.
     var onFinish: (_ key: SentenceFinisher.Key) -> Bool = { _ in false }
     var onTyped: (_ characters: String, _ isShortcut: Bool) -> Void = { _, _ in }
     fileprivate var swallowFinishUp: Int64?
@@ -127,14 +127,14 @@ private struct TypedKey: Sendable {
     }
 }
 
-/// ⇥ and the key above it when words are offered; anything else is typing, passed on.
+/// ⇥, → and the key above ⇥ when words are offered; anything else is typing, passed on.
 @MainActor
 private func finishKey(_ interceptor: InputInterceptor, _ key: TypedKey, isUp: Bool) -> Bool {
     if isUp {
         defer { if interceptor.swallowFinishUp == key.code { interceptor.swallowFinishUp = nil } }
         return interceptor.swallowFinishUp == key.code
     }
-    let takes: SentenceFinisher.Key? = key.code == 48 ? .word : key.isAboveTab ? .all : nil
+    let takes = SentenceFinisher.Key(code: key.code, isAboveTab: key.isAboveTab)
     if let takes, key.flags.isEmpty, interceptor.onFinish(takes) {
         interceptor.swallowFinishUp = key.code
         return true

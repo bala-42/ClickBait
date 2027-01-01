@@ -30,6 +30,41 @@ struct SentenceFinisherTests {
         #expect(finisher.take(.all) && typed() == [" payment to Friday."] && finisher.offered == nil)
     }
 
+    /// → on any keyboard; the key above ⇥ only where it isn't Esc.
+    @Test func whichKeyTakesWhat() {
+        #expect(SentenceFinisher.Key(code: 48, isAboveTab: false) == .word && SentenceFinisher.Key(code: 124, isAboveTab: false) == .all)
+        #expect(SentenceFinisher.Key(code: 50, isAboveTab: true) == .all && SentenceFinisher.Key(code: 53, isAboveTab: false) == nil && SentenceFinisher.Key(code: 123, isAboveTab: false) == nil)
+    }
+
+    /// Chrome gives a paragraph's box, not the caret's place: one line ends where its box does, wrapped text gets them underneath.
+    @Test func aBoxIsEnoughToPlaceThem() throws {
+        let text = "Hi Sam, thanks for sending the report. I will"
+        for (name, size) in [("Arial", 13.0), ("Helvetica", 16), ("Georgia", 18), ("Menlo", 13), ("Times New Roman", 16)] {
+            let font = try #require(NSFont(name: name, size: size))
+            let line = (text as NSString).size(withAttributes: [.font: font])
+            let one = try #require(AXInspector.place(after: text, in: Rect(x: 50, y: 80, width: line.width, height: line.height)))
+            #expect(!one.isUnder && one.caret == Rect(x: 50 + line.width, y: 80, width: 0, height: line.height))
+            for room in [line.width * 0.95, line.width * 0.6, line.width * 0.3] {
+                let box = (text as NSString).boundingRect(with: CGSize(width: room, height: 900), options: .usesLineFragmentOrigin, attributes: [.font: font])
+                let wrapped = try #require(AXInspector.place(after: text, in: Rect(x: 50, y: 80, width: box.width, height: box.height)))
+                #expect(wrapped.isUnder && wrapped.caret.x == 50 && wrapped.caret.y > 80 + box.height, "\(name) \(room)")
+            }
+        }
+        #expect(AXInspector.place(after: text, in: Rect(x: 0, y: 0, width: 0, height: 0)) == nil)
+    }
+
+    /// Under a paragraph they stay where they are as words are taken.
+    @Test func underAParagraphTheyStayPut() throws {
+        let finisher = SentenceFinisher()
+        finisher.insert = { _ in }
+        finisher.show(" payment to Friday.", at: AXInspector.TypingSpot(before: "Could we move the", next: nil, role: "AXTextArea", subrole: nil,
+            caret: Rect(x: 200, y: 300, width: 0, height: 18), fieldRight: 800, fontName: "Arial", fontSize: 13, isUnder: true))
+        func left() -> CGFloat? { NSApp.windows.first { $0.isVisible && ($0.contentView as? NSTextField)?.stringValue == finisher.offered }?.frame.minX }
+        let first = try #require(left())
+        #expect(finisher.take(.word) && left() == first)
+        finisher.hide()
+    }
+
     @Test func escapeOnlyHidesThem() {
         let (finisher, typed) = finisher(" payment to Friday.")
         #expect(finisher.take(.hide) && finisher.offered == nil && typed().isEmpty && !finisher.take(.hide))

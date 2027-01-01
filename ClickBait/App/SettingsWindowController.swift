@@ -174,14 +174,15 @@ struct SettingsView: View {
                           isOn: $settings.launcher)
             }
             SettingsGroup("Finish my sentence") {
-                ToggleRow("Offer the next words as I type", "Pause while writing and the next few words appear in grey. ⇥ takes one, the key above ⇥ takes them all, Esc hides them. The model on this Mac reads the text in that window, and nothing is kept unless you turn on the next setting. Never in password fields, code editors or terminals. Needs Accessibility.",
+                ToggleRow("Offer the next words as I type", "Pause while writing and the next few words appear in grey. ⇥ takes one, → takes them all, Esc hides them. The model on this Mac reads the text in that window, and nothing is kept unless you turn on the next setting. Never in password fields, code editors or terminals. Needs Accessibility.",
                           isOn: $settings.finishSentences)
                 if settings.finishSentences {
                     Divider().overlay(SettingsLook.hairline)
                     ToggleRow("On battery too", "Turn off to save power away from the charger.", isOn: $settings.finishOnBattery)
                     Divider().overlay(SettingsLook.hairline)
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Not in these apps")
+                        Text("Keep it off in these apps")
+                        Text("It works in every other app.").font(.system(size: 13)).foregroundStyle(SettingsLook.secondary)
                         BlocklistEditor(blocklist: $settings.finishNever, hasDefaults: false)
                     }
                     .settingsRow()

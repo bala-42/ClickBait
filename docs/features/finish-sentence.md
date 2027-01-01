@@ -9,14 +9,21 @@ field's font), asks the model Deckhand already keeps loaded (`OllamaProvider.com
 panel (`WindowLayers.guidance`). `SentenceCompletion` (Core, tested) holds the rules: whole words, one line, to the end of the
 sentence, only what fits before the field's edge.
 
-**Keys.** ⇥ takes a word; the key above ⇥ (` or, on European keyboards, §) takes them all; Esc hides them; typing on keeps what
+**Keys.** ⇥ takes a word; → takes them all (user's report, 2027-01-01: on a small keyboard the key above ⇥ is Esc), and so does
+the key above ⇥ where it's ` or, on European keyboards, §; Esc hides them; typing on keeps what
 still fits; a click, a scroll, a shortcut or another app puts them away. The keys are taken only while words show, otherwise the
 app gets them. Words go in as typed characters (`CGEvent`, after our own tap), so the clipboard is left alone. With dictation,
 this is where Deckhand types for you, and only at your key.
 
+**Browsers.** Chrome and its kin give a page's text, but no letter's place unless something asked for "text metrics" (user's report,
+2027-01-01: silent in Gmail; setting `AXEnhancedUserInterface` didn't bring it). They do give each piece of text's box, so `AXInspector.place`
+goes by that: a single line's words go at the box's end; under wrapped text, whose last line's end isn't known, they go on a dark strip just
+below the paragraph. A plain `<textarea>` may give no box of its own and stay silent. Why a pause got nothing is logged ("Finish:
+nothing to go on (…)"), never what's in the field.
+
 **Where.** Text areas only, at the end of a line with two words or more on it. Never: password fields, blocked apps, code editors
 and terminals (`Dictation.Style.code`), Deckhand's own fields, keyboards that compose words (Chinese, Japanese), while Deckhand is
-busy or answering. Off until switched on in Settings ▸ General; "On battery too" and "Not in these apps" are there.
+busy or answering. Off until switched on in Settings ▸ General; "On battery too" and "Keep it off in these apps" are there (it was "Not in these apps", read as the apps to use it in).
 
 **What it goes by (user's ask, 2026-12-31).** The text before the caret, and before that the window's text around the field
 (`AXInspector.textAroundField`: up to 900 characters nearest the field, read once a field and again every 3 minutes, off the main
