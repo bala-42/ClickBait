@@ -31,6 +31,8 @@ public struct SwipeGesture: Sendable {
     public init() {}
 
     public var isSideways: Bool { sideways == true }
+    /// Too little travel yet to tell sideways from up and down.
+    public var isUndecided: Bool { sideways == nil }
 
     /// One scroll event (not momentum): +1 is the next card, −1 the one before.
     public mutating func add(deltaX: Double, deltaY: Double, began: Bool = false, ended: Bool = false) -> Int? {

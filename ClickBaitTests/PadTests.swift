@@ -56,6 +56,37 @@ import Testing
         #expect(!pads.out && !panel.isVisible && shelf.text == "Eggs, six")
     }
 
+    /// A trackpad's events, sideways: the page turns, and an end of the pad says so (user's report, 2027-01-01). Up and down doesn't turn it.
+    @Test func aTrackpadSwipeTurnsThePage() async throws {
+        let (pads, _, defaults, suite) = try makePads(["Milk\n" + String(repeating: "more\n", count: 60), "Eggs"]), say = ToolHooks.say
+        defer { pads.putBack(); defaults.removePersistentDomain(forName: suite); ToolHooks.say = say }
+        var said: [String] = []
+        ToolHooks.say = { said.append($0) }
+        pads.show()
+        let panel = try #require(pads.panel)
+        /// 1 began, 2 moving, 4 ended (`kCGScrollWheelEventScrollPhase`).
+        func swipe(x: Int32, y: Int32) async throws {
+            for (phase, step) in [(1, 1), (2, 2), (2, 10), (2, 20), (2, 20), (2, 20), (4, 0)] as [(Int64, Int32)] {
+                let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: y * step, wheel2: x * step, wheel3: 0))
+                event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+                event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                panel.sendEvent(try #require(NSEvent(cgEvent: event)))
+            }
+            try await Task.sleep(for: .milliseconds(700))
+        }
+        try await swipe(x: 0, y: -1)
+        #expect(pads.pad.at == 0 && said.isEmpty)
+        try await swipe(x: 1, y: 0)
+        #expect(pads.pad.at == 0 && said == ["this is the first page"])
+        try await swipe(x: -1, y: 0)
+        #expect(pads.pad.at == 1 && pads.pad.text == "Eggs")
+        try await swipe(x: -1, y: 0)
+        try await swipe(x: -1, y: 0)
+        #expect(pads.pad.at == 2 && said.last == "this page is still empty")
+        try await swipe(x: 1, y: 0)
+        #expect(pads.pad.text == "Eggs" && pads.pad.pages.count == 2)
+    }
+
     /// Both ways, also right after the other way: the page coming is one width from the one leaving, never over it.
     @Test func pagesSlideSideBySide() async throws {
         let (pads, _, defaults, suite) = try makePads(["Milk", "Eggs"])

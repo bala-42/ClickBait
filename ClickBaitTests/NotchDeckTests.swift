@@ -720,6 +720,35 @@ struct NotchDeckTests {
         #expect(Double(white) > Double(seen) * 0.1)
     }
 
+    /// Pointed at once its cards are out and drawn, a card's lined page slides out, though the cards were built before they were
+    /// asked for (user's report, 2027-01-01: "where are the notes that slide out from behind the 6 toolbox cards").
+    @Test(arguments: [true, false], [ToolCard.text, .windows]) func theLinedPageComesOut(builtEarly: Bool, card: ToolCard) async throws {
+        let (notch, settings) = try makeNotch()
+        settings.notchDeckSeen = true
+        let model = notch.model
+        model.settled = builtEarly
+        func yellow(_ pointedAt: Bool) async throws -> Int {
+            let picture = try #require(await notch.film(tab: .toolbox, tool: nil, at: NoteLayout.drawn(6) + 1.6) {
+                model.use(.group(card.group))
+                if pointedAt { Task { try? await Task.sleep(for: .seconds(NoteLayout.drawn(6) + 0.6)); model.picked = .tool(card) } }
+            })
+            let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try picture.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "page-\(builtEarly)-\(card)-\(pointedAt).png"))
+            var count = 0
+            for x in stride(from: 0, to: picture.pixelsWide, by: 8) {
+                for y in stride(from: 0, to: picture.pixelsHigh, by: 8) {
+                    guard let color = picture.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                    if color.redComponent > 0.85, color.redComponent - color.blueComponent > 0.18 { count += 1 }
+                }
+            }
+            return count
+        }
+        let without = try await yellow(false), with = try await yellow(true)
+        print("PAGE", builtEarly, card, without, with)
+        #expect(with > without + 80)
+    }
+
     /// The opening and the closing, a frame each, to compare: `TEST_RUNNER_CLICKBAIT_FILM=1`.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["CLICKBAIT_FILM"] != nil)) func filmFold() async throws {
         let (notch, _) = try makeNotch()

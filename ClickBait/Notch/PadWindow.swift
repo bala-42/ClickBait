@@ -85,7 +85,10 @@ final class PadController {
     // MARK: Pages
 
     func turn(_ step: Int) {
+        let page = pad.page.id
         change(forward: step > 0) { $0.turn(step) }
+        // Nothing past an empty last page, nor before the first: said, or it looks broken (user's report, 2027-01-01).
+        if pad.page.id == page { ToolHooks.say(step > 0 ? "this page is still empty" : "this is the first page") }
     }
     /// A new page, with `text` on it (the ? page's examples).
     func add(_ text: String = "") {
@@ -333,7 +336,7 @@ final class PadController {
         var onGrab: () -> Void = {}
         var onKeys: (NSEvent) -> Bool = { _ in false }
         var onEscape: () -> Bool = { false }
-        private var swipe = SwipeGesture(), lastWheel: TimeInterval = 0
+        private var swipe = SwipeGesture(), lastWheel: TimeInterval = 0, held: [NSEvent] = []
         override var canBecomeKey: Bool { awake }
 
         override func sendEvent(_ event: NSEvent) {
@@ -342,7 +345,7 @@ final class PadController {
                 wake()
                 if grabbed, dragged(event) { return onGrab() }
             }
-            if event.type == .scrollWheel, swiped(event) { return }
+            if event.type == .scrollWheel { return scrolled(event) }
             if event.type == .keyDown, event.keyCode == 53, onEscape() { return }
             super.sendEvent(event)
         }
@@ -369,19 +372,27 @@ final class PadController {
             return false
         }
 
-        /// Sideways, by trackpad or mouse wheel, as the notch's cards. True: not for the words.
-        private func swiped(_ event: NSEvent) -> Bool {
-            guard event.momentumPhase.isEmpty else { return false }
+        /// Sideways, by trackpad or mouse wheel, as the notch's cards; the rest is the words'. They get none of it until it's
+        /// clear which, so their scroll view can't start on a swipe (user's report, 2027-01-01: swiping did nothing).
+        private func scrolled(_ event: NSEvent) {
+            guard event.momentumPhase.isEmpty else { return super.sendEvent(event) }
             var began = event.phase == .began
             if event.phase.isEmpty {
                 began = event.timestamp - lastWheel > SwipeGesture.wheelRest
                 lastWheel = event.timestamp
             }
-            let unit = event.hasPreciseScrollingDeltas ? 1 : SwipeGesture.wheelLine
-            let step = swipe.add(deltaX: Double(event.scrollingDeltaX) * unit, deltaY: Double(event.scrollingDeltaY) * unit, began: began,
-                                 ended: event.phase == .ended || event.phase == .cancelled)
-            if let step { onSwipe(step) }
-            return swipe.isSideways
+            let ended = event.phase == .ended || event.phase == .cancelled, unit = event.hasPreciseScrollingDeltas ? 1 : SwipeGesture.wheelLine
+            let wasSideways = swipe.isSideways && !began
+            let step = swipe.add(deltaX: Double(event.scrollingDeltaX) * unit, deltaY: Double(event.scrollingDeltaY) * unit, began: began, ended: ended)
+            if let step {
+                Log.app.info("Pad: swiped \(step > 0 ? "on" : "back", privacy: .public)")
+                onSwipe(step)
+            }
+            if swipe.isSideways || wasSideways { return held = [] }
+            held.append(event)
+            guard ended || !swipe.isUndecided else { return }
+            for event in held { super.sendEvent(event) }
+            held = []
         }
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool { onKeys(event) || super.performKeyEquivalent(with: event) }
