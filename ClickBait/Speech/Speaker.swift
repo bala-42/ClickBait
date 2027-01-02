@@ -1,13 +1,17 @@
 import AVFoundation
+import ClickBaitCore
 import Observation
 
-/// Reads answers aloud with the system voices or a Kokoro voice (`KokoroVoice`), both on this
-/// Mac. Sentences are queued as they finish streaming in, so speech starts before the whole
+/// Reads answers aloud with a crew member's voice (`CrewVoice`), on this Mac; the system's until those are downloaded.
+/// A Kokoro voice picked before there was a crew (`KokoroVoice`) goes on until somebody is picked. Sentences are queued as they finish streaming in, so speech starts before the whole
 /// reply has arrived.
 @MainActor
 final class Speaker: NSObject {
     /// Called when the first sentence of an answer starts playing.
     var onStart: (() -> Void)?
+
+    /// Who was called by name, for this answer only.
+    var guest: CrewMember?
 
     private let synthesizer = AVSpeechSynthesizer()
     private let settings: AppSettings
@@ -17,6 +21,8 @@ final class Speaker: NSObject {
     /// changes on stop, so a stopped answer's leftovers neither play nor count.
     private let audioEngine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
+    /// The crew's pace: their engine has none of its own.
+    private let pace = AVAudioUnitTimePitch()
     private var kokoroChain: Task<Void, Never>?
     private var round = 0
 
@@ -32,6 +38,10 @@ final class Speaker: NSObject {
     func speak(_ sentence: String, force: Bool = false) {
         let text = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !settings.muted, settings.speakAnswers || force, !text.isEmpty else { return }
+        if let member = guest ?? CrewVoice.member(in: settings.voiceIdentifier) {
+            guard member.says(text) else { return }  // Hush: the long ones are only shown
+            if CrewVoice.isInstalled() { return speakWithCrew(text, member: member) }
+        }
         if let voice = KokoroVoice.name(in: settings.voiceIdentifier), KokoroVoice.isInstalled {
             speakWithKokoro(text, voice: voice)
             return
@@ -46,6 +56,7 @@ final class Speaker: NSObject {
 
     /// Stops immediately and forgets the queue (new question, Escape, dismiss).
     func stop() {
+        guest = nil
         // Only when something was queued: asking the synthesizer `isSpeaking` is a call to
         // the speech service that took ~100 ms on the main thread (the companion froze at
         // every press of the talk keys).
@@ -84,13 +95,50 @@ final class Speaker: NSObject {
         }
     }
 
-    private func play(_ buffer: AVAudioPCMBuffer, round: Int) {
+    /// Plays while it's still being made: the first sound comes after a quarter of a second of it, not the whole sentence.
+    private func speakWithCrew(_ text: String, member: CrewMember) {
+        pending += 1
+        let round = round, rate = Float(min(1.25, max(0.8, settings.speechRate / 0.5)))
+        let previous = kokoroChain, asked = ContinuousClock.now
+        kokoroChain = Task { [weak self] in
+            await previous?.value
+            var ready: [Float] = [], started = false
+            do {
+                for try await frame in try await CrewEngine.shared.speech(text, by: member) {
+                    guard let self, !Task.isCancelled, round == self.round else { return }
+                    ready += frame.samples
+                    guard ready.count >= (started ? 1 : 3) * 1_920, let buffer = Self.buffer(ready) else { continue }
+                    if !started { Log.app.notice("Crew: \(member.name, privacy: .public) speaking after \(String(describing: ContinuousClock.now - asked), privacy: .public)") }
+                    (ready, started) = ([], true)
+                    play(buffer, round: round, rate: rate, last: false)
+                }
+            } catch {
+                Log.app.error("Crew: couldn't speak (\(error.localizedDescription, privacy: .public))")
+            }
+            guard let self, !Task.isCancelled, round == self.round else { return }
+            // What's left and a breath, which ends the sentence; nothing at all: the system voice says it.
+            if started || !ready.isEmpty, let buffer = Self.buffer(ready + [Float](repeating: 0, count: 2_400)) {
+                return play(buffer, round: round, rate: rate)
+            }
+            let utterance = AVSpeechUtterance(string: text)
+            utterance.voice = Self.voice(for: nil)
+            utterance.rate = Float(settings.speechRate)
+            synthesizer.speak(utterance)
+        }
+    }
+
+    private func play(_ buffer: AVAudioPCMBuffer, round: Int, rate: Float = 1, last: Bool = true) {
         if player.engine == nil {
             audioEngine.attach(player)
-            audioEngine.connect(player, to: audioEngine.mainMixerNode, format: buffer.format)
+            audioEngine.attach(pace)
+            audioEngine.connect(player, to: pace, format: buffer.format)
+            audioEngine.connect(pace, to: audioEngine.mainMixerNode, format: buffer.format)
         }
+        pace.rate = rate
+        pace.bypass = rate == 1
         if !audioEngine.isRunning { try? audioEngine.start() }
-        player.scheduleBuffer(buffer) { [weak self] in
+        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            guard last else { return }
             Task { @MainActor in
                 guard let self, round == self.round else { return }
                 self.utteranceFinished()
@@ -113,7 +161,14 @@ final class Speaker: NSObject {
     /// Plays a sample in Settings.
     func preview() {
         stop()
-        speak("Hi, I'm Deckhand. Hold Control and Option, and ask me anything about your screen.", force: true)
+        guard let member = CrewVoice.member(in: settings.voiceIdentifier) else {
+            return speak("Hi, I'm Deckhand. Hold Control and Option, and ask me anything about your screen.", force: true)
+        }
+        Task { [settings] in
+            guard let hello = await CrewTalk.shared.reply(to: "hello", from: member, user: nil, remembers: false, provider: nil),
+                  CrewVoice.member(in: settings.voiceIdentifier) == member else { return }
+            speak(hello, force: true)
+        }
     }
 
     /// The chosen voice, else the best-quality voice for the system language.

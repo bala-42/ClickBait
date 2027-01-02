@@ -153,7 +153,7 @@ final class AskCoordinator {
     /// short pill, in the job's colour. `true` shows it at once; `false` waits until nothing
     /// else is being said.
     @ObservationIgnored var onQuickEnding: ((String, CompanionTone, Bool) -> Void)?
-    @ObservationIgnored var onPeel: ((BackgroundJob) -> [ChatModel.Message])?
+    @ObservationIgnored var onPeel: ((BackgroundJob, _ spoken: Bool) -> [ChatModel.Message])?
     @ObservationIgnored var onPeelRefused: (() -> Void)?
     /// The open chat bubble's memory. Nil when no bubble is open; dropped on close.
     @ObservationIgnored var conversation: Conversation?

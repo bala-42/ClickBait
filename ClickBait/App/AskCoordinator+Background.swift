@@ -88,7 +88,7 @@ extension AskCoordinator {
         backgroundJobs.setStage(flow.stage, for: job.id)
         flow.conversation = conversation
         flow.snipMemory = snipMemory
-        flow.chatMessages = onPeel?(job) ?? []
+        flow.chatMessages = onPeel?(job, flow.spoken) ?? []
         // The task belongs to the tile now (its ✕ stops it): Esc, dismissing an answer or
         // closing a chat cancels `askTask`, which would silently kill the background answer.
         if askTask == task { askTask = nil }
@@ -466,16 +466,16 @@ extension AskCoordinator {
         let elementsTask = Task { await Self.elements(in: capture, frontmostPID: pid) }
 
         guard !audio.isSilent else {
-            report("I didn't hear anything. Check the microphone, hold ⌃⌥ and try again.", for: flow)
+            report("I heard nothing, very clearly. Check the microphone, hold ⌃⌥ and try again.", for: flow)
             return
         }
-        let transcript: String
+        let said: String
         do {
             let start = ContinuousClock.now
-            transcript = try await speech.transcribe(audio.samples)
+            said = withoutFillers(try await speech.transcribe(audio.samples))
             Log.ask.notice("""
                 Transcribed \(seconds, format: .fixed(precision: 2), privacy: .public)s of audio in \
-                \(String(describing: ContinuousClock.now - start), privacy: .public): \(transcript.count, privacy: .public) characters
+                \(String(describing: ContinuousClock.now - start), privacy: .public): \(said.count, privacy: .public) characters
                 """)
         } catch {
             Log.ask.error("Transcription failed: \(error.localizedDescription, privacy: .public)")
@@ -486,7 +486,7 @@ extension AskCoordinator {
         if settings.keepDebugCaptures {
             await Task.detached(priority: .utility) {
                 do {
-                    try DebugCaptureStore.save(capture, samples: samples, transcript: transcript)
+                    try DebugCaptureStore.save(capture, samples: samples, transcript: said)
                 } catch {
                     Log.capture.error("Debug save failed: \(error.localizedDescription, privacy: .public)")
                 }
@@ -494,10 +494,25 @@ extension AskCoordinator {
         }
 
         guard !Task.isCancelled else { return }
-        guard !transcript.isEmpty else {
-            report("I didn't catch that. Hold Control+Option and try again.", for: flow)
+        guard !said.isEmpty else {
+            report("I didn't catch that. Let's say it was me. Hold Control+Option and try again.", for: flow)
             return
         }
+        // "Switch to Maeve": she answers from now on. "Magnus, …": he answers this one.
+        if let member = Crew.chosen(in: said) {
+            encoding.cancel()
+            flow.kind = .command
+            guard await settleQuick(flow) else { return }
+            settings.voiceIdentifier = CrewVoice.prefix + member.id
+            let hello = await CrewTalk.shared.reply(to: "hello", from: member, user: settings.callsYou, remembers: false, provider: nil) ?? "\(member.name)."
+            speaker.speak(hello)
+            state = .speaking
+            onActionDone?("\(member.name): \(hello)")
+            return
+        }
+        let called = Crew.addressed(in: said), transcript = called?.rest ?? said
+        flow.crew = called?.member
+        if flow.jobID == nil { speaker.guest = called?.member }
         flow.heard = transcript
         NotificationCenter.default.post(name: .clickBaitHeard, object: transcript)  // setup's "say hello"
         if let id = flow.jobID { backgroundJobs?.rename(id, to: transcript) }

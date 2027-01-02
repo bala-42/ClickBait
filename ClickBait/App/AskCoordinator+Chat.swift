@@ -376,6 +376,7 @@ extension AskCoordinator {
         self.provider = provider
         Task.detached(priority: .userInitiated) { await provider.warmUp() }
         let flow = QuestionFlow(work: .answer, phase: .listening)
+        flow.spoken = true
         flow.provider = provider
         flow.context = context
         flow.homeBundleID = frontmost?.bundleIdentifier
@@ -494,7 +495,7 @@ extension AskCoordinator {
             return .success("")
         }
         do {
-            let text = try await speech.transcribe(audio.samples)
+            let text = withoutFillers(try await speech.transcribe(audio.samples))
             Log.ask.notice("Card voice: \(text.count, privacy: .public) characters heard")
             return .success(text)
         } catch {

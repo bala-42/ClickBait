@@ -242,7 +242,7 @@ struct SettingsView: View {
             SettingsGroup("Speaking") {
                 VStack(alignment: .leading, spacing: 8) { VoiceSettingsSection(settings: settings, speaker: speaker) }.settingsRow()
             }
-            VoiceRows(settings: settings)
+            VoiceRows(settings: settings, speaker: speaker)
         case .microphone:
             SettingsGroup("Input device") {
                 RadioRow("System Default", selected: settings.microphoneUID == nil) { settings.microphoneUID = nil }
@@ -726,33 +726,41 @@ private struct BlocklistEditor: View {
     }
 }
 
-/// Every voice as a row to click: macOS's own menu, opened from the notch, was the one place a voice
-/// couldn't be picked (user's report, 2027-01-02). "Read it aloud" uses the voice with the switch off too.
+/// The crew (user's pick, 2027-01-02: "just these 16 voices and no others"), each a row to click that says hello.
 private struct VoiceRows: View {
     @Bindable var settings: AppSettings
-    /// Asked of macOS once: reading the list on every redraw stuck the main thread for 123 ms.
-    private static let macVoices = Speaker.availableVoices.map {
-        (id: $0.identifier, title: "\($0.name) — \($0.language), \($0.quality.label)")
-    }
+    let speaker: Speaker
+    var talk = CrewTalk.shared
 
     var body: some View {
-        SettingsGroup("Voice") { row("Automatic (best for your language)", nil) }
-        SettingsGroup("Kokoro — natural, English, on this Mac") {
-            ForEach(Array(KokoroVoice.offered.enumerated()), id: \.element.id) { index, voice in
+        SettingsGroup("Who you talk to") {
+            ForEach(Array(Crew.members.enumerated()), id: \.element.id) { index, member in
                 if index > 0 { Divider().overlay(SettingsLook.hairline) }
-                row(voice.title, KokoroVoice.prefix + voice.id)
+                RadioRow("\(member.name) — \(member.title)", selected: settings.voiceIdentifier == CrewVoice.prefix + member.id) {
+                    settings.voiceIdentifier = CrewVoice.prefix + member.id
+                    speaker.preview()
+                }
             }
         }
-        SettingsGroup("macOS voices") {
-            ForEach(Array(Self.macVoices.enumerated()), id: \.element.id) { index, voice in
-                if index > 0 { Divider().overlay(SettingsLook.hairline) }
-                row(voice.title, voice.id)
+        SettingsGroup("Getting to know you") {
+            VStack(alignment: .leading, spacing: 0) {
+                ToggleRow("Let them remember your good news", "When you tell them you finished or won something, they may bring it up another day. Only on this Mac.", isOn: $settings.crewRemembers)
+                ForEach(talk.shared.reversed()) { thing in
+                    Divider().overlay(SettingsLook.hairline)
+                    HStack(spacing: 12) {
+                        RowLabel(thing.words, thing.day.formatted(date: .abbreviated, time: .omitted))
+                        Spacer(minLength: 12)
+                        Button { talk.forget(thing.id) } label: { Image(systemName: "xmark") }
+                            .buttonStyle(.plain).accessibilityLabel("Forget \(thing.words)")
+                    }
+                    .settingsRow()
+                }
+                if talk.shared.count > 1 {
+                    Divider().overlay(SettingsLook.hairline)
+                    ButtonRow("Forget all of it", "Turning the switch off stops them remembering; this clears what they have.", button: "Forget", destructive: true) { talk.forgetAll() }
+                }
             }
         }
-    }
-
-    private func row(_ title: String, _ id: String?) -> some View {
-        RadioRow(title, selected: settings.voiceIdentifier == id) { settings.voiceIdentifier = id }
     }
 }
 
@@ -762,13 +770,13 @@ private struct VoiceSettingsSection: View {
 
     var body: some View {
         Toggle("Read answers aloud", isOn: $settings.speakAnswers)
-        if KokoroVoice.name(in: settings.voiceIdentifier) != nil { KokoroDownloadRow() }
+        CrewDownloadRow()
         HStack {
             Text("Speed")
             Slider(value: $settings.speechRate, in: 0.4...0.62)
             Button("Preview") { speaker.preview() }
         }
-        Text("Uses the voices built into macOS, on your Mac. For nicer voices, download “Enhanced” or “Premium” ones in System Settings → Accessibility → Spoken Content → System Voice → Manage Voices.")
+        Text("Say “switch to Magnus” to change who answers, or “Magnus, what do you think?” to ask just him.")
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -1033,17 +1041,17 @@ private struct YourPhotoRow: View {
     }
 }
 
-/// Kokoro's one-time download, shown once a Kokoro voice is picked.
-private struct KokoroDownloadRow: View {
-    @State private var download = KokoroDownload.shared
-    @State private var installed = KokoroVoice.isInstalled
+/// The crew's voices' one-time download.
+private struct CrewDownloadRow: View {
+    @State private var download = CrewDownload.shared
+    @State private var installed = CrewVoice.isInstalled()
 
     var body: some View {
         if let fraction = download.fraction {
-            ProgressView(value: fraction) { Text("Downloading Kokoro…") }
+            ProgressView(value: fraction) { Text("Downloading the voices…") }
         } else if !installed {
             HStack {
-                Text("Kokoro voices need a one-time download (340 MB). Until then, the Mac's voice speaks.")
+                Text("Their voices need a one-time download (about 525 MB). Until then, the Mac's voice speaks for them.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Download") { download.start() }
@@ -1053,7 +1061,7 @@ private struct KokoroDownloadRow: View {
             Text(problem).font(.callout).foregroundStyle(.orange)
         }
         Color.clear.frame(height: 0)
-            .onChange(of: download.fraction) { _, now in if now == nil { installed = KokoroVoice.isInstalled } }
+            .onChange(of: download.fraction) { _, now in if now == nil { installed = CrewVoice.isInstalled() } }
     }
 }
 

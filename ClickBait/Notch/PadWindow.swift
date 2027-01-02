@@ -157,8 +157,6 @@ final class PadController {
 
     // MARK: Out and back
 
-    func toggle() { out ? putBack() : show() }
-
     /// Where it was left, or with its strip under `grabbed` (screen).
     func show(at grabbed: CGPoint? = nil) {
         let panel = panel ?? makePanel()
@@ -233,20 +231,11 @@ final class PadController {
     /// Its corner dragged: larger or smaller, its top left staying where it is (user's ask, 2026-12-31). Kept for the next time.
     func stretch() {
         guard let panel else { return }
-        let start = NSEvent.mouseLocation, frame = panel.frame
-        while let event = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantFuture, inMode: .eventTracking, dequeue: true) {
-            let pointer = NSEvent.mouseLocation
-            panel.setFrame(Self.stretched(frame, by: CGSize(width: pointer.x - start.x, height: start.y - pointer.y)), display: true)
-            if event.type == .leftMouseUp { break }
-        }
+        panel.stretch(smallest: Self.smallest, largest: Self.largest)
         if defaults === UserDefaults.standard { panel.saveFrame(usingName: Self.window) }
     }
 
     static let smallest = CGSize(width: 400, height: 260), largest = CGSize(width: 1400, height: 1300)
-    static func stretched(_ frame: CGRect, by change: CGSize) -> CGRect {
-        let width = min(max(frame.width + change.width, smallest.width), largest.width), height = min(max(frame.height + change.height, smallest.height), largest.height)
-        return CGRect(x: frame.minX, y: frame.maxY - height, width: width, height: height)
-    }
 
     /// Over the notch: the middle of a screen's top edge.
     static func isHome(_ point: CGPoint, screens: [CGRect] = NSScreen.screens.map(\.frame)) -> Bool {
@@ -510,7 +499,7 @@ struct PadView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .clipped()
-            .overlay(alignment: .bottomTrailing) { corner }
+            .overlay(alignment: .bottomTrailing) { ResizeCorner(ink: LinedPage.heading) { pads.stretch() } }
         }
         .foregroundStyle(LinedPage.ink)
         // Inventory's own page, larger (user's ask, 2026-12-31: not the floating note's yellow).
@@ -533,18 +522,6 @@ struct PadView: View {
             }
         }
         .background(LinedPage(top: nil, sheet: LinedPage.shelf, tiled: true))
-    }
-
-    /// Three pen strokes across the corner: drag it to resize.
-    private var corner: some View {
-        Path { path in
-            for step in [5.0, 10, 15] { path.move(to: CGPoint(x: 17 - step, y: 17)); path.addLine(to: CGPoint(x: 17, y: 17 - step)) }
-        }
-        .stroke(LinedPage.heading, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-        .frame(width: 26, height: 26)
-        .overlay { PadHandle { pads.stretch() }.pointerStyle(.frameResize(position: .bottomTrailing))}
-        .modifier(HoverHint(word: "resize"))
-        .accessibilityHidden(true)
     }
 
     private func header(_ count: Int) -> some View {

@@ -289,6 +289,23 @@ extension AskCoordinator {
             onAnswer?(response, [])
             return
         }
+        // Talked to, not asked ("you're beautiful", "thanks"): whoever is picked answers back (`CrewTalk`).
+        if snip == nil, selectedText == nil, typedSkill == nil, history.isEmpty || !hasUsedSkill, !queued, flow.jobID == nil, !flow.sentAway,
+           let answer = await CrewTalk.shared.reply(to: question, from: flow.crew ?? settings.crew, byName: flow.crew != nil, user: settings.callsYou,
+                                                    remembers: settings.crewRemembers, history: history, provider: provider) {
+            guard !Task.isCancelled else { return }
+            encoding.cancel()
+            if speak { speaker.speak(answer) }
+            conversation?.append(user: question, assistantSpeech: answer)
+            if state == .thinking { state = .idle }
+            Log.ask.notice("Answered small talk instantly, without the model")
+            if !chatShown, !PillText.fits(answer) {
+                chatShown = true
+                onChatOpen?(display)
+            }
+            onAnswer?(AssistantResponse(speech: answer), [])
+            return
+        }
         // Internet Mode (🌐): online only when the user's words ask (spec decision 3), never
         // for snips or pointing. Starts now, alongside the
         // screenshot's encoding.
@@ -577,7 +594,8 @@ extension AskCoordinator {
             if explaining { parsed.response.speech = ExplanationCleaner.limited(ExplanationCleaner.clean(parsed.response.speech)) }
             run.conversation.append(user: Prompt.userText(for: request), assistantSpeech: parsed.response.speech,
                                     code: parsed.response.code, language: parsed.response.language)
-            let finalText = parsed.response.displayText + (webCredit.map { "\n\n" + $0 } ?? "")
+            let wit = snip == nil && selectedText == nil && typedSkill == nil && !reads ? dryRemark(after: parsed.response, to: question, in: flow) : nil
+            let finalText = parsed.response.displayText + (wit.map { "\n\n" + $0 } ?? "") + (webCredit.map { "\n\n" + $0 } ?? "")
             guard !Task.isCancelled else { return }
             settleChat(of: run, finalText: finalText)
             backgroundJobs?.setChatMessages(run.chatMessages, for: jobID)
@@ -667,6 +685,12 @@ extension AskCoordinator {
                                             thumbnail: ScreenChange.thumbnail(of: capture.image)))
         }
         run.recordTurn = nil  // recorded: a peel from here on must not add it again
+        // Said and shown, but not in what the model reads back: it would copy it.
+        if snip == nil, selectedText == nil, typedSkill == nil, !reads, pointers.isEmpty,
+           let wit = dryRemark(after: parsed.response, to: question, in: flow) {
+            if speak { speaker.speak(wit) }
+            parsed.response.speech += " " + wit
+        }
         if answerFlowID == answerID { conversation = run.conversation }
         // The answer lives in the chat bubble now; the companion goes back to its arrowhead.
         if state == .thinking || state == .speaking { state = .idle }
@@ -708,6 +732,13 @@ extension AskCoordinator {
             Log.ask.notice("Close-up: withdrew \(pointers.count - kept.count, privacy: .public) pointer(s) that matched nothing on screen")
         }
         onPointersRefined?(kept)
+    }
+
+    /// A dry last line for an answer to a question asked out loud, when it suits (`DryWit`).
+    private func dryRemark(after response: AssistantResponse, to question: String, in flow: QuestionFlow) -> String? {
+        guard flow.spoken, response.code?.isEmpty ?? true, !PillText.fits(response.speech),
+              let wit = DryWit.remark(question: question, answer: response.speech, from: flow.crew ?? settings.crew, used: CrewTalk.shared.used) else { return nil }
+        return CrewTalk.shared.note(wit)
     }
 
     enum RefineResult {
@@ -780,7 +811,7 @@ extension AskCoordinator {
                     task.cancel()
                     return
                 }
-                var messages = onPeel?(job) ?? []
+                var messages = onPeel?(job, false) ?? []
                 if messages.isEmpty { messages = [ChatModel.Message(role: .user, text: question)] }
                 jobs.setChatMessages(messages, for: job.id)
                 Log.ask.notice("Started DEBUG local capsule runtime check using Ollama")

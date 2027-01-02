@@ -25,7 +25,12 @@ extension Color {
     }
 }
 
-/// A box on a card: an outline, the card's colour showing, and an optional faint wash.
+extension Shape {
+    /// The edge of a sheet of paper, barely there: a drawn outline took away from the paper (user's ask, 2027-01-02).
+    func paperEdge() -> some View { stroke(Paper.ink.opacity(0.16), lineWidth: 0.5) }
+}
+
+/// A box on a card: a hair of an edge, the card's colour showing, and an optional faint wash.
 struct NotchCard: ViewModifier {
     var wash: Color?
     var corner: CGFloat = Look.Corner.card
@@ -35,7 +40,7 @@ struct NotchCard: ViewModifier {
         content.background {
             shape.fill(Paper.ink.opacity(0.06))
                 .overlay(shape.fill((wash ?? .clear).opacity(0.25)))
-                .overlay(shape.strokeBorder(Paper.ink.opacity(0.35), lineWidth: 1))
+                .overlay(shape.paperEdge())
         }
     }
 }

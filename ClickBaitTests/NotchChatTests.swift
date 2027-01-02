@@ -136,6 +136,17 @@ struct NotchChatsTests {
     }
 
     /// A double-tapped ⌥⌘ chat is one of Lookup's conversations (user's ask, 2027-01-02).
+    @Test func talkedToItAnswersBackWithoutTheModel() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let chat = NotchChat(folder: folder)
+        chat.send("You so beautiful.")
+        for _ in 0..<50 where chat.model.isBusy { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(!chat.model.isBusy && chat.model.messages.count == 2)
+        let back = try #require(chat.model.messages.last)
+        #expect(back.role == .assistant && CrewTalk.shared.used.contains(back.text))
+    }
+
     @Test func aPopUpChatBecomesALookupChat() throws {
         let folder = try temporaryFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -166,7 +177,16 @@ struct NotchChatsTests {
         chat.take(said, as: id, skill: nil)
         #expect(!model.chats.contains { $0.id == id })
         chat.take([], as: UUID(), skill: nil)
-        #expect(model.chats.isEmpty)
+        #expect(model.chats.isEmpty && !chat.has(id))
+        // Asked out loud and sent to the dock before any chat opened; a follow-up on its card goes on in it.
+        var job = BackgroundJob(question: "why is the sky blue?", kind: .answer, homeBundleID: nil, homePID: nil, conversation: Conversation())
+        job.complete(answer: "Sunlight scatters in the air.", conversation: Conversation())
+        let docked = BackgroundJobs.Entry(job: job), spoken = UUID()
+        chat.take(docked.thread, as: spoken, skill: nil)
+        #expect(chat.has(spoken) && model.chats.map(\.title) == ["why is the sky blue?"])
+        chat.take(docked.thread + [.init(role: .user, text: "and at sunset?"), .init(role: .assistant, text: "Redder.")], as: spoken, skill: nil)
+        chat.pick(spoken)
+        #expect(model.messages.count == 4 && model.messages.last?.text == "Redder.")
     }
 
     /// Deckhand reads aloud itself (user's ask, 2027-01-02).

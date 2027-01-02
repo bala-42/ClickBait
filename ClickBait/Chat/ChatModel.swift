@@ -48,7 +48,13 @@ final class ChatModel {
     var messages: [Message] = []
     var draft = ""
     /// Waiting for (or streaming) a reply: sending is disabled meanwhile.
-    var isBusy = false { didSet { if oldValue, !isBusy { onSettled?() } } }
+    var isBusy = false {
+        didSet {
+            guard oldValue, !isBusy else { return }
+            releaseWords()
+            onSettled?()
+        }
+    }
     /// An answer's in, or there won't be one.
     @ObservationIgnored var onSettled: (() -> Void)?
     /// The chat is shrinking away (then its window closes).
@@ -56,6 +62,12 @@ final class ChatModel {
     /// Tucked into the companion while an answer is on its way (the panel is hidden but
     /// keeps its place); it grows back out when the answer starts arriving.
     var isTucked = false
+    /// The card's out: the companion turns into it, and back, as this changes (`ChatMorph`).
+    var isGrown = false
+    /// It's growing: a reply's next words wait until it's out. Each new line changed the size it was growing to, and
+    /// laying it out dropped frames (user's report, 2027-01-02).
+    @ObservationIgnored var holdsWords = false { didSet { if !holdsWords { releaseWords() } } }
+    @ObservationIgnored private var heldWords: String?
     /// Where the companion is in the card (from its top left): it turns into the card from there
     /// on opening, and back into the companion there on closing.
     var companionSpot = ChatView.logoCenter
@@ -349,10 +361,16 @@ final class ChatModel {
         messages.append(Message(role: .user, text: use?.onLast == true ? "" : text, files: files, tag: use?.typed == true ? use?.name : nil))
     }
 
+    private func releaseWords() {
+        guard let text = heldWords else { return }
+        heldWords = nil
+        if let last = messages.indices.last, messages[last].role == .assistant { messages[last].text = text }
+    }
+
     /// Updates the reply being streamed in, starting a new one if needed.
     func setAssistant(_ text: String) {
         if let last = messages.indices.last, messages[last].role == .assistant, isBusy {
-            messages[last].text = text
+            if holdsWords { heldWords = text } else { messages[last].text = text }
         } else {
             messages.append(Message(role: .assistant, text: text, step: nextStep))
             nextStep = nil

@@ -50,6 +50,10 @@ final class QuestionFlow {
     /// question gets answered first (`ModelTurns`).
     let modelTurn = ModelTurn()
     var phase: PeelRule.Phase
+    /// Asked out loud with ⌃⌥: its conversation is kept in Lookup.
+    var spoken = false
+    /// Who was called by name for it ("Magnus, …"); nil: whoever is picked.
+    var crew: CrewMember?
     var kind: PeelRule.Kind = .unknown
     /// What it's doing before the answer starts, for its tile if it's sent away (C6).
     var stage: JobStage?

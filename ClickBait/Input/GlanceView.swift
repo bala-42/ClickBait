@@ -50,7 +50,7 @@ struct GlancePaper: View, Animatable {
             }
             .clipShape(outline)
             outline.fill(CompanionTone.idle.color).opacity(1 - shown).allowsHitTesting(false)
-            outline.stroke(Color(hex: 0x17181B), lineWidth: 1).opacity(shown).allowsHitTesting(false)
+            outline.paperEdge().opacity(shown).allowsHitTesting(false)
         }
     }
 

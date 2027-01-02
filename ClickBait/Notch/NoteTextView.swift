@@ -387,12 +387,6 @@ final class NoteTextBox: NSTextView, @preconcurrency NSLayoutManagerDelegate {
         didChangeText()
     }
 
-    /// Text at the caret (dictation), on its own line's end when nothing is selected.
-    func insertAtCaret(_ text: String) {
-        window?.makeFirstResponder(self)
-        insertText(text, replacementRange: selectedRange())
-    }
-
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let answer = answerSpots.first(where: { $0.place.insetBy(dx: -3, dy: -2).contains(point) }) {

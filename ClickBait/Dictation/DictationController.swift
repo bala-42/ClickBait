@@ -20,6 +20,9 @@ final class DictationController {
     private var recording = false
     /// What fn+⌃ writing put in last, where and when: "give it to me in point form" reworks it.
     private var lastWritten: (text: String, pid: pid_t, at: Date)?
+    /// What was last put at the cursor, and whether it was still untouched at the press (`Dictation.before`).
+    private var lastTyped: (text: String, pid: pid_t, at: Date)?
+    private var untouched = false
 
     init(coordinator: AskCoordinator, overlay: OverlayController) {
         self.coordinator = coordinator
@@ -47,11 +50,19 @@ final class DictationController {
         let app = NSWorkspace.shared.frontmostApplication
         self.app = app
         let pid = app?.processIdentifier
+        untouched = lastTyped.map { $0.pid == pid && Self.lastInput <= $0.at.addingTimeInterval(0.6) } ?? false
         targetTask = Task.detached(priority: .userInitiated) { AXInspector.dictationTarget(pid: pid) }
         namesTask = Task { [coordinator] in
             await ScreenNames.read(capturer: coordinator.capturer, blocklist: coordinator.settings.blocklist, pid: pid)
         }
         Log.ask.notice("Dictation: listening")
+    }
+
+    /// When a key or the mouse was last pressed (fn and ⌃ don't count; our own ⌘V may, hence the 0.6 s above).
+    private static var lastInput: Date {
+        let ago = [CGEventType.keyDown, .leftMouseDown, .rightMouseDown]
+            .map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? 0
+        return Date().addingTimeInterval(-ago)
     }
 
     private func finish() {
@@ -67,10 +78,13 @@ final class DictationController {
 
     /// The shelf note when it has the cursor: dictation types into it (the notch takes the
     /// keyboard without becoming the app in front, so the app behind would get it).
-    var noteTarget: () -> NoteTextBox? = { nil }
+    var noteTarget: () -> NSTextView? = { nil }
 
     private func write(started: ContinuousClock.Instant) async {
-        let target = await targetTask?.value ?? DictationTarget()
+        var target = await targetTask?.value ?? DictationTarget()
+        let fromField = target.textBeforeCaret
+        target.textBeforeCaret = Dictation.before(field: fromField, lastTyped: lastTyped?.text, untouched: untouched)
+        let remembered = target.textBeforeCaret != fromField
         let hints = Dictation.hints(windowTitle: target.windowTitle, labels: target.labels, textBeforeCaret: target.textBeforeCaret,
                                     windowText: target.windowText)
         // Read while the user spoke; a very short dictation waits a moment for it, never long.
@@ -108,8 +122,7 @@ final class DictationController {
         let spoken: String
         // Filler out first, so the tidy-up isn't thrown away as "too much shorter" than what was
         // heard; "type…" keeps every word (a real opening "Yeah, …").
-        let own = coordinator.settings.fillerWords.split(separator: ",").map(String.init)
-        if case .type(let words) = plan { spoken = words } else { spoken = Dictation.withoutFillers(heard, extra: own) }
+        if case .type(let words) = plan { spoken = words } else { spoken = coordinator.withoutFillers(heard) }
         let heardAt = ContinuousClock.now
         let names = Dictation.glossary(windowTitle: target.windowTitle, labels: target.labels, textBeforeCaret: target.textBeforeCaret,
                                        windowText: target.windowText)
@@ -118,7 +131,8 @@ final class DictationController {
         if let note {
             overlay.setDictating(false)
             let before = (note.string as NSString).substring(to: min(note.selectedRange().location, (note.string as NSString).length))
-            note.insertAtCaret(Dictation.joined(words.spell(Dictation.parseTidy(tidied, raw: spoken)), after: before))
+            note.window?.makeFirstResponder(note)
+            note.insertText(Dictation.joined(words.spell(Dictation.parseTidy(tidied, raw: spoken)), after: before), replacementRange: note.selectedRange())
             Log.ask.notice("Dictation: typed into the shelf note")
             return
         }
@@ -131,6 +145,7 @@ final class DictationController {
         switch delivery {
         case .paste:
             Clipboard.paste(text)
+            if let pid { lastTyped = (text, pid, Date()) }
             if !coordinator.settings.blocklist.isBlocked(bundleID: app?.bundleIdentifier) { writing?.add(clean, app: app?.localizedName) }
         case .copyOnly:
             Clipboard.copy(text)
@@ -139,7 +154,7 @@ final class DictationController {
         Log.ask.notice("""
             Dictation: \(text.count, privacy: .public) characters \(delivery == .paste ? "pasted" : "copied", privacy: .public) \
             into \(target.role ?? "nothing focused", privacy: .public) of \(appName, privacy: .public) \
-            (heard in \(String(describing: heardAt - started), privacy: .public), \
+            (\(remembered ? "after the last one, " : "", privacy: .public)heard in \(String(describing: heardAt - started), privacy: .public), \
             tidied \(tidied == nil ? "no (raw)" : "yes", privacy: .public) in \(String(describing: ContinuousClock.now - heardAt), privacy: .public))
             """)
     }
@@ -185,6 +200,7 @@ final class DictationController {
         switch delivery {
         case .paste:
             Clipboard.paste(replacing || isCommand ? written : Dictation.joined(written, after: target.textBeforeCaret))
+            lastTyped = isCommand ? nil : pid.map { (written, $0, Date()) }
             if let pid, !isCommand { lastWritten = (written, pid, Date()) }
             overlay.showDone(isCommand ? "written ✓ · check it, then ↩" : "written ✓ · ⌘Z to undo")
         case .copyOnly:

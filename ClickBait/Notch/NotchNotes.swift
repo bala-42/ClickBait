@@ -84,8 +84,8 @@ extension ToolCard {
                         "All of it in the Trash", "Never by itself")
         case .clipboard: ("Find something you copied", "pictures too", ["Click a copy to copy it again", "Click a snippet to paste it"],
                           "It's ready to paste", "Snippets hold what you reuse")
-        case .note: ("Keep a note over any app", "it stays on top", ["Click it to write", "Drag it by its top strip", "Press + for another"],
-                     "A note always in sight", "The first is in Inventory too")
+        case .note: ("Keep a note over any app", "it stays on top", ["Click it to write", "Press + for another", "The arrow folds it to its title"],
+                     "A note always in sight", "Close it and it's gone, not saved")
         case .timer: ("Time your work and breaks", "or anything else", ["Timer counts down to a ring", "Pomodoro: work 25, rest 5", "Stopwatch with splits"],
                      "The time left, in sight", "In the notch while it runs")
         case .units: ("Turn feet into metres", "or dollars into euros", ["Type 5 ft to cm, or a sum", "Pick a key for what it is", "Click an answer to copy it"],

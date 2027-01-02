@@ -165,8 +165,45 @@ public struct OllamaProvider: LLMProvider {
     }
 
     /// Loads the model into memory (an empty generate request), which can take ~10 s
-    /// cold. Errors are ignored: the real request reports them properly.
+    /// cold, then has it read its instructions. Errors are ignored: the real request reports them properly.
     public func warmUp() async {
+        await loadModels()
+        await readAhead()
+    }
+
+    /// Reading the instructions took 3.5 s of every spoken answer (and ~1.5 s of the order check), and they're the
+    /// same each time: read while the user is still talking, a question after them starts in ~0.2 s (measured
+    /// 2027-01-02). Instructions only, nothing of the user's. Already read: ~0.2 s each.
+    func readAhead() async {
+        for ask in Self.readAheadAsks {
+            guard let body = Self.readAheadBody(system: Prompt.system(for: ask), model: model(for: ask)) else { continue }
+            var request = URLRequest(url: Self.baseURL.appending(path: "api/generate"), timeoutInterval: 30)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            guard (try? await session.data(for: request)) != nil else { return }
+        }
+    }
+
+    /// In the order a spoken question needs them: is it an order, is it a how-to, the answer.
+    static var readAheadAsks: [AskRequest] {
+        let answer = AskRequest(question: "", screenshotJPEG: Data(), screenshotWidth: 0, screenshotHeight: 0, context: ScreenContext())
+        var order = answer, sort = answer
+        order.interpretOrder = true
+        sort.sortRequest = true
+        return [order, sort, answer]
+    }
+
+    /// The start of a request exactly as Ollama writes it out for the model, ending where the user's words begin:
+    /// Qwen 3.5 only picks up from where an earlier request ended (the same start with other words after it was read again).
+    /// shortcut: Qwen's own format only; other models read their instructions as before, until their format is added here.
+    static func readAheadBody(system: String, model: String) -> [String: Any]? {
+        guard model.lowercased().hasPrefix("qwen3") else { return nil }
+        return ["model": model, "stream": false, "raw": true, "prompt": "<|im_start|>system\n\(system)<|im_end|>\n",
+                "keep_alive": keepAlive, "options": ["num_ctx": contextTokens, "num_predict": 1]]
+    }
+
+    private func loadModels() async {
         await load(model)
         guard let fastModel, !Self.fastModelEvictsMain.withLock({ $0 }) else { return }
         await load(fastModel)
@@ -235,6 +272,8 @@ public struct OllamaProvider: LLMProvider {
         if ask.thinksHarder { options["num_predict"] = 2 * maxReplyTokens }  // the thinking counts too
         // A whole program changed in a follow-up came to 8,300 characters: 2,048 cut it off.
         if ask.codeAnswer { options["num_predict"] = 2 * maxReplyTokens }
+        // Room to play: at the answers' 0.1 it said the same thing each time.
+        if ask.banter != nil { options["num_predict"] = 48; options["temperature"] = 0.8; options["top_p"] = 0.9 }
         if ask.lookupQuery { options["num_predict"] = 60 }
         if ask.suggestNextAfter != nil { options["num_predict"] = 60 }
         if ask.morningBrief != nil { options["num_predict"] = 120; options["temperature"] = 0.4 }
@@ -335,7 +374,7 @@ public struct OllamaProvider: LLMProvider {
                 }
                 + [message],
         ]
-        if !ask.codeAnswer { body["format"] = schema(for: ask) ?? "json" }  // Markdown, see `CodeAnswer`
+        if !ask.codeAnswer, ask.banter == nil { body["format"] = schema(for: ask) ?? "json" }  // Markdown, see `CodeAnswer`
         return body
     }
 

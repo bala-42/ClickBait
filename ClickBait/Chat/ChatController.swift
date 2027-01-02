@@ -70,6 +70,8 @@ final class ChatController {
     private var morphing: Task<Void, Never>?
     /// The companion is the chat's just now: whatever happens, it's given back.
     private var hasCompanion = false
+    /// The card is measuring itself, out of sight; the companion is still at the pointer.
+    private var isPreparing = false
     /// Where the logo opened: the card grows and shrinks around it.
     private var origin: CGPoint?
 
@@ -333,7 +335,8 @@ final class ChatController {
 
     private static var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
-    /// The companion turns into the card (`ChatMorph`), then a new one pops out at the pointer.
+    /// The companion turns into the card (`ChatMorph`), then a new one pops out at the pointer. The card is laid out first,
+    /// out of sight: with an answer already in it that took up to 100 ms, and the companion had gone meanwhile.
     private func grow(_ panel: NSPanel) {
         morphing?.cancel()
         guard !Self.reducesMotion, !hostedInNotch else {
@@ -341,15 +344,28 @@ final class ChatController {
             return fadeIn(panel)
         }
         panel.hasShadow = false  // the whole card's, round a triangle
-        panel.alphaValue = 1
+        panel.alphaValue = 0
         panel.orderFrontRegardless()
-        takeCompanion()
+        (isPreparing, model.isGrown, model.holdsWords) = (true, false, true)
         morphing = Task { [weak self] in
+            var last = CGSize.zero
+            for _ in 0..<12 {  // 200 ms at most
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled, let size = self?.model.cardSize else { return }
+                if size.width > 0, size == last { break }
+                last = size
+            }
+            guard let self else { return }
+            isPreparing = false
+            takeCompanion()
+            panel.alphaValue = 1
+            model.isGrown = true
             try? await Task.sleep(for: .milliseconds(280))
             guard !Task.isCancelled else { return }
-            self?.giveCompanionBack()
-            try? await Task.sleep(for: .milliseconds(300))  // until it has settled
+            giveCompanionBack()
+            try? await Task.sleep(for: .seconds(ChatMorph.opens) - .milliseconds(260))  // until it's out
             guard !Task.isCancelled else { return }
+            model.holdsWords = false
             panel.hasShadow = true
             panel.invalidateShadow()
         }
@@ -358,15 +374,21 @@ final class ChatController {
     /// The card turns back into the companion, which flies to the pointer. `done` always runs.
     private func fold(_ panel: NSPanel, then done: @escaping () -> Void) {
         morphing?.cancel()
+        model.holdsWords = false
+        if isPreparing {  // not seen yet: nothing to fold
+            isPreparing = false
+            return done()
+        }
         let plain = Self.reducesMotion || hostedInNotch
         if plain { fadeOut(panel) } else {
             panel.hasShadow = false
             takeCompanion()
+            model.isGrown = false
         }
         let spot = CGPoint(x: panel.frame.minX + model.companionSpot.x, y: panel.frame.maxY - model.companionSpot.y)
         let closes = model.isClosing
         morphing = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(plain ? 200 : 340))  // until it has settled
+            try? await Task.sleep(for: plain ? .milliseconds(200) : .seconds(ChatMorph.closes) + .milliseconds(20))
             // Cancelled, a closing window still goes; a tucked one is on its way back.
             guard !Task.isCancelled else { return closes ? done() : () }
             if let self, hasCompanion {
@@ -390,6 +412,9 @@ final class ChatController {
 
     /// Fades the window in (window server) while SwiftUI grows the card.
     private func fadeIn(_ panel: NSPanel) {
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { model.isGrown = true }
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
@@ -422,6 +447,7 @@ final class ChatController {
         isParked = false
         isAway = false
         morphing?.cancel()
+        (isPreparing, model.isGrown, model.holdsWords) = (false, false, false)
         giveCompanionBack()
         model.isTucked = false
         panel?.orderOut(nil)

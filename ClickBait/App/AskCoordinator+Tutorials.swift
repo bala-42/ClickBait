@@ -86,7 +86,7 @@ extension AskCoordinator {
             let id = job.id
             Task { @MainActor [weak self] in self?.backgroundJobs?.setHomeTab(await reading.value, for: id) }
         }
-        _ = onPeel?(job)
+        _ = onPeel?(job, currentFlow?.spoken == true)
         // The task belongs to the tile now: Esc or a new question mustn't cancel it.
         askTask = nil
         if tutorialPlanningShown { onTutorialPlanning?(false) }
@@ -302,7 +302,7 @@ extension AskCoordinator {
             }
         }
         // "Where" is showing where: always a blue point, never a walkthrough.
-        if TutorialQuestion.asksWhere(question) { return false }
+        if TutorialQuestion.asksWhere(question) || Self.answersItself(question) { return false }
         let asking = TutorialQuestion.asksForTutorial(question)
         let ordering = !asking && CommandParser.looksLikeOrder(question) && !TutorialQuestion.isContentRequest(question)
             && !TutorialQuestion.isLocatingRequest(question)  // "show me the refresh button": blue pointing

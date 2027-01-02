@@ -11,6 +11,57 @@ import UniformTypeIdentifiers
 /// `CLICKBAIT_LIVE_OLLAMA=1 swift test --package-path ClickBaitCore --filter LiveOllama`
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["CLICKBAIT_LIVE_OLLAMA"] != nil))
 struct LiveOllamaTests {
+    /// Lines of their own from the model, for reading: how many were good enough, and how long each took.
+    @Test func theCrewInTheirOwnWords() async throws {
+        let provider = OllamaProvider(model: OllamaProvider.defaultModel)
+        var good = 0, asked = 0
+        let only = ProcessInfo.processInfo.environment["CLICKBAIT_CREW"]
+        for member in Crew.members where only == nil || member.id == only {
+            var used: [String] = []
+            for said in ["thanks", "i'm bored", "What do you think?", "Tell me a story", "you're rubbish", "Any advice?"].prefix(only == nil ? 3 : 6) {
+                var ask = AskRequest(question: said, screenshotJPEG: Data(), screenshotWidth: 0, screenshotHeight: 0, context: ScreenContext())
+                ask.banter = Crew.sheet(for: member, user: nil)
+                ask.history = Crew.examples(for: member)
+                let start = ContinuousClock.now
+                var reply = ""
+                for try await chunk in provider.stream(ask) { reply += chunk }
+                let line = Crew.accepted(reply, from: member, used: used)
+                asked += 1
+                if let line { good += 1; used.append(line) }
+                print("LIVE \(member.name) | \(said) | \(line == nil ? "REFUSED " : "")\(reply.replacingOccurrences(of: "\n", with: " / ")) | \(ContinuousClock.now - start)")
+            }
+        }
+        print("LIVE good \(good) of \(asked)")
+    }
+
+    /// How long until the first words of an order check, a sort, a plain question and a screen question, with the model
+    /// just loaded and then with its instructions read ahead (`readAhead`).
+    @Test func readingAheadSavesTheWait() async throws {
+        let provider = OllamaProvider(model: OllamaProvider.defaultModel)
+        let (jpeg, width, height) = try SyntheticScreen.render(longEdge: 1280, snipped: false)
+        var world = OllamaProvider.readAheadAsks[2], order = OllamaProvider.readAheadAsks[0], sort = OllamaProvider.readAheadAsks[1]
+        world.question = "Why do cats purr?"; order.question = "Could you make it louder?"; sort.question = "How do I turn on dark mode?"
+        let screen = AskRequest(question: "What is this document about?", screenshotJPEG: jpeg, screenshotWidth: width, screenshotHeight: height,
+                                context: ScreenContext(appName: "Notes"))
+        func wait(_ ask: AskRequest) async throws -> Duration {
+            let start = ContinuousClock.now
+            for try await _ in provider.stream(ask) { return ContinuousClock.now - start }
+            return ContinuousClock.now - start
+        }
+        for ahead in [false, true] {
+            var total = Duration.zero
+            for (name, ask) in [("order", order), ("sort", sort), ("world", world), ("screen", screen)] {
+                provider.unload(within: 5)
+                _ = try? await provider.complete("The", within: 60)
+                if ahead { await provider.readAhead() }
+                let took = try await wait(ask)
+                total += took
+                print("LIVE \(ahead ? "read ahead" : "before") \(name): \(took)")
+            }
+            print("LIVE \(ahead ? "read ahead" : "before") total: \(total)")
+        }
+    }
+
     @Test func answersAboutASyntheticScreenshot() async throws {
         let model = ProcessInfo.processInfo.environment["CLICKBAIT_OLLAMA_MODEL"] ?? OllamaProvider.defaultModel
         let provider = OllamaProvider(model: model)

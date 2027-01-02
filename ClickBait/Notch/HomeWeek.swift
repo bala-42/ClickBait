@@ -339,7 +339,7 @@ private struct LiftedNote: View {
                 .padding(8)
                 .frame(width: HomeWeekPage.width)
                 .background { ZStack { Paper.blush; PaperGrain(pale: true) }.clipShape(shape) }
-                .overlay(shape.strokeBorder(Paper.ink, lineWidth: 1))
+                .overlay(shape.paperEdge())
                 .rotationEffect(.degrees(reduceMotion ? 0 : drag.tilt))
                 .animation(.easeOut(duration: 0.15), value: drag.tilt)
                 // Kept on the page, which the card's edge would cut.
@@ -447,7 +447,7 @@ private struct WeekField: View {
         .padding(.horizontal, 8).frame(minHeight: 26)
         .fixedSize(horizontal: false, vertical: true)
         .background { ZStack { Paper.blush; PaperGrain(pale: true) }.clipShape(shape) }
-        .overlay(shape.strokeBorder(Paper.ink, lineWidth: 1))
+        .overlay(shape.paperEdge())
         .rotationEffect(.degrees(-1.5))
         .frame(width: 520, alignment: .leading)
         .padding(.leading, 12)

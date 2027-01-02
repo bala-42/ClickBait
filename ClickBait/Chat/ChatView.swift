@@ -13,20 +13,13 @@ struct ChatView: View {
     static let logoCenter = CGPoint(x: 42, y: 29)
     private static let maxTranscriptHeight: CGFloat = 380
     @State private var transcriptHeight: CGFloat = 0
-    @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         card
             .onGeometryChange(for: CGSize.self) { $0.size } action: { model.cardSize = $0 }
-            .modifier(ChatMorph(open: reduceMotion || shown && !model.isClosing && !model.isTucked ? 1 : 0,
+            .modifier(ChatMorph(open: model.isGrown ? 1 : 0,
                                 size: model.cardSize, companion: model.companionSpot, tone: model.companionTone))
-            .onAppear {
-                // A beat later: the card has measured itself and knows where the companion is.
-                DispatchQueue.main.async { withAnimation(Look.Motion.grow) { shown = true } }
-            }
-            .animation(Look.Motion.reveal, value: model.isClosing)
-            .animation(model.isTucked ? Look.Motion.reveal : Look.Motion.grow, value: model.isTucked)
+            .animation(.linear(duration: model.isGrown ? ChatMorph.opens : ChatMorph.closes), value: model.isGrown)
     }
 
     var card: some View {
@@ -81,7 +74,11 @@ struct ChatView: View {
 
 /// The companion (`open` 0) turning into the chat (1): one outline all the way, in the chat's own window
 /// (user's ask, 2027-01-01: "no i mean it transforms"). The shape is Clipboard's preview's (`CopyOutline`).
+/// On the way it's an empty sheet of clear paper, and the chat comes up through it, in its place and at its size
+/// (user's ask, 2027-01-02: squeezed and stretched, turning from blue to black in 80 ms, it was hard on the eyes).
+/// `open` is time, evenly; each part eases by itself. Nothing behind is blurred: under a moving outline that would stall.
 struct ChatMorph: ViewModifier, Animatable {
+    nonisolated static let opens = 0.56, closes = 0.44
     var open: CGFloat
     let size: CGSize
     let companion: CGPoint
@@ -93,20 +90,38 @@ struct ChatMorph: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        let open = min(max(open, 0), 1), side = CompanionTriangle.size, whole = open >= 1 || size.width < 1
-        let mix = { (from: CGFloat, to: CGFloat) in from + (to - from) * open }
-        let rect = CGRect(x: mix(companion.x - side / 2, 0), y: mix(companion.y - side / 2, 0), width: mix(side, size.width), height: mix(side, size.height))
-        let outline = CopyOutline(rect: rect, open: open, corner: DeckLayout.corner), shown = CopyMorphView.ramp(open, 0.05, 0.4)
+        let open = min(max(open, 0), 1), whole = open >= 1 || size.width < 1
         content
-            .scaleEffect(x: whole ? 1 : rect.width / size.width, y: whole ? 1 : rect.height / size.height)
-            .offset(x: whole ? 0 : rect.midX - size.width / 2, y: whole ? 0 : rect.midY - size.height / 2)
-            .opacity(whole ? 1 : shown)
-            .background { if !whole { outline.fill(tone.color) } }
-            .clipShape(whole ? AnyShape(Rectangle()) : AnyShape(outline))
+            .opacity(whole ? 1 : CopyMorphView.ramp(open, 0.64, 1))
+            .background { if !whole { paper(open) } }
+            .clipShape(whole ? AnyShape(Rectangle()) : AnyShape(outline(open)))
             // Its glow, drawn once: blurring it again each frame would stall.
             .background(alignment: .topLeading) {
-                if !whole { CompanionTriangle(tone: tone, pulsing: false).position(x: rect.midX, y: rect.midY).opacity(1 - CopyMorphView.ramp(open, 0, 0.1)) }
+                if !whole {
+                    let rect = rect(open)
+                    CompanionTriangle(tone: tone, pulsing: false).position(x: rect.midX, y: rect.midY).opacity(1 - CopyMorphView.ramp(open, 0, 0.2))
+                }
             }
+    }
+
+    /// At its full size by 0.84, so the last of it is only the chat coming up.
+    private func rect(_ open: CGFloat) -> CGRect {
+        let side = CompanionTriangle.size, grown = CopyMorphView.ramp(open, 0, 0.84)
+        let mix = { (from: CGFloat, to: CGFloat) in from + (to - from) * grown }
+        return CGRect(x: mix(companion.x - side / 2, 0), y: mix(companion.y - side / 2, 0), width: mix(side, size.width), height: mix(side, size.height))
+    }
+
+    private func outline(_ open: CGFloat) -> CopyOutline { CopyOutline(rect: rect(open), open: open, corner: DeckLayout.corner) }
+
+    /// The companion's colour soaking into clear paper, a little of it left.
+    private func paper(_ open: CGFloat) -> some View {
+        let clear = CopyMorphView.ramp(open, 0.1, 0.6), outline = outline(open)
+        return ZStack {
+            outline.fill(Paper.warm).opacity(1 - 0.5 * clear)
+            VellumGrain().opacity(clear)
+            outline.fill(tone.color).opacity(1 - 0.84 * clear)
+        }
+        .frame(width: size.width, height: size.height)
     }
 }
 

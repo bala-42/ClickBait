@@ -36,6 +36,11 @@ extension AskCoordinator {
         }
     }
 
+    /// What was said without its filler, the user's own included: dictation, ⌃⌥ and the cards' microphones alike.
+    func withoutFillers(_ heard: String) -> String {
+        Dictation.withoutFillers(heard, extra: settings.fillerWords.split(separator: ",").map(String.init))
+    }
+
     /// Dictation is over (finished or dropped): the microphone is off.
     func endDictation() {
         guard isDictating else { return }

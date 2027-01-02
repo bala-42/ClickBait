@@ -87,7 +87,8 @@ public enum Prompt {
     /// The system prompt for a request: the normal one, or the close-up locate one.
     public static func system(for request: AskRequest) -> String {
         let text: String
-        if request.writeCommand { text = commandSystem }
+        if let banter = request.banter { text = banter }
+        else if request.writeCommand { text = commandSystem }
         else if request.writeInstruction != nil { text = writingSystem }
         else if request.dictation != nil { text = dictationSystem }
         else if request.routeIntent { text = routeSystem }
@@ -266,6 +267,7 @@ public enum Prompt {
 
     /// The text that accompanies the screenshot.
     public static func userText(for request: AskRequest) -> String {
+        if request.banter != nil { return request.question }
         if request.lookupQuery { return lookupText(for: request) }
         if let instruction = request.writeInstruction {
             if request.writeCommand { return "App: \(request.context.appName ?? "Terminal")\n\nRequest: \(instruction)" }

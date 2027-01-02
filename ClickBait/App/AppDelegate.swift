@@ -175,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !Self.isHostingTests else { return }
         NSApp.mainMenu = Self.mainMenu()
         dictation.noteTarget = { [weak self] in
-            guard let note = self?.notch.model.note, note.isTyping else { return PadController.shared.typing }
+            guard let note = self?.notch.model.note, note.isTyping else { return PadController.shared.typing ?? PostItNotes.shared.typing }
             return note.textView
         }
         NSApp.servicesProvider = servicesProvider
@@ -289,6 +289,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 : !options.onBattery && VisionOptions.onBatteryPower ? "I read them while the Mac is plugged in" : nil
             return (PadController.shared.words, options, why)
         }
+        notchChat.talkBack = { [settings] text, history in
+            await CrewTalk.shared.reply(to: text, from: settings.crew, user: settings.callsYou, remembers: settings.crewRemembers, history: history, provider: settings.makeProvider())
+        }
         notchChat.model.internet = settings.internet
         UnitsModel.shared.internet = settings.internet
         settings.internet.onTurnOn = { UnitsModel.shared.refresh(always: true) }
@@ -398,9 +401,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return .failure(AskCoordinator.CardVoiceError(message: "Deckhand isn't ready.")) }
             return await coordinator.finishCardRecording()
         }
-        coordinator.onPeel = { [weak self] job in
+        coordinator.onPeel = { [weak self] job, spoken in
             guard let self else { return [] }
-            let kept = chat.model.chat
+            let kept = chat.model.chat ?? (spoken ? UUID() : nil)
             chat.model.chat = nil  // kept whole once its answer is in
             let messages = chat.stash()
             backgroundJobs.setChatMessages(messages, as: kept, for: job.id)
@@ -928,12 +931,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             overlay.endGuide()
             // Opens tucked, where the hotkey was pressed; grows out when the answer starts.
             chat.open(logoAt: invokedPoint ?? overlay.companionTriangleCenter, tucked: true)
+            keepIfSpoken()
             chat.model.addUser(firstMessage)
             chat.model.isBusy = true
         }
         coordinator.onChatUserMessage = { [weak self] message in
             guard let self else { return }
             overlay.endGuide()
+            keepIfSpoken()
             // Typed: its bubble is there already.
             if let last = chat.model.messages.last, last.role == .user, last.text == message || last.tag != nil {} else { chat.model.addUser(message) }
             chat.model.isBusy = true
@@ -1155,6 +1160,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let provider = settings.makeProvider()
         Task.detached(priority: .utility) { await provider.warmUp() }
         speech.loadIfInstalled()
+        if let member = CrewVoice.member(in: settings.voiceIdentifier) {
+            Task.detached(priority: .utility) { await CrewEngine.shared.warmUp(member) }
+        }
         if let voice = KokoroVoice.name(in: settings.voiceIdentifier), KokoroVoice.isInstalled {
             Task.detached(priority: .utility) { await KokoroEngine.shared.warmUp(voice: voice) }
         }
@@ -1296,7 +1304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             switch action {
             case .note:
                 notch.makeRoom()
-                PadController.shared.toggle()
+                PostItNotes.shared.add()
             case .markup:
                 guard let file = Screenshots.latest() else { return ToolHooks.say("take a screenshot first, then mark it up") }
                 notch.makeRoom()
@@ -1649,9 +1657,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// A chat summoned with the double tap is a conversation in Lookup too (user's ask, 2027-01-02).
+    /// Asked out loud with ⌃⌥: the chat, whatever opened it, is a conversation in Lookup from now on (user's ask, 2027-01-02).
+    private func keepIfSpoken() {
+        if chat.model.chat == nil, coordinator.currentFlow?.spoken == true { chat.model.chat = UUID() }
+    }
+
+    /// A chat summoned with the double tap, or by asking out loud, is a conversation in Lookup too (user's ask, 2027-01-02).
+    /// Not one that never showed: a few words the companion said itself.
     private func keepInLookup() {
-        guard let id = chat.model.chat else { return }
+        guard let id = chat.model.chat, !chat.isParked || notchChat.has(id) else { return }
         notchChat.take(chat.model.messages, as: id, skill: chat.model.skill?.name)
     }
 

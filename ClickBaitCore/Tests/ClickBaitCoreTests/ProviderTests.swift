@@ -141,6 +141,17 @@ struct ConversationTests {
 }
 
 struct TwoModelTests {
+    /// Read ahead while the user talks: exactly the instructions the real requests start with, and nothing else.
+    @Test func instructionsAreReadAhead() throws {
+        #expect(OllamaProvider.readAheadAsks.map { Prompt.system(for: $0) } == [Prompt.orderSystem, Prompt.sortSystem, Prompt.system])
+        let body = try #require(OllamaProvider.readAheadBody(system: Prompt.system, model: "qwen3.5:9b"))
+        #expect(body["prompt"] as? String == "<|im_start|>system\n\(Prompt.system)<|im_end|>\n")
+        #expect(body["raw"] as? Bool == true)
+        // Another context size would make Ollama load the model again.
+        #expect((body["options"] as? [String: Any])?["num_ctx"] as? Int == OllamaProvider.contextTokens)
+        #expect(OllamaProvider.readAheadBody(system: Prompt.system, model: "gemma4:e4b-mlx") == nil)
+    }
+
     @Test func textJobsGoToTheFastModel() throws {
         let provider = OllamaProvider(model: "qwen3.5:9b", fastModel: "qwen2.5vl:7b")
         var ask = AskRequest(question: "q", screenshotJPEG: Data(), screenshotWidth: 0, screenshotHeight: 0, context: ScreenContext())

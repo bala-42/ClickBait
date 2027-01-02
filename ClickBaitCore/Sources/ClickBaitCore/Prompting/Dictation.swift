@@ -154,7 +154,8 @@ public enum Dictation {
     /// hesitations ("um", "erm") anywhere; at the start, a run of filler openers ("yeah, umm,
     /// hi, just") when it has a hesitation or two or more openers. A single opener stays
     /// ("Yeah, sounds good", "So I think…"). `extra`: the user's own words, removed anywhere.
-    public static func withoutFillers(_ text: String, extra: [String] = []) -> String {
+    public static func withoutFillers(_ heard: String, extra: [String] = []) -> String {
+        let text = withoutAsides(heard)
         let extras = extra.map { $0.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         func bare(_ word: Substring) -> String { word.lowercased().trimmingCharacters(in: .punctuationCharacters) }
         var words = text.split(separator: " ", omittingEmptySubsequences: true)
@@ -189,6 +190,14 @@ public enum Dictation {
         return result.isEmpty ? text : result
     }
 
+    /// "It's, you know, slow" → "It's slow", "the the file" → "the file" (user's ask, 2027-01-02). Only between commas,
+    /// since "do you know" and "I like it" are words; only little words that are never said twice on purpose.
+    static func withoutAsides(_ text: String) -> String {
+        text.replacing(/,\s+(?:you know|i mean|like|kind of|sort of|you see),\s+/.ignoresCase(), with: " ")
+            .replacing(/,\s+(?:you know|i mean)(?=[.?!]|$)/.ignoresCase(), with: "")
+            .replacing(/\b(i|the|a|to|and|of|we|my|what|how|where|if|but)(?:,?\s+\1\b)+/.ignoresCase()) { String($0.1) }
+    }
+
     /// How long the tidy-up may take before the raw text is used: 3 s, plus 1 s per 150
     /// characters heard (a long dictation takes longer to rewrite).
     public static func tidyLimit(for raw: String) -> Duration {
@@ -205,6 +214,13 @@ public enum Dictation {
         let ratio = Double(text.count) / Double(max(raw.count, 1))
         guard ratio >= 0.5 || raw.count - text.count < 12, ratio <= 1.5 || text.count - raw.count < 20 else { return raw }
         return text
+    }
+
+    /// What's before the cursor: the field's own words or, from one that gives none (VS Code's terminal; user's report,
+    /// 2027-01-02: no space between two dictations), what was just dictated there, unless a key or a click came since.
+    public static func before(field: String?, lastTyped: String?, untouched: Bool) -> String? {
+        guard untouched, let lastTyped, (field ?? "").allSatisfy(\.isWhitespace) else { return field }
+        return lastTyped
     }
 
     /// The text as it should go in after `preceding` (the field's text before the caret): a

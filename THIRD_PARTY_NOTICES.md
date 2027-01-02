@@ -107,6 +107,10 @@ the Apache License 2.0. The model, downloaded only when the user clicks Download
 Core ML conversion of moondream/parakeet-ultra, itself trained from NVIDIA's parakeet-tdt-0.6b-v3 (CC BY 4.0,
 https://creativecommons.org/licenses/by/4.0/).
 
+## PocketTTS and the crew's voices
+
+The crew speak with PocketTTS by Kyutai (https://huggingface.co/kyutai/pocket-tts), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), converted to Core ML by FluidInference and downloaded only when you click Download. The voice files in `ClickBait/Crew` were made with its voice encoder: fifteen from clips generated with Qwen3-TTS VoiceDesign (Alibaba Cloud, Apache License 2.0) out of written descriptions, and Imogen's from clips spoken by Kokoro's stock voice Isabella (`bf_isabella`, https://huggingface.co/hexgrad/Kokoro-82M, Apache License 2.0).
+
 ## Card, note and page sounds
 
 `ClickBait/Sounds` holds recordings from Kenney's Casino Audio and RPG Audio packs (https://www.kenney.nl), public domain under

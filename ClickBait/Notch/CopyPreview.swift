@@ -241,7 +241,7 @@ struct CopyMorphView: View, Animatable {
             }
             .clipShape(outline)
             outline.fill(CompanionTone.idle.color).opacity(1 - shown)
-            outline.stroke(Color(hex: 0x17181B), lineWidth: 1).opacity(shown)
+            outline.paperEdge().opacity(shown)
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
     }

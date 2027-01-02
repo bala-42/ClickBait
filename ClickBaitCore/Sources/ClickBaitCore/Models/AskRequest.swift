@@ -101,6 +101,8 @@ public struct AskRequest: Sendable {
     /// The scrubbed search phrase that produced the passages; cloud answers use this
     /// instead of the raw question or anything read from the screen.
     public var webQuery: String?
+    /// Talk, not a question: the crew member's own instructions (`Crew.sheet`), answered in plain words.
+    public var banter: String?
     /// Plan a tutorial for `question` (`Prompt.tutorialSystem`).
     public var planTutorial = false
     /// The app's menus ("History ▸ Clear History…"), so tutorial plans use real items.

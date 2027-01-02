@@ -137,6 +137,7 @@ struct NotchDeckTests {
         chat.internet = InternetMode()
         chat.onClear = {}
         chat.offerLookUp()
+        chat.isGrown = true
         let host = NSHostingView(rootView: ChatView(model: chat))
         host.frame = CGRect(origin: .zero, size: host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -154,6 +155,29 @@ struct NotchDeckTests {
         #expect(dark < 0.2 && light > 0.9)
     }
 
+    /// An answer arriving as the chat opens (user's report, 2027-01-02: "could be a lot smoother"): the companion stays until
+    /// the card has its size, which then holds still while it grows; the words that came meanwhile follow.
+    @Test func theChatGrowsInOneMove() async throws {
+        let chat = ChatController()
+        var measured = false
+        chat.companion = .init(leave: { measured = chat.model.cardSize.height > 100; return .idle }, spawn: {}, land: { _ in })
+        chat.open(logoAt: CGPoint(x: 200, y: 600), tucked: true)
+        chat.model.addUser("What's the difference?")
+        chat.model.isBusy = true
+        chat.model.setAssistant("One runs many machines.")
+        chat.untuck()
+        chat.model.setAssistant("One runs many machines. The other runs one.")
+        #expect(chat.model.messages.last?.text == "One runs many machines." && !measured)
+        for _ in 0..<100 where chat.model.holdsWords { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(measured && chat.model.isGrown && chat.model.messages.last?.text == "One runs many machines. The other runs one.")
+        // Finished while growing: nothing is lost.
+        chat.model.holdsWords = true
+        chat.model.setAssistant("Done.")
+        chat.model.isBusy = false
+        #expect(chat.model.messages.last?.text == "Done.")
+        chat.close()
+    }
+
     /// The companion's triangle is the chat's outline, stretched (user's ask, 2027-01-01).
     @Test func theCompanionTurnsIntoTheChat() throws {
         let size = NSHostingView(rootView: ChatView(model: ChatModel()).card).fittingSize
@@ -166,7 +190,7 @@ struct NotchDeckTests {
             host.layoutSubtreeIfNeeded()
             return try #require(host.sharpRep(scale: 1))
         }
-        let steps = VStack(alignment: .leading, spacing: 16) { ForEach([0, 0.06, 0.15, 0.3, 0.5, 0.8, 1], id: \.self) { step($0) } }
+        let steps = VStack(alignment: .leading, spacing: 16) { ForEach([0, 0.12, 0.25, 0.4, 0.55, 0.7, 0.82, 0.92, 1], id: \.self) { step($0) } }
         let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try drawn(steps.padding(24).background(.gray)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "chat-morph.png"))

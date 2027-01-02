@@ -51,6 +51,7 @@ final class AppSettings {
         static let geminiInternetAnswers = "settings.geminiInternetAnswers"
         static let speakAnswers = "settings.speakAnswers"
         static let voiceIdentifier = "settings.voiceIdentifier"
+        static let crewRemembers = "settings.crewRemembers"
         static let speechRate = "settings.speechRate"
         static let commandsEnabled = "settings.commandsEnabled"
         static let allowedShortcuts = "settings.allowedShortcuts"
@@ -82,7 +83,7 @@ final class AppSettings {
     var ownWords: String {
         didSet { defaults.set(ownWords, forKey: Key.ownWords) }
     }
-    /// The user's own filler words and phrases, comma-separated, taken out of dictation.
+    /// The user's own filler words and phrases, comma-separated, taken out of whatever is said.
     var fillerWords: String {
         didSet { defaults.set(fillerWords, forKey: Key.fillerWords) }
     }
@@ -291,6 +292,15 @@ final class AppSettings {
         didSet { defaults.set(userName, forKey: Key.userName) }
     }
 
+    /// Who answers: the crew member whose voice is picked; Nora's manner with any other voice.
+    var crew: CrewMember { CrewVoice.member(in: voiceIdentifier) ?? Crew.member(Crew.first) ?? Crew.members[0] }
+    var callsYou: String? { Self.callsYou(defaults) }
+
+    /// "Let them remember what I tell them" (`CrewTalk`): off until switched on.
+    var crewRemembers: Bool {
+        didSet { defaults.set(crewRemembers, forKey: Key.crewRemembers) }
+    }
+
     static func callsYou(_ defaults: UserDefaults = .standard) -> String? {
         let typed = (defaults.string(forKey: Key.userName) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return typed.isEmpty ? macName : typed
@@ -313,6 +323,7 @@ final class AppSettings {
         geminiInternetAnswers = defaults.bool(forKey: Key.geminiInternetAnswers)
         speakAnswers = defaults.object(forKey: Key.speakAnswers) as? Bool ?? true
         voiceIdentifier = defaults.string(forKey: Key.voiceIdentifier)
+        crewRemembers = defaults.bool(forKey: Key.crewRemembers)
         speechRate = defaults.object(forKey: Key.speechRate) as? Double ?? Self.defaultSpeechRate
         commandsEnabled = defaults.object(forKey: Key.commandsEnabled) as? Bool ?? true
         allowedShortcuts = defaults.stringArray(forKey: Key.allowedShortcuts) ?? []

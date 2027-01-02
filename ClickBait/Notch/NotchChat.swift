@@ -25,6 +25,10 @@ final class NotchChat {
     var plan: (String) async -> PendingWalkthrough? = { _ in nil }
     /// Looks a question up online: the question, the one before it, why (set by the app delegate).
     var lookUp: (String, String?, WebLookup.Reason) async -> AskCoordinator.WebLookupResult? = { _, _, _ in nil }
+    /// The crew's reply to talk that isn't a question, or nil (the app delegate adds who's picked and the model).
+    var talkBack: (String, [ChatTurn]) async -> String? = { text, _ in
+        await CrewTalk.shared.reply(to: text, from: Crew.members[1], user: nil, remembers: false, provider: nil)
+    }
     /// Reads words aloud with Deckhand's voice, and what to reply (set by the app delegate).
     var read: (String) -> String = { _ in "" }
     /// Stops that; false when nothing was being read.
@@ -104,7 +108,9 @@ final class NotchChat {
     /// How much of each pop-up chat is here already.
     private var taken: [UUID: Int] = [:]
 
-    /// A chat summoned with the double tap is one of Lookup's too (user's ask, 2027-01-02): what's new in it is added
+    func has(_ id: UUID) -> Bool { kept.contains { $0.id == id } }
+
+    /// A chat summoned with the double tap or by asking out loud is one of Lookup's too (user's ask, 2027-01-02): what's new in it is added
     /// to its conversation here, which may have gone on by itself. Words only, like the others.
     func take(_ messages: [ChatModel.Message], as id: UUID, skill: String?) {
         let known = taken[id] ?? 0, new = messages.dropFirst(known)
@@ -348,6 +354,11 @@ final class NotchChat {
         if use?.onLast == true, !asked {
             await reply(Turn(role: "user", text: text, image: nil, use: use), thinking: thinking)
             return
+        }
+        if use == nil, !asked, !turns.contains(where: { $0.use != nil }), let back = await talkBack(text, turns.suffix(4).map { ChatTurn(role: $0.role == "user" ? .user : .assistant, content: $0.text) }) {
+            guard !Task.isCancelled else { return }
+            turns += [Turn(role: "user", text: text, image: nil), Turn(role: "assistant", text: back, image: nil)]
+            return said(back)
         }
         let reading = use == nil ? ReadAloud.ask(in: text) : nil
         if use == nil, ReadAloud.isStop(text), stopReading() { return said("Stopped.") }

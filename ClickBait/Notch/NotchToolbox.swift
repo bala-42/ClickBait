@@ -23,7 +23,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
         case .timer: "Clocks"
         case .units: "Units"
         case .calculator: "Calculator"
-        case .note: "Notepad"
+        case .note: "Post-it"
         case .undo: "Undo"
         case .devices: "Devices & Wi-Fi"
         case .agents: "AI Agents"
@@ -108,7 +108,7 @@ enum ToolCard: String, CaseIterable, Identifiable {
     @MainActor func state(micMuted: Bool) -> String? {
         switch self {
         case .recording where ScreenRecorder.shared.recording: "Recording, click to stop"
-        case .note where PadController.shared.out: "Out, click to put back"
+        case .note where !PostItNotes.shared.notes.isEmpty: "\(PostItNotes.shared.notes.count) out, click for another"
         case .timer: NotchTimerClock.shared.running ? "Running" : nil
         case .mic where micMuted: "Muted, click for on"
         default: nil
@@ -282,10 +282,10 @@ private struct GalleryTile: View {
 
     private static let under = Color(hex: 0xDC9F90)
 
-    /// The tool notes' own paper, grain and all, in a peachy cream with a faint line round it (user's asks, 2026-12-28 and 30: white was too stark).
+    /// The tool notes' own paper, grain and all, in a peachy cream with a hair of an edge (user's asks, 2026-12-28 and 30: white was too stark).
     private func paper(_ colour: Color) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        return ZStack { colour; PaperGrain(pale: true) }.clipShape(shape).overlay(shape.strokeBorder(Color(hex: 0x17181B).opacity(0.25), lineWidth: 1))
+        return ZStack { colour; PaperGrain(pale: true) }.clipShape(shape).overlay(shape.paperEdge())
             .frame(width: 60, height: 46)
     }
 }

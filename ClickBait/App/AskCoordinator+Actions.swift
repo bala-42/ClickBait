@@ -168,7 +168,14 @@ extension AskCoordinator {
         case failed(String)
     }
 
+    /// Answered by hand, in `respond` (small talk, the date): asking the model whether it's an order or a
+    /// how-to first cost 2 s of an instant answer (2027-01-02).
+    static func answersItself(_ text: String) -> Bool {
+        CrewTalk.isTalk(text) || DateFacts.instantAnswer(text, now: Date()) != nil
+    }
+
     func understandOrder(_ text: String, flow: QuestionFlow? = nil) async -> (UnderstoodOrder, ActionRequest)? {
+        if Self.answersItself(text) { return nil }
         guard settings.commandsEnabled, CommandParser.looksLikeOrder(text), let provider = flow?.provider ?? self.provider else { return nil }
         let context = flow?.context ?? self.context
         // "Show me how to…" and "open YouTube" are walkthroughs, not orders: reading
@@ -227,7 +234,7 @@ extension AskCoordinator {
         onConfirmEnd?()
         guard yes else {
             Log.ask.notice("Proposed action cancelled")
-            if pending.speak { speaker.speak("Okay, I won't.") }
+            if pending.speak { speaker.speak("Okay, I won't. My easiest job today.") }
             if state == .thinking { state = .idle }
             return nil
         }

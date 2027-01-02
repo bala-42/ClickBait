@@ -13,6 +13,51 @@ import Testing
         return (pads, shelf, defaults, suite)
     }
 
+    /// Toolbox's Post-its: their own words and titles, folded and opened, and gone once closed (user's ask, 2027-01-02).
+    @Test func postItsAreTheirOwnNotes() async throws {
+        let notes = PostItNotes()
+        defer { for note in notes.notes { notes.close(note) } }
+        notes.add()
+        let first = try #require(notes.notes.first), panel = try #require(notes.panel(first))
+        #expect(first.standIn == "title" && panel.isVisible && panel.isKeyWindow)
+        // Ready to type in, without a click.
+        let words = try #require(notes.typing)
+        words.insertText("Call the plumber\nbefore noon", replacementRange: words.selectedRange())
+        for _ in 0..<50 where first.text.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(first.text == "Call the plumber\nbefore noon")
+        let open = panel.frame
+        notes.fold(first)
+        #expect(panel.frame.height == PostItNotes.strip && panel.frame.maxY == open.maxY && first.standIn == "Call the plumber")
+        notes.fold(first)
+        #expect(panel.frame == open && first.text == "Call the plumber\nbefore noon")
+        notes.add(beside: first)
+        let second = try #require(notes.notes.last)
+        #expect(notes.notes.count == 2 && second.text.isEmpty && notes.panel(second)?.frame.origin != open.origin)
+        notes.close(first)
+        #expect(notes.notes.map(\.id) == [second.id] && !panel.isVisible)
+        notes.close(second)
+        notes.add()
+        #expect(notes.notes.count == 1 && notes.notes.first?.text == "")
+    }
+
+    @Test func postItsLookLikePostIts() throws {
+        let notes = PostItNotes()
+        defer { for note in notes.notes { notes.close(note) } }
+        for _ in 0..<3 { notes.add() }
+        let all = notes.notes
+        all[0].text = "Call the plumber\nbefore noon"
+        (all[1].title, all[1].text) = ("Shopping", "Rice\nChillies\nA very long line that has to wrap round inside the note")
+        (all[2].title, all[2].text) = ("A title that is much too long to fit in the strip", "Words")
+        notes.fold(all[2])
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (index, note) in all.enumerated() {
+            let view = try #require(notes.panel(note)?.contentView)
+            view.layoutSubtreeIfNeeded()
+            try #require(view.sharpRep(scale: 2)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "post-it-\(index).png"))
+        }
+    }
+
     /// The note and the floating ones there were become pages, and stay saved where they were.
     @Test func whatWasThereBecomesPages() throws {
         let suite = "PadTests-\(UUID())", defaults = try #require(UserDefaults(suiteName: suite))
@@ -126,7 +171,7 @@ import Testing
         let panel = try #require(pads.panel)
         panel.setFrameOrigin(CGPoint(x: -10_000, y: 0))
         try await Task.sleep(for: .milliseconds(700))
-        if how == "resized" { panel.setFrame(PadController.stretched(panel.frame, by: CGSize(width: 157, height: 122)), display: true) }
+        if how == "resized" { panel.setFrame(NSPanel.stretched(panel.frame, by: CGSize(width: 157, height: 122), smallest: PadController.smallest, largest: PadController.largest), display: true) }
         if how == "turned" { pads.turn(1) }
         try await Task.sleep(for: .milliseconds(700))
         let size = panel.frame.size
@@ -306,8 +351,8 @@ import Testing
         let was = pads.textSize, frame = panel.frame
         #expect(panel.performKeyEquivalent(with: try press("=")) && pads.textSize == was + 1)
         #expect(panel.performKeyEquivalent(with: try press("f")) && pads.over == .search && pads.escaped() && pads.over == nil && !pads.escaped())
-        #expect(PadController.stretched(frame, by: CGSize(width: 100, height: 50)) == CGRect(x: frame.minX, y: frame.minY - 50, width: frame.width + 100, height: frame.height + 50))
-        #expect(PadController.stretched(frame, by: CGSize(width: -900, height: -900)).size == PadController.smallest)
+        #expect(NSPanel.stretched(frame, by: CGSize(width: 100, height: 50), smallest: PadController.smallest, largest: PadController.largest) == CGRect(x: frame.minX, y: frame.minY - 50, width: frame.width + 100, height: frame.height + 50))
+        #expect(NSPanel.stretched(frame, by: CGSize(width: -900, height: -900), smallest: PadController.smallest, largest: PadController.largest).size == PadController.smallest)
         #expect(panel.performKeyEquivalent(with: try press("d")) && pads.pad.pages.count == 1 && pads.pad.bin.count == 1)
         #expect(panel.performKeyEquivalent(with: try press("w")) && !pads.out)
     }
