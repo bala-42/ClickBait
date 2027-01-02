@@ -317,12 +317,14 @@ private struct ResultRow: View {
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 4) {
                 OpenButtons(item: item)
-                if hovering, item.file != nil {
+                // Always there, seen on hover: a row that grew under the pointer moved the list while it was scrolled.
+                if item.file != nil {
                     HStack(spacing: 4) {
                         ResultButton(symbol: "doc.on.doc", help: "Copy") { SearchResultActions.copy(item) }
                         ResultButton(symbol: "square.and.arrow.up", help: "Share") { SearchResultActions.share(item, from: anchor) }
                             .background(ViewGrabber(view: $anchor))
                     }
+                    .opacity(hovering ? 1 : 0)
                 }
             }
         }

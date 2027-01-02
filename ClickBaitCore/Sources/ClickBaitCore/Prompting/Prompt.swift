@@ -348,6 +348,7 @@ public enum Prompt {
             // A walkthrough: the named app's card, or the card of the app it happens in.
             text += "\n\n" + AppCards.block(card)
         }
+        if let skill = request.skill { text += skill.rule }
         // Qwen 3.5 answers on its 0–1000 scale whatever it's told; saying so made it
         // refuse to point (19/39 vs 27/39). Only the element list is in its scale, and
         // its header doesn't name a unit.

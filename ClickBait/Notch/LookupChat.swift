@@ -60,7 +60,7 @@ struct LookupChat<Extras: View>: View {
     private var transcript: some View {
         ScrollView { ChatBubbles(chat: chat, onWalk: onWalk) }
             .scrollBounceBehavior(.basedOnSize)
-            .followsNewest()
+            .followsNewest(chat.messages.last?.id)
             .frame(maxHeight: .infinity)
     }
 }
@@ -87,16 +87,25 @@ struct ChatBubbles: View {
     var body: some View {
         VStack(spacing: 12) {
             ForEach(chat.messages) { message in
+                if let step = message.step {
+                    Label(step.label, systemImage: step == .done ? "checkmark" : "point.topleft.down.to.point.bottomright.curvepath")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(NotchController.Model.Tab.ask.note)
+                        .padding(.leading, 8).padding(.bottom, -6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel(step == .done ? "Worked out" : "Step \(step.label)")
+                }
                 Group {
                     if let steps = message.walkthrough {
                         WalkthroughNote(steps: steps) { onWalk(steps) }
+                    } else if let skill = message.skill {
+                        SkillCard(chat: chat, message: message, skill: skill)
                     } else {
                         ChatBubble(mine: message.role == .user) {
                             switch message.role {
                             case .user:
                                 VStack(alignment: .leading, spacing: 8) {
                                     if !message.files.isEmpty { AskedFiles(files: message.files) }
-                                    Text(message.text).textSelection(.enabled)
+                                    Text("\(Text(message.tag.map { message.text.isEmpty ? "/\($0)" : "/\($0) " } ?? "").fontWeight(.bold))\(message.text)").textSelection(.enabled)
                                 }
                             case .assistant: AnswerBody(message: message, size: 14)
                             case .error: Label(message.text, systemImage: "exclamationmark.triangle.fill")
@@ -105,6 +114,7 @@ struct ChatBubbles: View {
                     }
                 }
                 .id(message.id)
+                if let options = message.options, !options.isEmpty, message.id == chat.making?.waiting { AnswerPills(options: options) { chat.choose($0) } }
                 if !message.sources.isEmpty {
                     // No "Sources:" in the answer (user's ask, 2026-12-27): a small globe has them.
                     CardMenu(name: "Pages this came from", items: message.sources.map { page in
@@ -169,6 +179,10 @@ struct LookupChats: View {
     @State private var renaming: UUID?
     @State private var name = ""
     @FocusState private var naming: Bool
+    @State private var place = ScrollPosition()
+    /// How many are below what shows.
+    @State private var below = 0
+    private static let step: CGFloat = 48
 
     var body: some View {
         let chat = model.chat, all = chat.chatList.map(\.id)
@@ -179,13 +193,21 @@ struct LookupChats: View {
                     .overlay(Capsule().strokeBorder(Paper.ink.opacity(0.5)))
                     .contentShape(Capsule())
             }
-            .disabled(chat.messages.isEmpty)
-            .opacity(chat.messages.isEmpty ? 0.45 : 1)
             ScrollView {
                 LazyVStack(spacing: 4) { ForEach(chat.chatList) { row($0, shown: $0.id == chat.chat) } }
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.never)  // its gutter made the rows narrower than New chat
+            .scrollPosition($place)
+            .onScrollGeometryChange(for: Int.self) { max(Int((($0.contentSize.height - $0.visibleRect.maxY) / Self.step).rounded()), 0) } action: { below = $1 }
+            // Four looked like all there could be (user's ask, 2027-01-02: "why the limit of 3 chats?").
+            if below > 0 {
+                Button { withAnimation(Look.Motion.reveal) { place.scrollTo(y: CGFloat(all.count - below) * Self.step) } } label: {
+                    Label("\(below) more", systemImage: "arrow.down").font(.system(size: 12, weight: .semibold))
+                        .frame(maxWidth: .infinity).frame(height: 20).contentShape(Rectangle())
+                }
+                .help("Scroll for the rest")
+            }
             if all.count > 1 {
                 if asked == all { confirm("Delete all?").frame(height: 26) } else {
                     Button { asked = all } label: {
@@ -290,6 +312,8 @@ struct LookupField: View {
     var onEditing: (Bool) -> Void = { _ in }
     let send: () -> Void
     @State private var voice: FollowUpPanel.Voice = .ready
+    /// The "/" list's chosen one.
+    @State private var picked = 0
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -315,6 +339,10 @@ struct LookupField: View {
         Task {
             try? await Task.sleep(for: .milliseconds(60))
             focused = true
+            // After what's there: taking the cursor selects it all, and the next key would replace it.
+            try? await Task.sleep(for: .milliseconds(20))
+            guard !chat.draft.isEmpty, let field = NSApp.keyWindow?.firstResponder as? NSTextView, field.isEditable else { return }
+            field.setSelectedRange(NSRange(location: field.string.utf16.count, length: 0))
         }
     }
 
@@ -324,15 +352,51 @@ struct LookupField: View {
             .font(.system(size: size))
             .lineLimit(1...lines)
             .focused($focused)
-            .onSubmit { send() }
+            .onSubmit { submit() }
+            .onKeyPress(.tab) {
+                guard let skill = offered else { return .ignored }
+                pick(skill)
+                return .handled
+            }
+            .onKeyPress(.rightArrow) { move(1) }
+            .onKeyPress(.downArrow) { move(1) }
+            .onKeyPress(.leftArrow) { move(-1) }
+            .onKeyPress(.upArrow) { move(-1) }
+            .onChange(of: chat.draft) { picked = 0 }
             .accessibilityLabel("Message Deckhand")
+    }
+
+    /// The skills that fit "/…" while it's being typed.
+    private var found: [ChatSkill] { ChatSkill.matching(chat.draft, among: chat.skills.all) }
+    private var offered: ChatSkill? { found.indices.contains(picked) ? found[picked] : nil }
+
+    private func move(_ by: Int) -> KeyPress.Result {
+        guard !found.isEmpty else { return .ignored }
+        picked = min(max(picked + by, 0), found.count - 1)
+        return .handled
+    }
+
+    private func pick(_ skill: ChatSkill) {
+        chat.draft = "/\(skill.name) "
+        focused = true
+    }
+
+    /// Return takes the chosen skill while its name is still being typed; a whole name is sent.
+    private func submit() {
+        if let skill = offered, chat.draft.lowercased() != "/\(skill.name)" { pick(skill) } else { send() }
+    }
+
+    @ViewBuilder private func skills(ink: Color, onInk: Color, onCard: Bool = false) -> some View {
+        SkillPills(chat: chat, picked: picked, ink: ink, onInk: onInk, onCard: onCard, pick: pick)
     }
 
     /// The card's big box, a paler blue: a click anywhere in it types.
     private var box: some View {
-        input(size: 17, lines: 4, soft: Paper.soft)
+        VStack(alignment: .leading, spacing: 12) {
+            input(size: 17, lines: 4, soft: Paper.soft).padding(.trailing, 60)  // clear of the button
+            skills(ink: Paper.ink, onInk: Paper.sheet, onCard: true)
+        }
             .padding(16)
-            .padding(.trailing, 60)  // clear of the button
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .paperPanel(Color(hex: 0xD3E2EE), corner: 18)
             .contentShape(Rectangle())
@@ -348,9 +412,19 @@ struct LookupField: View {
                 }
                 .modifier(ThinkButton(on: chat.thinksHarder))
                 .padding(12)
+                // The "/" list has its place while it's up.
+                .opacity(found.isEmpty ? 1 : 0).allowsHitTesting(found.isEmpty).accessibilityHidden(!found.isEmpty)
+                .overlay(alignment: .leading) {
+                    if !found.isEmpty { SkillKeys(several: found.count > 1, ink: Paper.ink).padding(.leading, 16) }
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if let place = found.firstIndex(of: .creating) {
+                    SkillChoice(skill: .creating, on: place == picked, ink: Paper.ink, onInk: Paper.sheet) { pick(.creating) }.padding(12)
+                }
             }
             .overlay(alignment: .bottomTrailing) {
-                Button { if sends { send() } else { tapVoice() } } label: {
+                Button { if sends { submit() } else { tapVoice() } } label: {
                     face
                 }
                 .buttonStyle(PlayerPressStyle())
@@ -381,6 +455,14 @@ struct LookupField: View {
     }
 
     private var gel: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            skills(ink: NotchController.Model.Tab.ask.note, onInk: Color(hex: 0x141518))
+                .padding(.horizontal, DeckLayout.page.leading)
+            gelField
+        }
+    }
+
+    private var gelField: some View {
         HStack(spacing: 8) {
             input(size: 14, lines: 4, soft: NotchPalette.tertiary)
             Button { chat.thinksHarder.toggle() } label: {
@@ -390,7 +472,7 @@ struct LookupField: View {
             }
             .modifier(ThinkButton(on: chat.thinksHarder))
             if sends {
-                Button { send() } label: {
+                Button { submit() } label: {
                     Image(systemName: "arrow.up")
                 }
                 .buttonStyle(AquaButtonStyle(blue: true))

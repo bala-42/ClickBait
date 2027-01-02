@@ -67,6 +67,14 @@ final class AskCoordinator {
     @ObservationIgnored var nextTypedIsSuggestion = false
     /// The next typed follow-up is "tell me more": answered in depth (`AskRequest.detailed`).
     @ObservationIgnored var nextTypedIsDetailed = false
+    /// The "/" skill the message being answered was typed with.
+    @ObservationIgnored var typedSkill: ChatSkill.Use?
+    /// A skill was used in this chat: a plain question after it says so (`ChatSkill.usual`).
+    @ObservationIgnored var hasUsedSkill = false
+    /// The skill on for the whole open chat: a spoken follow-up is asked with it too.
+    @ObservationIgnored var lastingSkill: (() -> ChatSkill?)?
+    /// Marks an answer to Socrates or the quiz, from what the open chat shows (`SkillStore.mark`).
+    @ObservationIgnored var markSkill: ((ChatSkill.Use) async -> ChatSkill.Use)?
     /// What goes to the dock if the user moves on while it's still working (`armMoveOn`).
     @ObservationIgnored var moveOnPeel: (() -> Void)?
     @ObservationIgnored var moveOnClicks: Any?
@@ -78,8 +86,8 @@ final class AskCoordinator {
     @ObservationIgnored var detachedChat: (conversation: Conversation, snipMemory: SnipMemory?)?
     /// An empty chat should open, ready to type into (⌥⌘ + right-click, double-tap ⌥⌘).
     @ObservationIgnored var onChatOpenForTyping: (() -> Void)?
-    /// The open chat should take the keyboard.
-    @ObservationIgnored var onChatFocus: (() -> Void)?
+    /// The chat in use folds away instead of a new one opening; false when none is in use.
+    @ObservationIgnored var onChatFoldAway: (() -> Bool)?
     /// Esc stopped an answer that was coming in (the chat stops showing it as busy).
     @ObservationIgnored var onStopped: (() -> Void)?
     /// A typed order was carried out: its confirmation, as the chat's reply.

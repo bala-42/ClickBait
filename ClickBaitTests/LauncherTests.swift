@@ -73,6 +73,24 @@ struct LauncherTests {
         #expect(LauncherController(overlay: OverlayController(), defaults: defaults).model.folders[id]?.symbol == "briefcase")
     }
 
+    /// One on its own is the whole circle: no gap at the bottom, and the middle still clear (user's ask, 2027-01-01).
+    @Test func oneAloneIsAWholeCircle() throws {
+        let (launcher, defaults, suite) = try make([])
+        defer { defaults.removePersistentDomain(forName: suite) }
+        launcher.model.open = true
+        let view = NSHostingView(rootView: LauncherView(model: launcher.model).background(.black))
+        view.frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+        view.layoutSubtreeIfNeeded()
+        let rep = try #require(view.sharpRep(scale: 1)), reach = LauncherRing.inner(1) + LauncherRing.thickness / 2
+        try rep.representation(using: .png, properties: [:])?.write(to: FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch/launcher-one.png"))
+        func light(_ degrees: Double, _ reach: Double) -> Double {
+            let turn = degrees * .pi / 180
+            return Double(rep.colorAt(x: Int(150 + sin(turn) * reach), y: Int(150 - cos(turn) * reach))?.usingColorSpace(.sRGB)?.redComponent ?? 0)
+        }
+        #expect(launcher.model.count == 1 && stride(from: 60.0, through: 300, by: 4).allSatisfy { light($0, reach) > 0.4 })
+        #expect(light(180, LauncherRing.inner(1) - 10) < 0.2)
+    }
+
     @Test func aLongNameStaysInTheMiddle() {
         #expect(LauncherController.Model.short("notes", within: 90) == "notes")
         let short = LauncherController.Model.short("bluetooth file exchange", within: 90)

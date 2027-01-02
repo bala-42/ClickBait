@@ -511,7 +511,7 @@ private struct FollowUpThread: View {
         }
         .frame(maxHeight: 150)
         .fixedSize(horizontal: false, vertical: true)
-        .followsNewest()
+        .followsNewest(messages.last?.id)
         .accessibilityLabel("Follow-up conversation")
     }
 

@@ -159,6 +159,11 @@ struct FileLook {
             look.size = markdown.size(most: most)
             return look
         }
+        if let page = await PageSaver.picture(in: url) {
+            look.image = page
+            look.size = CopyPreviewCard.size(of: page.size, most: most)
+            return look
+        }
         guard let image = await picture(of: url, most: most) else {
             look.image = NSWorkspace.shared.icon(forFile: url.path)
             return look

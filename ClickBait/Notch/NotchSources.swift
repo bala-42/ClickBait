@@ -758,12 +758,13 @@ final class MusicBridge {
 // MARK: - Shelf
 
 /// Files parked for a moment: dropped on the shelf, dragged out to anywhere, clicked to show in
-/// Finder. Only references, for this session; nothing is copied, moved or deleted.
+/// Finder. Only references, for this session (saved pages come back: `PageSaver`); nothing is copied, moved or deleted.
 @MainActor @Observable
 final class ShelfStore {
     /// One more takes the oldest off (the file itself is left alone).
     static let most = 10
-    private(set) var files: [URL] = []
+    private(set) var files: [URL] = [] { didSet { changed?(files) } }
+    @ObservationIgnored var changed: (([URL]) -> Void)?
     private(set) var selectedFiles: Set<URL> = []
     /// Lives as long as the shelf, so a send outlasts the notch closing behind the AirDrop window.
     let airDrop = AirDropSender()
@@ -772,6 +773,13 @@ final class ShelfStore {
         for url in urls where !files.contains(url) { files.append(url) }
         if files.count > Self.most { files.removeFirst(files.count - Self.most) }
         selectedFiles.formIntersection(files)
+    }
+
+    /// `new` in `old`'s place, or last if that's gone.
+    func replace(_ old: URL, with new: URL) {
+        guard let index = files.firstIndex(of: old), !files.contains(new) else { return add([new]) }
+        files[index] = new
+        if selectedFiles.remove(old) != nil { selectedFiles.insert(new) }
     }
 
     func remove(_ url: URL) {

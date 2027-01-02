@@ -94,7 +94,8 @@ struct DropRingView: View {
         case .option(.ask): return "Ask in Lookup"
         case .option(.moveTo): return "Move\(what) to…"
         case .choice(.shrink, let index): return "Shrink to \(choiceName(index))"
-        case .option(.convert): return "Convert to \(choiceName(0))"
+        // A format is named once it's moved onto (user's ask, 2027-01-02), or when there's only the one.
+        case .option(.convert): return "Convert\(what) to" + (model.choices.count == 1 ? " \(choiceName(0))" : "…")
         case .option(let option): return name(option) + what
         case .choice(.moveTo, let index): return index < model.places.count ? "To \(choiceName(index))" : "Choose a folder"
         case .choice(let option, let index): return "\(name(option)) to \(choiceName(index))"
@@ -124,6 +125,9 @@ extension DropRing.Option {
         case .shrink: "Shrink"
         case .convert: "Convert"
         case .copyText: "Copy text"
+        case .savePage: "Save page"
+        case .openLink: "Open link"
+        case .openPage: "Open page"
         case .ask: "Ask"
         }
     }
@@ -139,6 +143,8 @@ extension DropRing.Option {
         case .shrink: "arrow.down.right.and.arrow.up.left"
         case .convert: "arrow.triangle.2.circlepath"
         case .copyText: "text.viewfinder"
+        case .savePage: "arrow.down.doc"
+        case .openLink, .openPage: "safari"
         case .ask: "bubble.left"
         }
     }

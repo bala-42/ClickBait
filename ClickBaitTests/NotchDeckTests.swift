@@ -154,6 +154,28 @@ struct NotchDeckTests {
         #expect(dark < 0.2 && light > 0.9)
     }
 
+    /// The companion's triangle is the chat's outline, stretched (user's ask, 2027-01-01).
+    @Test func theCompanionTurnsIntoTheChat() throws {
+        let size = NSHostingView(rootView: ChatView(model: ChatModel()).card).fittingSize
+        func step(_ open: CGFloat) -> some View {
+            ChatView(model: ChatModel()).card.modifier(ChatMorph(open: open, size: size, companion: ChatView.logoCenter, tone: .idle))
+        }
+        func drawn(_ view: some View) throws -> NSBitmapImageRep {
+            let host = NSHostingView(rootView: view)
+            host.frame = CGRect(origin: .zero, size: host.fittingSize)
+            host.layoutSubtreeIfNeeded()
+            return try #require(host.sharpRep(scale: 1))
+        }
+        let steps = VStack(alignment: .leading, spacing: 16) { ForEach([0, 0.06, 0.15, 0.3, 0.5, 0.8, 1], id: \.self) { step($0) } }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try drawn(steps.padding(24).background(.gray)).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "chat-morph.png"))
+        let first = try drawn(step(0)), last = try drawn(step(1)), logo = ChatView.logoCenter
+        #expect((first.colorAt(x: Int(logo.x), y: Int(logo.y))?.alphaComponent ?? 0) > 0.9)
+        #expect((first.colorAt(x: first.pixelsWide / 2, y: first.pixelsHigh / 2)?.alphaComponent ?? 1) < 0.01)
+        #expect((last.colorAt(x: last.pixelsWide / 2, y: last.pixelsHigh / 2)?.alphaComponent ?? 0) > 0.9)
+    }
+
     @Test func toolboxOpensOnItsGalleryAndFansOutNotes() throws {
         let (notch, _) = try makeNotch()
         let model = notch.model, said = (ToolHooks.capture, ToolHooks.tool)
@@ -194,7 +216,7 @@ struct NotchDeckTests {
         #expect(model.tool == nil)
         // Only a message sent brings up the chat.
         var sent: [String] = []
-        model.chat.onSend = { sent.append($0) }
+        model.chat.onSend = { text, _ in sent.append(text) }
         model.chat.draft = "  "
         model.ask()
         #expect(model.tool == nil && sent.isEmpty)
@@ -668,7 +690,7 @@ struct NotchDeckTests {
     @Test func keyboardsAndMiceHaveNoDisconnect() {
         #expect(BluetoothDevice.look(name: "Magic Keyboard", major: 0).input)
         #expect([WiFiState(), .init(on: true), .init(on: true, signal: -52, speed: 866), .init(on: true, signal: -70), .init(on: true, signal: -80)].map(\.words)
-            == ["Off", "On, not connected", "Strong signal · 866 Mbps", "Good signal", "Weak signal"])
+            == ["Off", "On, not connected", "Connected · strong signal · 866 Mbps", "Connected · good signal", "Connected · weak signal"])
         print("ACCESSORIES", BluetoothDevices.accessories())
         #expect(BluetoothDevices.accessories().values.allSatisfy { (0...100).contains($0) })
         #expect(!BluetoothDevice.look(name: "Balaji's AirPods Pro", major: 0).input)
@@ -833,6 +855,82 @@ struct NotchDeckTests {
         // Again, on its chat: it stays there.
         notch.showLookup()
         #expect(notch.model.tool == .main)
+    }
+
+    /// Sending, and the answer coming, leave the cursor in the field (user, 2027-01-02: "should not have to click to reply").
+    @Test func theNextMessageNeedsNoClick() async throws {
+        let (notch, _) = try makeNotch(), chat = ChatModel()
+        notch.model.chat = chat
+        notch.model.tab = .ask
+        notch.model.tool = .main
+        chat.messages = [.init(role: .user, text: "hi"), .init(role: .assistant, text: "Hello.")]
+        chat.onSend = { text, _ in chat.addUser(text); chat.isBusy = true }
+        let host = FirstClickView(rootView: AnyView(LookupChat(model: notch.model, chat: chat, onWalk: { _ in }, onClose: {}) { EmptyView() }.frame(height: 400)))
+        host.frame = NSRect(x: 0, y: 0, width: DeckLayout.card.width, height: 400)
+        let window = NSPanel(contentRect: host.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.alphaValue = 0
+        window.orderFrontRegardless()
+        defer { window.close() }
+        func field() -> NSTextView? { (window.firstResponder as? NSTextView).flatMap { $0.isEditable ? $0 : nil } }
+        try await Task.sleep(for: .milliseconds(400))
+        for turn in 1...2 {
+            let typing = try #require(field(), "turn \(turn): the cursor isn't in the field")
+            typing.insertText("question \(turn)", replacementRange: typing.selectedRange())
+            typing.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(chat.messages.last?.text == "question \(turn)" && field() != nil, "turn \(turn): lost on sending")
+            chat.setAssistant("An answer.")
+            chat.isBusy = false
+            try await Task.sleep(for: .milliseconds(200))
+            #expect(field() != nil && notch.model.editing, "turn \(turn): lost once answered")
+        }
+    }
+
+    /// "shelf it!" while something's held over Inventory; not for the Shelf's own on its way out, nor once let go.
+    @Test func aDragToTheTopSaysShelfIt() throws {
+        let (notch, _) = try makeNotch(), model = notch.model, say = TakeMeThere.say
+        var said: [String?] = []
+        TakeMeThere.say = { said.append($0) }
+        defer { TakeMeThere.say = say; model.state = .collapsed }
+        let screen = try #require(NSScreen.screens.first)
+        model.activeDisplay = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        model.state = .expanded
+        notch.showWatch()
+        model.tab = .shelf
+        let top = CGPoint(x: screen.frame.midX, y: screen.frame.maxY - 60), away = CGPoint(x: screen.frame.minX + 5, y: screen.frame.minY + 5)
+        for point in [away, top, top, away, top] { notch.dragMoved(to: point) }
+        #expect(said == ["shelf it!", nil, "shelf it!"])
+        notch.dragEnded()
+        #expect(said.last == .some(nil) && said.count == 4)
+        for point in [top, away, top] { notch.dragMoved(to: point) }
+        #expect(said.count == 4)
+    }
+
+    /// Only the open notch takes the keyboard, and typing with the cursor nowhere goes into Lookup's field.
+    @Test func typingGoesToTheOpenChat() throws {
+        let (notch, _) = try makeNotch(), model = notch.model
+        let screens = NSScreen.screens.compactMap { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value }
+        model.state = .expanded
+        defer { model.state = .collapsed }
+        for screen in screens {
+            model.activeDisplay = screen
+            notch.showWatch()
+            #expect(notch.keyboardDisplays == [screen])
+        }
+        model.sliding = false
+        model.tab = .ask
+        model.tool = .main
+        model.editing = false
+        let asked = model.chat.focusRequest
+        #expect(!notch.typeOn(" ") && !notch.typeOn("\r") && !notch.typeOn("\u{F702}") && !notch.typeOn("\u{7F}"))
+        #expect(notch.typeOn("o") && notch.typeOn("k") && notch.typeOn(" ") && model.chat.draft == "ok " && model.chat.focusRequest == asked + 3)
+        model.editing = true
+        #expect(!notch.typeOn("x"))
+        model.editing = false
+        model.tab = .home
+        #expect(!notch.typeOn("x") && model.chat.draft == "ok ")
     }
 
     /// The user was locked out for the whole five minutes (2026-12-27): Done must be found, and work, once locked.

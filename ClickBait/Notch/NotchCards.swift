@@ -516,18 +516,21 @@ struct LookupFront: View {
     let model: NotchController.Model
 
     var body: some View {
-        let last = model.chat.messages.last { $0.role == .user }?.text
+        let last = model.chat.messages.last { $0.role == .user && !$0.text.isEmpty }?.text
+        // Choosing a skill, the box has the whole card, so what each one does can be read.
+        let choosing = model.tool != .main && !ChatSkill.matching(model.chat.draft, among: model.chat.skills.all).isEmpty
         HStack(spacing: 16) {
             if !model.chat.chatList.isEmpty { LookupChats(model: model) }
             VStack(alignment: .leading, spacing: 0) {
-                CardWords(label: "Ask & find", title: last == nil ? "What do you want to know?" : "Pick up where you left off",
-                          words: last.map { "You asked: \($0)" } ?? "Ask a question, or type “find …” to look something up on this Mac.")
+                if !choosing { CardWords(label: "Ask & find", title: last == nil ? "What do you want to know?" : "Pick up where you left off",
+                          words: last.map { "You asked: \($0)" } ?? "Ask a question, type “find …” to look on this Mac, or / for a skill.") }
                 // The chat has its own field: only one takes the typing.
                 if model.tool == .main { Spacer(minLength: 0) } else {
-                    LookupField(model: model, chat: model.chat, large: true).padding(.top, 12)
+                    LookupField(model: model, chat: model.chat, large: true).padding(.top, choosing ? 0 : 12)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(Look.Motion.reveal, value: choosing)
         }
         .cardTool()
     }

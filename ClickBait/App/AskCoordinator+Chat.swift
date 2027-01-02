@@ -75,7 +75,7 @@ extension AskCoordinator {
     /// A message typed into the open chat bubble. Replies to typed messages are text only.
     /// False: nothing to send it to, or still busy.
     @discardableResult
-    func sendTyped(_ text: String) -> Bool {
+    func sendTyped(_ text: String, with skill: ChatSkill.Use? = nil) -> Bool {
         let autoPeels = nextTypedIsSuggestion
         nextTypedIsSuggestion = false
         stopRefining()
@@ -96,14 +96,14 @@ extension AskCoordinator {
         context = ScreenContext(appName: frontmost?.localizedName)
 
         answerStartedAt = .now  // for the timing logs: from this message, not the last spoken one
-        if NoteReference.asksToSeeNote(text), ActionExecutor.lastNoteID.withLock({ $0 }) != nil {
+        if skill == nil, NoteReference.asksToSeeNote(text), ActionExecutor.lastNoteID.withLock({ $0 }) != nil {
             onChatUserMessage?(text)
             Task { if let reply = await showLastNote(speak: false) { onChatReply?(reply) } }
             return true
         }
         // A typed day answers a reminder's "when?" in the chat.
         if pendingReminder != nil {
-            if let day = ReminderDay.parse(text) {
+            if skill == nil, let day = ReminderDay.parse(text) {
                 onChatUserMessage?(text)
                 let answerID = beginAnswerFlow()
                 askTask = Task {
@@ -115,7 +115,7 @@ extension AskCoordinator {
             dropPendingReminder()
         }
         // "remember …" / "forget …": the user's own facts (`Memory`), answered in the chat.
-        if let command = Memory.command(in: text) {
+        if skill == nil, let command = Memory.command(in: text) {
             onChatUserMessage?(text)
             let reply = MemoryStore.shared.reply(to: command)
             Log.ask.notice("Memory (typed): \(reply.ok ? "done" : "not done", privacy: .public)")
@@ -123,7 +123,7 @@ extension AskCoordinator {
             return true
         }
         // Typed orders run like spoken ones ("combine these files"), answered in the chat.
-        if settings.commandsEnabled,
+        if skill == nil, settings.commandsEnabled,
            let command = CommandParser.parse(text, allowedShortcuts: settings.allowedShortcuts),
            !isUnknownApp(command) {
             Log.ask.notice("Command recognised (typed): \(command.name, privacy: .public)")
@@ -156,7 +156,7 @@ extension AskCoordinator {
             // "Find the march invoice" is smart search (in `respond`): not an order or a walkthrough.
             let searching = SmartSearch.request(in: text) != nil
                 || SmartSearch.followUp(in: text, count: lastSearchResults.count) != nil
-            if !searching, let (order, proposal) = await understandOrder(text) {
+            if !searching, skill == nil, let (order, proposal) = await understandOrder(text) {
                 onChatUserMessage?(text)
                 let answerID = beginAnswerFlow()
                 defer { finishAnswering(answerID) }
@@ -179,10 +179,12 @@ extension AskCoordinator {
             }
             let encoding = Task.detached(priority: .userInitiated) { try ScreenshotEncoder.encode(capture.image) }
             let elements = await Self.elements(in: capture, frontmostPID: pid)
-            if !searching, await startTutorial(question: text, capture: capture, encoding: encoding, elements: elements,
+            if !searching, skill == nil, await startTutorial(question: text, capture: capture, encoding: encoding, elements: elements,
                                                speak: false, display: text) { return }
             // Highlighted code is what "fix this" means; other selections would turn pointing off.
             let highlighted = snapshot.selectedText.flatMap { CodeAnswer.looksLikeCode($0) && !ImpliedPointer.isLocating(text) ? $0 : nil }
+            typedSkill = skill
+            defer { typedSkill = nil }
             await respond(question: text, selectedText: highlighted, capture: capture, encoding: encoding, startedAt: startedAt,
                           speak: false, display: text, elements: elements, autoPeels: autoPeels, highlightIsContext: true)
         }
@@ -202,8 +204,9 @@ extension AskCoordinator {
         if state == .thinking || isAnswering {
             guard acceptsNewQuestion(.explain), state != .thinking, !isAnswering else { return }
         } else if conversation != nil, chatShown {
-            onChatFocus?()  // already open: just type into it
-            return
+            // In use: back into the companion. Else summoning is always a new chat (user's ask, 2027-01-01).
+            if onChatFoldAway?() == true { return }
+            closeChat()
         }
         stopActivity()
         conversation = Conversation()

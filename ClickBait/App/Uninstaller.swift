@@ -18,7 +18,7 @@ enum Uninstaller {
         alert.alertStyle = .critical
         alert.messageText = "Uninstall Deckhand?"
         alert.informativeText = """
-            This deletes everything Deckhand keeps on this Mac: remembered facts, your notes folder, saved answers, \
+            This deletes everything Deckhand keeps on this Mac: remembered facts, your notes folder, saved answers, saved pages, \
             Vision Memory (what it read and described in your pictures and videos, and your face reference), \
             the speech model, SearXNG settings, debug captures and all of its settings. It also \
             resets Deckhand's Microphone, Camera, Screen Recording and Accessibility permissions. \

@@ -430,7 +430,7 @@ extension LauncherController.Model {
     }()
 }
 
-/// A piece of the circle with rounded corners, or (`index` nil) all of them.
+/// A piece of the circle with rounded corners, or (`index` nil) all of them. A single one is the whole circle (user's ask, 2027-01-01).
 private struct Segment: Shape {
     let index: Double?, count: Int
     static let round = 9.0, gap = 5.0
@@ -443,10 +443,14 @@ private struct Segment: Shape {
     }
 
     private func piece(_ index: Double, in rect: CGRect) -> Path {
+        if count == 1 {
+            let circle = { (radius: Double) in Path(ellipseIn: CGRect(x: rect.midX - radius, y: rect.midY - radius, width: 2 * radius, height: 2 * radius)) }
+            return circle(LauncherRing.outer(1)).subtracting(circle(LauncherRing.inner(1)))
+        }
         let inset = Self.round / 2, inner = LauncherRing.inner(count) + inset, outer = LauncherRing.outer(count) - inset, side = (Self.gap + Self.round) / 2
         let middle = CGPoint(x: rect.midX, y: rect.midY), degrees = LauncherRing.degrees(index, of: count) - 90, half = 180 / Double(count)
         // The gap is as wide outside as in.
-        func reach(_ radius: Double) -> Double { count == 1 ? 177 : half - asin(side / radius) * 180 / .pi }
+        func reach(_ radius: Double) -> Double { half - asin(side / radius) * 180 / .pi }
         var path = Path()
         path.addArc(center: middle, radius: outer, startAngle: .degrees(degrees - reach(outer)), endAngle: .degrees(degrees + reach(outer)), clockwise: false)
         path.addArc(center: middle, radius: inner, startAngle: .degrees(degrees + reach(inner)), endAngle: .degrees(degrees - reach(inner)), clockwise: true)

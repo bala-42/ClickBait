@@ -54,6 +54,8 @@ final class DropRingController {
     private var shakes = still
     /// While something is being dragged, the ring still closed.
     var onDrag: () -> Void = {}
+    /// Let go of, or the ring has it now.
+    var onDragEnd: () -> Void = {}
     /// The drag pasteboard as it was at the press: a new count means something is being dragged.
     private var atPress = NSPasteboard(name: .drag).changeCount
     private var watch: Task<Void, Never>?
@@ -91,6 +93,7 @@ final class DropRingController {
                 }
                 await follow()
             } while NSEvent.pressedMouseButtons & 1 != 0
+            self?.onDragEnd()
             guard let self, model.open else { return }
             if model.target != nil { try? await Task.sleep(for: .milliseconds(250)) }  // a drop here comes first
             guard !Task.isCancelled, !model.dropped else { return }
@@ -110,6 +113,7 @@ final class DropRingController {
         let across = shakes.x.add(x: pointer.x, at: now), upright = shakes.y.add(x: pointer.y, at: now)
         guard across || upright, !CleaningMode.shared.on else { return }
         guard NSPasteboard(name: .drag).changeCount != atPress else { return Log.app.notice("Drop ring: a shake with nothing dragged") }
+        onDragEnd()
         await show()
     }
 
@@ -213,6 +217,8 @@ final class DropRingController {
         let type = values?.contentType
         // A document that's a folder inside (Pages, RTFD) is still a document.
         if values?.isDirectory == true { return type.map { $0.conforms(to: .package) && !$0.conforms(to: .application) } == true ? .other : .folder }
+        if PageSaver.link(in: file) != nil { return .link }
+        if PageSaver.isPage(file) { return .page }
         let kind = DropRing.Kind.of(file.path, archives: FileActions.archiveExtensions)
         guard kind == .other, let type else { return kind }
         // A script is a program too, but one with words in it.
@@ -227,8 +233,15 @@ final class DropRingController {
         if types.contains(where: { $0.conforms(to: .image) }) { return .image }
         if types.contains(where: { $0.conforms(to: .movie) }) { return .video }
         if types.contains(where: { $0.conforms(to: .pdf) }) { return .pdf }
+        if link(in: item) != nil { return .link }
         if promised != nil { return types.contains { $0.conforms(to: .archive) } ? .archive : .other }
         return types.contains { $0.conforms(to: .text) || $0.conforms(to: .url) } ? .text : .other
+    }
+
+    /// The web link an item is. A file promised from a link (an attachment) is that file.
+    static func link(in item: NSPasteboardItem) -> URL? {
+        if let promised = item.string(forType: .init("com.apple.pasteboard.promised-file-content-type")).flatMap({ UTType($0) }), !promised.conforms(to: .internetLocation) { return nil }
+        return (item.string(forType: .URL) ?? item.string(forType: .string)).flatMap(PageLink.only)
     }
 
     /// True over somewhere to let go.
@@ -252,8 +265,14 @@ final class DropRingController {
         guard let target = model.target else { return false }
         let formats = DropRing.formats(for: model.drag), sizes = DropRing.sizes(for: model.drag), places = model.places
         if target.option != .ask { overlay.showRingDone(for: .seconds(6)) }
+        let dragged = model.drag.extensions.isEmpty ? board.pasteboardItems?.first.flatMap(Self.link) : nil
+        if model.drag.kinds == [.link], let dragged, [.savePage, .openLink].contains(target.option) {
+            if target.option == .savePage { PageSaver.shared.save(dragged) } else { NSWorkspace.shared.open(dragged) }
+            finish()
+            return true
+        }
         // Dragged words and links are copied as they are, not as a file made of them.
-        if model.drag.kinds == [.text], target == .option(.copy),
+        if model.drag.kinds == [.text] || dragged != nil, target == .option(.copy),
            let words = board.string(forType: .string) ?? board.string(forType: .URL) {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(words, forType: .string)
@@ -321,6 +340,9 @@ final class DropRingController {
             guard let format = formats.indices.contains(choice ?? 0) ? formats[choice ?? 0] : nil else { return }
             ShelfDrop.runAction?(ActionRequest(name: "convert", argument: format.rawValue), files)
         case .copyText: copyText(of: files)
+        case .savePage: if let file = files.first, let link = PageSaver.link(in: file) { PageSaver.shared.save(link, tile: file) }
+        case .openLink: if let link = files.first.flatMap(PageSaver.link) { NSWorkspace.shared.open(link) }
+        case .openPage: if let file = files.first { NSWorkspace.shared.open(file) }
         case .ask: ask(files)
         case .moveTo:
             if let choice, places.indices.contains(choice) {

@@ -214,6 +214,8 @@ struct SettingsView: View {
                 LinkRow("Notes folder", "Your .md notes that answers can use.") { MemoryStore.shared.revealNotes() }
                 Divider().overlay(SettingsLook.hairline)
                 LinkRow("Saved answers", "Answers you saved from the chat.") { AnswerArchive.reveal() }
+                Divider().overlay(SettingsLook.hairline)
+                LinkRow("Saved pages", "Web pages you saved from a link.") { PageSaver.shared.reveal() }
             }
             SettingsGroup("Deckhand") {
                 LinkRow("About Deckhand", "Version, licence and credits.", external: true) { menu?.openAbout() }

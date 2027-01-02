@@ -123,13 +123,34 @@ struct NotchChatsTests {
         #expect(model.messages.isEmpty && NotchChat(folder: folder).model.chats.isEmpty)
     }
 
+    /// No limit (user's ask, 2027-01-02: "why the limit of 3 chats?").
+    @Test func everyChatIsKept() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let chat = NotchChat(folder: folder)
+        for number in 1...40 {
+            chat.model.onClear?()
+            chat.model.addUser("question \(number)")
+            chat.model.setAssistant("answer \(number)")
+            chat.model.onNoted?()
+        }
+        #expect(chat.model.chats.count == 40)
+        // New chat always does something: in an empty one, the cursor.
+        chat.model.onClear?()
+        let (empty, asked) = (chat.model.chat, chat.model.focusRequest)
+        chat.model.onClear?()
+        #expect(chat.model.chat == empty && chat.model.focusRequest == asked + 1 && chat.model.chats.count == 40)
+        #expect(NotchChat(folder: folder).model.chats.map(\.title) == (1...40).reversed().map { "question \($0)" })
+    }
+
     /// "who dat" about a picture got a made-up name: the rule goes with every question while one is in the chat.
     @Test func questionsAboutAPictureCarryTheRule() {
         let shown = NotchChat.Turn(role: "user", text: "look", image: Data([1]))
         let said = NotchChat.Turn(role: "assistant", text: "Two footballers.", image: nil)
         let asked = NotchChat.Turn(role: "user", text: "who dat", image: nil)
         let seen = NotchChat.messages([shown, said, asked]).compactMap { $0["content"] as? String }
-        #expect(seen[1].hasSuffix(NotchChat.pictureRule) && seen[3].hasSuffix(NotchChat.pictureRule))
+        #expect(seen[1].hasSuffix(NotchChat.pictureRule) && seen[3].hasSuffix(NotchChat.pictureRule + NotchChat.followRule))
         #expect(seen[2] == "Two footballers.")
         #expect(NotchChat.messages([asked]).last?["content"] as? String == "who dat")
     }
@@ -236,5 +257,17 @@ struct SoundFileTests {
                 #expect(length > 0.04 && length < 0.8, "\(name)")
             }
         }
+    }
+
+    /// A follow-up asks for more only where more is wanted (user's ask, 2027-01-02).
+    @Test func repliesDontRepeat() {
+        func rule(after text: String) -> String {
+            let turns = [NotchChat.Turn(role: "user", text: "why is the sky blue?", image: nil), .init(role: "assistant", text: "Scattering.", image: nil), .init(role: "user", text: text, image: nil)]
+            return String((NotchChat.messages(turns).last?["content"] as? String ?? "").dropFirst(text.count))
+        }
+        for text in ["tell me more", "why?", "Go on", "ok, what else?", "more details please"] { #expect(rule(after: text) == NotchChat.moreRule, "\(text)") }
+        for text in ["make that shorter", "are you sure?", "why is the sea blue?", "more salt or less?"] { #expect(rule(after: text) == NotchChat.followRule, "\(text)") }
+        for text in ["ok thanks", "Thank you so much!", "thx"] { #expect(NotchChat.isThanks(text) && rule(after: text).contains("few words"), "\(text)") }
+        #expect(!NotchChat.isThanks("thanks, and why is it red at night?") && !NotchChat.isThanks(""))
     }
 }

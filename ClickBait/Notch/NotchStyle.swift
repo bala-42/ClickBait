@@ -65,7 +65,10 @@ struct NotchHeaderIcon: View {
     @Environment(\.stripInk) private var ink
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            if let hint { Log.app.info("Pad: pressed \(hint, privacy: .public)") }
+            action()
+        } label: {
             Image(systemName: symbol)
                 .symbolRenderingMode(.monochrome)
                 .font(.system(size: 14))

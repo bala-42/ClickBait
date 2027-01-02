@@ -249,6 +249,16 @@ struct ClipboardPage: View {
             }
             .buttonStyle(.plain)
             if entry.files.isEmpty, let text = entry.text {
+                if let link = PageLink.only(in: text) {
+                    Button { PageSaver.shared.press(link) } label: {
+                        ActionPill(title: PageSaver.shared.words(link), symbol: DropRing.Option.savePage.symbol(archives: false), fills: false).fixedSize()
+                    }
+                    .buttonStyle(.plain).help("Keep a copy of the page in Inventory, to read offline")
+                    Button { NSWorkspace.shared.open(link) } label: {
+                        ActionPill(title: "Open link", symbol: DropRing.Option.openLink.symbol(archives: false), fills: false).fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                }
                 Button { ToolHooks.paste(text) } label: { Image(systemName: "text.insert").foregroundStyle(NotchPalette.tertiary) }
                     .buttonStyle(.plain).help("Paste as plain text").accessibilityLabel("Paste as plain text")
                 Button {

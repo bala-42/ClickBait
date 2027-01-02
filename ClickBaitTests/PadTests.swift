@@ -114,11 +114,11 @@ import Testing
     @Test func everyPadIconHasOneSmallWord() throws {
         for file in ["PadWindow", "NotchViews"] {
             let source = try String(contentsOf: URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: "ClickBait/Notch/\(file).swift"), encoding: .utf8)
-            for hint in source.matches(of: /hint: "([^"]*)"/) { #expect(hint.1.wholeMatch(of: /[a-z]+/) != nil, "\(hint.1)") }
+            for hint in source.matches(of: /hint: "([^"]*)"/) { #expect(hint.1.wholeMatch(of: /[a-z]+|back to the inventory/) != nil, "\(hint.1)") }
         }
     }
 
-    /// Pressed and dragged: by its top, icons too, by blank paper, and by any of it while see-through; never by its words or its corner. A click stays a click.
+    /// Pressed and dragged: by its title, by blank paper, and by any of it while see-through; never by its icons, its words or its corner. A click stays a click.
     @Test(arguments: ["shown", "pulled", "resized", "turned"]) func itsDraggedByItsPaper(how: String) async throws {
         let (pads, _, defaults, suite) = try makePads(["Milk\nBread", "Eggs\nButter"])
         defer { pads.putBack(); defaults.removePersistentDomain(forName: suite) }
@@ -145,13 +145,105 @@ import Testing
             return moves
         }
         #expect(try !panel.awake && press(40, 50, by: 20) == 1 && panel.awake, "see-through: by its words too")
-        for (x, y) in [(CGFloat(30), CGFloat(18)), (30, 4), (300, 3), (240, 34), (200, 300), (30, size.height - 60)] {
+        for (x, y) in [(CGFloat(30), CGFloat(18)), (30, 4), (110, 34), (200, 300), (30, size.height - 60)] {
             #expect(try press(x, y, by: 20) == 1, "\(x), \(y)")
             #expect(try press(x, y, by: 0) == 0 && press(x, y, by: 2) == 0, "a click at \(x), \(y)")
         }
         #expect(try press(40, 50, by: 20) == 0, "words are selected")
-        #expect(try press(size.width - 22, 18, by: 20) == 1 && pads.out, "an icon drags it")
-        #expect(try press(size.width - 22, 18, by: 0) == 0 && !pads.out, "and a click on it still presses it")
+        #expect(try press(size.width - 22, 18, by: 20) == 0 && pads.out, "an icon isn't a handle")
+        #expect(try press(size.width - 22, 18, by: 0) == 0 && !pads.out, "a click presses it")
+    }
+
+    /// Every icon does its job from one click, see-through or not (user's report, 2027-01-02: "does not work").
+    @Test(arguments: [false, true]) func everyIconWorks(awake: Bool) async throws {
+        // From the right. "notes" would write a real note and "copy" take the user's clipboard: pressed on an empty page only.
+        for (place, name) in ["inventory", "help", "find", "new", "delete", "undo", "notes", "copy", "checkbox", "bullet"].enumerated() {
+            let empty = ["notes", "copy", "checkbox", "bullet"].contains(name), say = ToolHooks.say
+            var said: [String] = []
+            ToolHooks.say = { said.append($0) }
+            defer { ToolHooks.say = say }
+            let (pads, _, defaults, suite) = try makePads(["Milk", "Eggs", "Gone"])
+            defer { pads.putBack(); defaults.removePersistentDomain(forName: suite) }
+            pads.turn(1); pads.turn(1); pads.discard()
+            if empty { pads.add() }
+            pads.show()
+            let panel = try #require(pads.panel)
+            panel.setFrameOrigin(CGPoint(x: -10_000, y: 0))
+            try await Task.sleep(for: .milliseconds(250))
+            if awake { panel.wake(); try await Task.sleep(for: .milliseconds(200)) }
+            let before = pads.pad, at = CGPoint(x: panel.frame.width - 22 - 26 * CGFloat(place), y: panel.frame.height - 19)
+            func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+                try #require(NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            }
+            NSApp.postEvent(try mouse(.leftMouseUp), atStart: false)
+            try panel.sendEvent(mouse(.leftMouseDown))
+            while let left = NSApp.nextEvent(matching: [.leftMouseUp], until: nil, inMode: .eventTracking, dequeue: true) { panel.sendEvent(left) }
+            try await Task.sleep(for: .milliseconds(150))
+            let worked = switch name {
+            case "inventory": !pads.out
+            case "help": pads.over == .help
+            case "find": pads.over == .search
+            case "new": pads.pad.pages.count == before.pages.count + 1
+            case "delete": pads.pad.pages.count == before.pages.count - 1
+            case "undo": pads.pad.text == "Gone"
+            case "checkbox": pads.pad.text.hasPrefix("☐")
+            case "bullet": pads.pad.text.hasPrefix("•")
+            default: true
+            }
+            #expect(worked, "\(name): \(pads.pad.text)")
+            #expect(!["notes", "copy"].contains(name) || said == ["nothing to \(name == "copy" ? "copy" : "send") yet"], "\(name) said nothing")
+        }
+    }
+
+    /// A click as a hand makes it: through the app's own queue, let go of a moment after the press (user's report, 2027-01-02: none worked).
+    @Test(arguments: [false, true], [0.0, 2.0]) func aRealClickPressesAnIcon(awake: Bool, slips: Double) async throws {
+        for (place, name) in [(1, "help"), (2, "find"), (3, "new")] {
+            let (pads, _, defaults, suite) = try makePads(["Milk"])
+            defer { pads.putBack(); defaults.removePersistentDomain(forName: suite) }
+            pads.show()
+            let panel = try #require(pads.panel)
+            panel.setFrame(CGRect(x: -10_000, y: 0, width: 432, height: 511), display: true)  // away from the user's own mouse
+            try await Task.sleep(for: .milliseconds(300))
+            if awake { panel.wake(); try await Task.sleep(for: .milliseconds(200)) }
+            let at = CGPoint(x: panel.frame.width - 22 - 26 * CGFloat(place), y: panel.frame.height - 19), number = panel.windowNumber
+            var came: [String] = []
+            let watch = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .leftMouseDragged]) { if $0.windowNumber == number { came.append("\($0.type.rawValue)") }; return $0 }
+            defer { watch.map(NSEvent.removeMonitor) }
+            let done = Task.detached {
+                for (type, x) in [(NSEvent.EventType.leftMouseDown, 0.0), (.leftMouseDragged, slips), (.leftMouseUp, slips)] where type != .leftMouseDragged || slips > 0 {
+                    if let event = NSEvent.mouseEvent(with: type, location: CGPoint(x: at.x + x, y: at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: number,
+                                                      context: nil, eventNumber: 7, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1) { await NSApp.postEvent(event, atStart: false) }
+                    try? await Task.sleep(for: .milliseconds(90))
+                }
+            }
+            await done.value
+            try await Task.sleep(for: .milliseconds(300))
+            let worked = name == "help" ? pads.over == .help : name == "find" ? pads.over == .search : pads.pad.pages.count == 2
+            // Every event passed through the app in turn: nothing held the press back.
+            #expect(worked && came.count == (slips > 0 ? 3 : 2), "\(name), awake \(awake), slips \(slips), came \(came)")
+        }
+    }
+
+    /// Inventory's note can be drawn twice, one on each screen: once the last drawn goes, the icons still have the other's words.
+    @Test func itsIconsFindTheNoteThatShows() throws {
+        let note = NotchController.Note(text: "Milk", save: { _ in })
+        func shown(at x: CGFloat) -> NSWindow {
+            let window = NSWindow(contentRect: NSRect(x: x, y: 0, width: 300, height: 200), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: NoteTextView(note: note) { _ in })
+            window.orderFrontRegardless()
+            window.contentView?.layoutSubtreeIfNeeded()
+            return window
+        }
+        let here = shown(at: -10_000)
+        defer { here.close() }
+        autoreleasepool {
+            let there = shown(at: -11_000)
+            there.contentView = nil
+            there.close()
+        }
+        note.onCaret(NoteEditing.toggleBullet)
+        #expect(note.text == "• Milk" && note.textView?.window === here)
     }
 
     /// macOS gives the pad its clicks, see-through or not: they fell through its clear window to the app behind (user's reports, 2026-12-31).

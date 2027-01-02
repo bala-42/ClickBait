@@ -92,12 +92,17 @@ final class PadController {
     }
     /// A new page, with `text` on it (the ? page's examples).
     func add(_ text: String = "") {
+        let page = pad.page.id
         change(forward: true) { $0.add(); return true }
+        if text.isEmpty, pad.page.id == page { ToolHooks.say("this page is still empty") }
         guard !text.isEmpty else { return }
         note.text = text
         if let box = note.textView { box.string = text; box.readPage() }
     }
-    func discard() { change(forward: false) { $0.discard(); return true } }
+    func discard() {
+        if pad.pages.count == 1, pad.page.isBlank { return ToolHooks.say("nothing to throw away") }
+        change(forward: false) { $0.discard(); return true }
+    }
     func open(_ id: UUID) { change(forward: (pad.pages.firstIndex { $0.id == id } ?? 0) > pad.at) { $0.open(id); return true } }
 
     /// The pad's own keys, Antinote's (user's ask, 2026-12-31).
@@ -341,9 +346,11 @@ final class PadController {
 
         override func sendEvent(_ event: NSEvent) {
             if event.type == .leftMouseDown {
-                let grabbed = moves(from: event.locationInWindow)
+                let at = event.locationInWindow, grabbed = moves(from: at)
                 wake()
-                if grabbed, dragged(event) { return onGrab() }
+                let moved = grabbed && dragged(event)
+                Log.app.info("Pad: press at \(Int(at.x)), \(Int(self.frame.height - at.y)) \(moved ? "moves it" : grabbed ? "was a click" : "goes straight on", privacy: .public)")
+                if moved { return onGrab() }
             }
             if event.type == .scrollWheel { return scrolled(event) }
             if event.type == .keyDown, event.keyCode == 53, onEscape() { return }
@@ -351,11 +358,14 @@ final class PadController {
         }
 
         static let strip: CGFloat = 38
-        /// What it's moved by: its top, icons too, the paper under the words, and all of it while see-through (user's report,
-        /// 2026-12-31: only its title took a drag). Words are for selecting, the corner for resizing.
+        /// Where the strip's icons start.
+        var iconsFrom = CGFloat.infinity
+        /// What it's moved by: its title, the paper under the words, and all of it but the icons while see-through (user's
+        /// report, 2026-12-31: only its title took a drag). Words are for selecting, the corner for resizing. A press on an
+        /// icon is never held back to see if it's a drag: held, real clicks pressed nothing (user's report, 2027-01-02).
         private func moves(from point: CGPoint) -> Bool {
             let view = contentView?.hitTest(point)
-            if view is PadHandle.HandleView { return false }
+            if view is PadHandle.HandleView || point.y >= frame.height - Self.strip && point.x >= iconsFrom { return false }
             if !awake || point.y >= frame.height - Self.strip { return true }
             return (view as? NoteTextBox)?.isBlank(at: point) == true
         }
@@ -547,6 +557,7 @@ struct PadView: View {
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .pointerStyle(.grabIdle)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pads.panel?.iconsFrom = $0 }
             if pads.over != nil {
                 NotchHeaderIcon(symbol: "xmark", label: "Back to the page", hint: "back") { pads.show(nil) }
             } else {
@@ -571,7 +582,7 @@ struct PadView: View {
                 NotchHeaderIcon(symbol: "magnifyingglass", label: "Find a page", hint: "find") { pads.show(.search) }
                 NotchHeaderIcon(symbol: "questionmark.circle", label: "How it works", hint: "help") { pads.show(.help) }
             }
-            NotchHeaderIcon(symbol: "tray.and.arrow.down", label: "Back to Inventory", hint: "inventory", action: pads.putBack)
+            NotchHeaderIcon(symbol: "tray.and.arrow.down", label: "Back to Inventory", hint: "back to the inventory", action: pads.putBack)
         }
         .padding(.trailing, 12)
     }
@@ -748,14 +759,20 @@ extension NotchController.Note {
     }
 
     func copy() -> Bool {
-        guard !text.isEmpty else { return false }
+        guard !text.isEmpty else {
+            ToolHooks.say("nothing to copy yet")  // silent, the button looked broken (user's report, 2027-01-02)
+            return false
+        }
         NSPasteboard.general.clearContents()
         return NSPasteboard.general.setString(written, forType: .string)
     }
 
     /// What came of it; nil with nothing to send.
     func sendToNotes(saying: (String) -> Void) async -> String? {
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            ToolHooks.say("nothing to send yet")
+            return nil
+        }
         saying("sending…")
         do {
             _ = try await ActionExecutor.run(.makeNote(written))

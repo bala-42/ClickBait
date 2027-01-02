@@ -544,6 +544,21 @@ final class OverlayController {
         updateVisibility()
     }
 
+    /// The companion turns into the chat (user's ask, 2027-01-01): this one goes as the chat's window draws
+    /// it. Its colour, or nil while it's busy being something else (pointing, listening), and stays.
+    func becomeChat() -> CompanionTone? {
+        guard guide == nil, !model.isSnipping, model.holdStart == nil, model.bubble != .listening else { return nil }
+        setRingOpen(true)
+        return model.tone
+    }
+
+    /// A new one pops out at the pointer.
+    func spawnCompanion() {
+        setRingOpen(false)
+        model.companionPopDelay = 0
+        model.companionPop &+= 1
+    }
+
     private var ringDoneTask: Task<Void, Never>?
     /// The companion is Shamrock for a while after a drop on the ring (user's ask, 2026-12-26).
     func showRingDone(for time: Duration) {

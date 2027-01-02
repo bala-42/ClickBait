@@ -26,6 +26,8 @@ public enum DropRing {
         case ask
         /// Inventory's Shelf: the default, what the centre does.
         case shelf
+        /// A web link's own (user's ask, 2027-01-01), and a saved page's.
+        case savePage, openLink, openPage
         case copy, moveTo, peek, zip, shrink, convert, copyText, airDrop
     }
 
@@ -33,8 +35,10 @@ public enum DropRing {
         case image, video, pdf, archive, folder, other
         /// Nothing to read or see: sound, disk images, programs, fonts.
         case wordless
-        /// Words or a link, from any app.
+        /// Words, from any app.
         case text
+        /// A web link, dragged or in a file of its own; a saved page.
+        case link, page
 
         public static func of(_ path: String, archives: Set<String>) -> Kind {
             let ext = (path as NSString).pathExtension.lowercased()
@@ -74,12 +78,16 @@ public enum DropRing {
     public static func suits(_ option: Option, _ drag: Drag) -> Bool {
         let kinds = drag.kinds
         func all(_ these: Kind...) -> Bool { !kinds.isEmpty && kinds.allSatisfy(these.contains) }
+        // Not files yet: nothing to move or zip.
+        let words = drag.extensions.isEmpty && kinds.contains { $0 == .text || $0 == .link }
         return switch option {
+        case .savePage, .openLink: kinds == [.link]
+        case .openPage: kinds == [.page]
         case .shelf, .airDrop, .copy: true
         case .ask: kinds.isEmpty || kinds.contains { $0 != .folder && $0 != .wordless }
-        case .moveTo: !all(.text)
+        case .moveTo: !(words && all(.text, .link))
         case .peek: kinds == [.archive]  // what's inside, one at a time
-        case .zip: all(.archive) || !kinds.contains(.text) && (kinds.count > 1 || kinds == [.folder])  // archives: Extract
+        case .zip: all(.archive) || !words && (kinds.count > 1 || kinds == [.folder])  // archives: Extract
         case .shrink: all(.image, .video, .pdf) && drag.largest ?? .max > 1_000_000
         case .convert: !formats(for: drag).isEmpty
         case .copyText: all(.image, .pdf)  // words: Copy does it

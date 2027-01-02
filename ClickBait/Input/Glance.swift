@@ -27,6 +27,8 @@ final class Glance {
     private var away = false
 
     var isOpen: Bool { model.isOpen }
+    /// The file on Inventory's Shelf under the pointer (set by its tile): no one else need be asked.
+    var shelved: URL?
 
     func start() {
         guard monitors.isEmpty else { return }
@@ -87,6 +89,11 @@ final class Glance {
         guard !asking, loading == nil, hypot(mouse.x - asked.x, mouse.y - asked.y) > 3, trigger.isHeld else { return }
         guard trigger.looks(inFinder: false, isOpen: isOpen, rested: now - rested.since, at: now) else { return }
         let finderToo = trigger.looks(inFinder: true, isOpen: isOpen, rested: now - rested.since, at: now)
+        if let shelved {
+            asked = mouse
+            if target != .file(shelved) { look(at: .file(shelved), anchor: CGRect(x: mouse.x - 30, y: mouse.y - 22, width: 60, height: 44), side: .beside) }
+            return
+        }
         let places = Self.asks(at: mouse).filter { $0.isDock || finderToo }
         guard !places.isEmpty else { return }
         (asking, asked) = (true, mouse)
@@ -144,7 +151,7 @@ final class Glance {
             guard isOpen || GlanceLayout.keeps(NSEvent.mouseLocation, anchor: anchor, paper: .zero) else { return target = isOpen ? target : nil }
             (self.anchor, self.side, offSince) = (anchor, side, nil)
             await show(content, on: screen)
-            Log.app.notice("Glance: \(self.model.kind, privacy: .public), \(side == .beside ? "Finder" : "Dock", privacy: .public)")
+            Log.app.notice("Glance: \(self.model.kind, privacy: .public), \(self.shelved != nil ? "Shelf" : side == .beside ? "Finder" : "Dock", privacy: .public)")
         }
     }
 

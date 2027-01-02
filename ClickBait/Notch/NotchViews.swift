@@ -1266,7 +1266,7 @@ private struct ShelfView: View {
 
     /// Clear, with a few seconds to undo (⌘Z works too).
     private func clearNote() {
-        guard !note.text.isEmpty else { return }
+        guard !note.text.isEmpty else { return ToolHooks.say("nothing to clear") }
         let was = note.text
         note.textView?.replaceAll(with: "")
         if note.textView == nil { note.text = "" }
@@ -1345,6 +1345,10 @@ private struct ShelfView: View {
             .accessibilityLabel("Remove \(url.lastPathComponent) from the shelf")
         }
         .onTapGesture { shelf.toggleSelection(url) }
+        .onContinuousHover { phase in
+            if case .active = phase { Glance.shared.shelved = url } else if Glance.shared.shelved == url { Glance.shared.shelved = nil }
+        }
+        .onDisappear { if Glance.shared.shelved == url { Glance.shared.shelved = nil } }
         .contextMenu {
             Button("Rename…") { startRename(url) }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
@@ -1460,6 +1464,12 @@ struct FileThumbnail: View {
             .resizable().aspectRatio(contentMode: .fit)
             .task(id: url) {
                 if let cached = Self.cache.object(forKey: key) { image = cached; return }
+                if PageSaver.isPage(url) {  // its own picture: Quick Look could go online for one
+                    guard let page = await PageSaver.picture(in: url) else { return }
+                    Self.cache.setObject(page, forKey: key)
+                    image = page
+                    return
+                }
                 let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: side, height: side),
                                                            scale: NSScreen.main?.backingScaleFactor ?? 2,
                                                            representationTypes: [.icon, .thumbnail])
@@ -1478,7 +1488,7 @@ struct ShelfActions: View {
     @State var opened: DropRing.Option?
     /// Always two rows' room, so nothing moves as files are picked.
     static let height: CGFloat = 2 * row + gap
-    private static let row: CGFloat = 24, gap: CGFloat = 4
+    private static let row = ActionPill.height, gap: CGFloat = 4
 
     private struct Item { let title: String, says: String, symbol: String?, tone: Color, act: () -> Void }
 
@@ -1490,7 +1500,7 @@ struct ShelfActions: View {
                 GridRow {
                     ForEach(row * 4..<row * 4 + 4, id: \.self) { index in
                         if items.indices.contains(index) {
-                            Button(action: items[index].act) { pill(items[index].title, items[index].symbol, tone: items[index].tone) }
+                            Button(action: items[index].act) { ActionPill(title: items[index].title, symbol: items[index].symbol, tone: items[index].tone) }
                                 .accessibilityLabel(items[index].says)
                         } else {
                             Color.clear.frame(height: Self.row)
@@ -1529,12 +1539,24 @@ struct ShelfActions: View {
         }
     }
 
-    private func pill(_ title: String, _ symbol: String?, tone: Color) -> some View {
+}
+
+/// An action's pill, on the Shelf and on a copied link.
+struct ActionPill: View {
+    let title: String
+    let symbol: String?
+    var tone = CompanionTone.action.color
+    /// As wide as its place, or as its words.
+    var fills = true
+    static let height: CGFloat = 24
+
+    var body: some View {
         HStack(spacing: 4) {
             if let symbol { Image(systemName: symbol).font(.system(size: 11, weight: .bold)).foregroundStyle(tone) }
             Text(PillCase.lowered(title)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Paper.ink).lineLimit(1)
         }
-        .frame(maxWidth: .infinity).frame(height: Self.row)
+        .padding(.horizontal, fills ? 0 : 8)
+        .frame(maxWidth: fills ? .infinity : nil).frame(height: Self.height)
         .background(tone.opacity(0.2), in: Capsule())
         .contentShape(Capsule())
     }

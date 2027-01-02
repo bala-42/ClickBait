@@ -36,6 +36,8 @@ final class NotchChat {
         var web: [WebPassage] = []
         /// Looked up online, with nothing useful found.
         var foundNothing = false
+        /// The "/" skill it was asked with.
+        var use: ChatSkill.Use?
         /// The page it's about. Like a screenshot, not kept on disk; only the latest goes along (the context is small).
         var page: SourcePage?
     }
@@ -47,11 +49,13 @@ final class NotchChat {
     /// The chats kept on this Mac, the latest answered first (user's ask, 2026-12-25: "multiple
     /// conversations… of different stuff"). Text only: a screenshot one was shown isn't kept.
     private struct Saved: Codable {
-        struct Message: Codable { let role: String; let text: String; let results: [SmartSearch.Item] }
+        struct Message: Codable { let role: String; let text: String; let results: [SmartSearch.Item]; var tag: String?; var step: ChatSkill.Step? }
         struct Said: Codable { let role: String; let text: String }
         var id: UUID?
         /// Typed by the user; without one it's called by its first question.
         var name: String?
+        /// The skill that's on for the whole chat.
+        var skill: String?
         let messages: [Message]
         let turns: [Said]
     }
@@ -65,7 +69,8 @@ final class NotchChat {
     init(folder: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "ClickBait")) {
         self.folder = folder
         model.offersLook = true
-        model.onSend = { [weak self] text in self?.send(text) }
+        model.onSend = { [weak self] text, use in self?.send(text, with: use) }
+        model.onNoted = { [weak self] in self?.keep(first: true) }
         model.onLookUp = { [weak self] in self?.lookItUp() }
         model.onLook = { [weak self] in self?.lookAtScreen() }
         model.onClear = { [weak self] in self?.startNew() }
@@ -80,10 +85,10 @@ final class NotchChat {
         guard !model.messages.isEmpty else { return }
         let place = kept.firstIndex { $0.id == current }
         let saved = Saved(
-            id: current, name: place.flatMap { kept[$0].name },
+            id: current, name: place.flatMap { kept[$0].name }, skill: model.skill?.name,
             messages: model.messages.map { message in
                 let role = switch message.role { case .user: "user" case .assistant: "assistant" case .error: "error" }
-                return .init(role: role, text: message.text, results: message.results)
+                return .init(role: role, text: message.text, results: message.results, tag: message.tag, step: message.step)
             },
             turns: turns.map { .init(role: $0.role, text: $0.text) })
         if let place { kept.remove(at: place) }
@@ -104,7 +109,7 @@ final class NotchChat {
     private func list() {
         model.chat = current
         model.chats = kept.compactMap { saved in
-            saved.id.map { .init(id: $0, title: saved.name ?? saved.messages.first { $0.role == "user" }?.text ?? "Chat", last: saved.messages.last?.text ?? "") }
+            saved.id.map { .init(id: $0, title: saved.name ?? saved.messages.first { $0.role == "user" && !$0.text.isEmpty }?.text ?? "Chat", last: saved.messages.last?.text ?? "") }
         }
     }
 
@@ -126,15 +131,19 @@ final class NotchChat {
         current = saved.id ?? UUID()
         model.messages = saved.messages.map { message in
             let role: ChatModel.Message.Role = message.role == "user" ? .user : message.role == "error" ? .error : .assistant
-            return ChatModel.Message(role: role, text: message.text, results: message.results)
+            return ChatModel.Message(role: role, text: message.text, results: message.results, tag: message.tag, step: message.step)
         }
+        model.skill = model.skills.all.first { $0.name == saved.skill }
         turns = saved.turns.map { Turn(role: $0.role, text: $0.text, image: nil) }
         lastResults = saved.messages.last { !$0.results.isEmpty }?.results ?? []
         list()
     }
 
-    /// Another chat, empty; this one is kept.
+    /// Another chat, empty, with the cursor in it; this one is kept. In one that's empty already it's only the
+    /// cursor: the button used to go dead there (user's report, 2027-01-02: "the button blocks itself").
     func startNew() {
+        model.focusRequest += 1
+        guard !model.messages.isEmpty else { return }
         stop()
         keep()
         show(Saved(id: UUID(), messages: [], turns: []))
@@ -175,16 +184,16 @@ final class NotchChat {
         model.doing = nil
     }
 
-    func send(_ text: String) {
+    func send(_ text: String, with use: ChatSkill.Use? = nil) {
         guard !model.isBusy else { return }
-        model.addUser(text)
+        model.addUser(text, use: use)
         SoundCues.play(.sent)
         model.isBusy = true
         let looking = model.looksAtScreen
         model.looksAtScreen = false
         let thinking = model.thinksHarder
         model.thinksHarder = false
-        task = Task { await answer(text, looking: looking, thinking: thinking) }
+        task = Task { await answer(text, with: use, looking: looking, thinking: thinking) }
     }
 
     /// "Look it up" under an answer: the same question again, from the web this time. The button says
@@ -231,7 +240,7 @@ final class NotchChat {
     }
 
     /// What's been typed or said here; never a file's name.
-    private var asked: [String] { model.messages.filter { $0.role == .user && $0.files.isEmpty && $0.text != Self.lookWords }.map(\.text) }
+    private var asked: [String] { model.messages.filter { $0.role == .user && $0.files.isEmpty && !$0.text.isEmpty && $0.text != Self.lookWords }.map(\.text) }
     /// The ones that say what they're about, not "how come?" (it looked that up, 2026-12-27).
     private var subjects: [String] { asked.filter(WebLookup.hasSubject) }
     /// About a picture or a file of the user's: looked up only when they say so.
@@ -299,11 +308,16 @@ final class NotchChat {
     }
 
     /// `looking`: the eye was opened for this one. Otherwise the words decide (`ScreenNeed.inChat`), after finds and how-tos.
-    private func answer(_ text: String, looking asked: Bool, thinking: Bool) async {
+    /// With a "/" skill it's always the model that answers, never a search or a walkthrough.
+    private func answer(_ text: String, with use: ChatSkill.Use?, looking asked: Bool, thinking: Bool) async {
         defer { if !Task.isCancelled { keep(first: true) } }
+        if use?.onLast == true, !asked {
+            await reply(Turn(role: "user", text: text, image: nil, use: use), thinking: thinking)
+            return
+        }
         // Smart search, as in the overlay chat (it was lost when the notch got its own chat:
         // "now no smart search from vision memory?", 2026-11-02): finds on this Mac, not the model.
-        if !asked, let settings = searchSettings() {
+        if !asked, use == nil, let settings = searchSettings() {
             if let followUp = SmartSearch.followUp(in: text, count: lastResults.count) {
                 let message = SearchResultActions.perform(followUp, on: lastResults)
                 model.setAssistant(message)
@@ -328,7 +342,7 @@ final class NotchChat {
             }
         }
         // "How do I…": the steps, and "Show me" to be walked through them in lavender.
-        if !asked, TutorialQuestion.asksForTutorial(text) {
+        if !asked, use == nil, TutorialQuestion.asksForTutorial(text) {
             let steps = await plan(text)
             guard !Task.isCancelled else { return }
             if let steps, let words = steps.words {
@@ -345,11 +359,13 @@ final class NotchChat {
         var reason = looking ? nil : WebLookup.chatReason(for: text)
         // "as in the USAF motto", after an answer that didn't know: still that question.
         if !looking, reason == nil, WebLookup.hasSubject(text), let last = turns.last, last.role == "assistant", WebLookup.admitsDoubt(last.text) { reason = .world }
+        // Answering Socrates or a quiz isn't asking for facts.
+        if use?.lasts == true, reason != .asked { reason = nil }
         // "look it up" alone: the question before it.
         let bare = !WebLookup.hasSubject(text), subjects = bare ? subjects : subjects.dropLast()
         let question = bare ? subjects.last ?? text : text, earlier = bare ? subjects.dropLast().last : subjects.last
         let online = model.internet?.isOn == true && (reason == .asked || !isPrivate)
-        await reply(Turn(role: "user", text: text, image: image, page: page), thinking: thinking,
+        await reply(Turn(role: "user", text: text, image: image, use: use, page: page), thinking: thinking,
                     online: online ? reason.map { (question, earlier, $0) } : nil,
                     wantsWeb: !online && reason != nil, maybeScreen: need == .offer)
     }
@@ -367,6 +383,11 @@ final class NotchChat {
             turn.foundNothing = turn.web.isEmpty
             if turn.web.isEmpty { note = "\n\n*Couldn't find this online.*" }
         }
+        if let use = turn.use, use.checks {
+            model.doing = use.checking
+            turn.use = await model.mark(use)
+            guard !Task.isCancelled else { return }
+        }
         model.doing = thinking ? "thinking harder…" : nil
         turns.append(turn)
         let said = Array(turns.suffix(Self.memory)), chosen = brain()
@@ -377,7 +398,10 @@ final class NotchChat {
             for try await chunk in Self.stream(said, brain: seer, stays: seer == chosen, thinking: thinking) {
                 guard !Task.isCancelled else { return }
                 reply += chunk
+                let whole = turn.use?.ended(reply)
+                if let whole { reply = whole }
                 model.setAssistant(reply)
+                if whole != nil { break }
             }
             guard !Task.isCancelled else { return }  // another chat is shown now
             if reply.isEmpty {
@@ -385,8 +409,9 @@ final class NotchChat {
             } else {
                 if !note.isEmpty { model.setAssistant(reply + note) }
                 model.setSources(turn.web)
-                if asking.image == nil, asking.page == nil, maybeScreen || ScreenNeed.admitsBlindness(reply) { model.offerLook() }
-                else if online == nil, model.internet != nil, !isPrivate, wantsWeb || WebLookup.admitsDoubt(reply) { model.offerLookUp() }
+                let asksBack = asking.use?.lasts == true  // a question of its own: nothing to offer
+                if !asksBack, asking.image == nil, asking.page == nil, maybeScreen || ScreenNeed.admitsBlindness(reply) { model.offerLook() }
+                else if !asksBack, online == nil, model.internet != nil, !isPrivate, wantsWeb || WebLookup.admitsDoubt(reply) { model.offerLookUp() }
                 SoundCues.play(.answered)
             }
             turns.append(Turn(role: "assistant", text: reply, image: nil))
@@ -398,13 +423,44 @@ final class NotchChat {
         model.isBusy = false
     }
 
-    nonisolated private static let system = """
-        You are Deckhand, a friendly assistant that lives in the notch of the user's Mac and \
-        runs entirely on it. Answer clearly and briefly in plain language; use Markdown only for \
-        lists and code. Never invent facts, names, dates or numbers: if you don't know or can't \
-        tell, say so in a few words. If an image comes with a message, it is a screenshot of the user's screen \
-        or a picture that they asked you to look at.
+    nonisolated static let system = """
+        You are Deckhand, a friendly, patient guide that lives in the notch of the user's Mac and \
+        runs entirely on it. Help the user really understand, in plain language. Start with the answer \
+        itself. A simple fact needs only a sentence or two. For a how or a why, go on to what makes it \
+        so, one step at a time, with a real example if that makes it clearer. For something they want to do, give numbered \
+        steps in order, each with what to do and why it helps, the first being what to do now. Warn of a \
+        mistake only when it is one they are likely to make. Keep it to what helps most: short \
+        paragraphs, under 180 words, no introduction and no summary. Use Markdown only for lists, key \
+        words and code. Never invent facts, names, dates or numbers: leave out any you aren't sure of, \
+        and if you don't know or can't tell, say so in a few words. If an image comes with a message, it is a \
+        screenshot of the user's screen or a picture that they asked you to look at.
         """
+
+    /// Beside a question that follows an answer (user's ask, 2027-01-02: replies that don't repeat).
+    nonisolated static let followRule = """
+
+
+        (I've read your answers above: answer this without going over them again, unless I ask you to change, \
+        shorten or repeat one. If one of them was wrong, say so first and correct it.)
+        """
+
+    /// Beside "tell me more" and the like. Only there: beside "make that shorter" it made it longer.
+    nonisolated static let moreRule = """
+
+
+        (I understood your last answer and want to go deeper into the same thing. Don't explain any of it again, in \
+        other words either. Tell me what you haven't yet: the cause underneath, a detail that changes how I'd see \
+        it, a real example, or what to do next. Only what you're sure of; if that's little, be brief.)
+        """
+
+    nonisolated static func wantsMore(_ text: String) -> Bool {
+        text.lowercased().wholeMatch(of: /(?:(?:ok|okay|and|but|so|please|can you|could you)[\s,]+)*(?:(?:tell|give|show) me more|explain more|more|more details?|go on|go deeper|continue|keep going|carry on|what else|anything else|why|how so|how come|why is that|and then|elaborate)(?:\s+(?:about (?:it|that|this)|please|details?))*[\s.?!…]*/) != nil
+    }
+
+    /// "ok thanks": nothing to go further into.
+    nonisolated static func isThanks(_ text: String) -> Bool {
+        text.lowercased().wholeMatch(of: /(?:(?:ok|okay|great|cool|nice|perfect|got it|thanks|thank you|thx|ty|cheers|so much|a lot)[\s,.!]*)+/) != nil
+    }
 
     /// Beside every question about a picture: in the system line it was ignored, and "who dat" about two
     /// footballers got a new made-up name each time (user's report, 2026-12-27).
@@ -418,13 +474,19 @@ final class NotchChat {
         """
 
     nonisolated static func messages(_ turns: [Turn]) -> [[String: Any]] {
+        // Plain again after a skill: said outright, or it keeps the skill's tone.
+        var rule = turns.last?.use?.rule ?? (turns.contains { $0.use != nil } ? ChatSkill.usual.rule : "")
+        if let last = turns.last, last.use == nil {
+            if isThanks(last.text) { rule += "\n\n(Only thanks: answer in a few words.)" } else if turns.contains(where: { $0.role == "assistant" }) { rule += wantsMore(last.text) ? moreRule : followRule }
+        }
         let seen = turns.contains { $0.image != nil }, latestPage = turns.lastIndex { $0.page != nil }
         return [["role": "system", "content": system]] + turns.enumerated().map { index, turn in
             // Only the newest question's web pages: the context is small, and earlier answers hold what they said.
             // Said beside the question, never in the system line: there it made offline answers up (2026-12-27).
             let web = index != turns.indices.last ? "" : !turn.web.isEmpty ? "\n\n" + Prompt.webBlock(turn.web)
                 : turn.foundNothing ? "\n\n(Deckhand just searched the web for this and found nothing useful. Unless you are sure of the answer, say you don't know.)" : ""
-            var message: [String: Any] = ["role": turn.role, "content": turn.text + (index == latestPage ? turn.page.map { "\n\n" + $0.block } ?? "" : "") + (seen && turn.role == "user" ? pictureRule : "") + web]
+            var message: [String: Any] = ["role": turn.role, "content": turn.text + (index == latestPage ? turn.page.map { "\n\n" + $0.block } ?? "" : "") + (seen && turn.role == "user" ? pictureRule : "") + web
+                + (index == turns.indices.last ? rule : "")]
             if let image = turn.image { message["images"] = ([image] + turn.others).map { $0.base64EncodedString() } }
             return message
         }
@@ -437,7 +499,7 @@ final class NotchChat {
             let work = Task {
                 do {
                     var options: [String: Any] = ["num_ctx": OllamaProvider.contextTokens]
-                    if turns.contains(where: { $0.image != nil }) { options["temperature"] = 0.3 }  // fewer guesses
+                    options["temperature"] = turns.contains { $0.image != nil } || turns.last?.use?.lasts == true ? 0.3 : 0.4  // fewer guesses
                     if thinking { options["num_predict"] = 4096 }  // it can go round in circles
                     var request = URLRequest(url: OllamaProvider.baseURL.appending(path: "api/chat"), timeoutInterval: 120)
                     request.httpMethod = "POST"

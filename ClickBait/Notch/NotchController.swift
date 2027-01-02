@@ -40,8 +40,20 @@ final class NotchController {
         @ObservationIgnored var onEdit: ((String) -> Void)?
         @ObservationIgnored var onReturn: ((String, Bool, NoteTextBox) -> Bool)?
         /// Its text view while the shelf shows (`NoteTextView`): the bullet and checkbox
-        /// buttons act on its caret, dictation types into it.
-        @ObservationIgnored weak var textView: NoteTextBox?
+        /// buttons act on its caret, dictation types into it. Each screen's notch draws one: the open one's,
+        /// not just the last made, which could be gone, and the buttons did nothing (user's report, 2027-01-02).
+        var textView: NoteTextBox? {
+            get {
+                let shown = boxes.allObjects.filter { $0.window != nil }
+                return shown.first { $0.window?.canBecomeKey == true } ?? (latest?.window == nil ? nil : latest) ?? shown.first ?? latest
+            }
+            set {
+                latest = newValue
+                if let newValue { boxes.add(newValue) }
+            }
+        }
+        @ObservationIgnored private weak var latest: NoteTextBox?
+        @ObservationIgnored private let boxes = NSHashTable<NoteTextBox>.weakObjects()
         /// The note has the cursor: dictation goes into it.
         var isTyping: Bool {
             guard let textView, let window = textView.window else { return false }
@@ -185,8 +197,7 @@ final class NotchController {
         /// Sends what's in Lookup's field; the card turns into the chat.
         func ask() {
             guard chat.hasAsk, !chat.isBusy else { return }
-            chat.send()
-            tool = .main
+            if chat.send() { tool = .main }
         }
         /// Typing in the panel (the ask field, the shelf's note): the pointer leaving doesn't fold it.
         var editing = false
@@ -342,6 +353,8 @@ final class NotchController {
         model.onResize = { [weak self] in self?.place() }
         shelf.airDrop.anchor = { [weak self] in self?.primaryPanel }
         ShelfDrop.internetOn = { [weak self] in self?.settings.internet.isOn ?? false }
+        PageSaver.shared.internet = settings.internet
+        PageSaver.shared.keep(on: shelf)
         watchPointer()
         apply(.enabled(settings.notchPanelEnabled))
         // The screen's real shape can arrive after launch.
@@ -770,7 +783,9 @@ final class NotchController {
         let target = CGRect(x: frame.x, y: frame.y, width: frame.width, height: frame.height)
         let panel = panels[displayID] ?? makePanel(target, notch: notch, displayID: displayID)
         panels[displayID] = panel
-        panel.takesKeyboard = model.state == .expanded
+        // Only the open one: with a second screen, its folded notch could take the keyboard instead, and the
+        // chat's cursor blinked without a key reaching it (user, 2027-01-02: "should not have to click to reply").
+        panel.takesKeyboard = model.state == .expanded && isActive(displayID)
         // macOS can drop `.canJoinAllSpaces` when a window is reordered, stranding it on one
         // Space; set it again on every placement (adapted from Sentient OS, AGPL-3.0).
         panel.collectionBehavior = Self.collectionBehavior
@@ -779,7 +794,7 @@ final class NotchController {
             // A test's notch opened over the user's screen, a made-up picture in its Lookup (their report, 2026-12-28).
             if !AppDelegate.isHostingTests { panel.orderFrontRegardless() }
         }
-        if model.state != .expanded, panel.isKeyWindow { panel.resignKey() }
+        if !panel.takesKeyboard, panel.isKeyWindow { panel.resignKey() }
         // Folded, the island is only a small see-through handle (`NotchView`), so it stays
         // visible everywhere (it used to fade out where its black block covered a page).
         let alpha: CGFloat = 1
@@ -1124,12 +1139,32 @@ final class NotchController {
 
     /// Something is being dragged, wherever it is: onto the handle, and Inventory opens at once to take it (user's ask,
     /// 2026-12-31). The folded notch itself gets no drags, and not every app tells of the pointer's moves during one.
-    func dragMoved() {
+    func dragMoved(to mouse: CGPoint = NSEvent.mouseLocation) {
+        if model.state == .expanded {
+            let over = model.tab == .shelf && targets.contains { isActive($0.key) && $0.value.insetBy(dx: 0, dy: -2).contains(mouse) }
+            if dragFromHere == nil { dragFromHere = over }  // one of the Shelf's own, on its way out
+            shelfIt(over && dragFromHere == false)
+        } else if dragFromHere == nil { dragFromHere = false }
         guard model.state == .collapsed else { return pointerMoved() }
-        let mouse = NSEvent.mouseLocation
         guard targets.contains(where: { NotchPanel.takesDrag(Point(x: mouse.x, y: mouse.y), handle: Self.rect($0.value)) }) else { return }
         hold(nil)
         dragArrived()
+        shelfIt(model.state == .expanded)
+    }
+
+    /// Let go of, wherever that was.
+    func dragEnded() {
+        shelfIt(false)
+        dragFromHere = nil
+    }
+
+    private var dragFromHere: Bool?
+    private var saysShelfIt = false
+    /// The companion's pill while something's held over the top of the screen (user's ask, 2027-01-02).
+    private func shelfIt(_ over: Bool) {
+        guard over != saysShelfIt else { return }
+        saysShelfIt = over
+        TakeMeThere.say?(over ? "shelf it!" : nil)
     }
 
     /// A file dragged onto the closed notch: open on the shelf, ready to drop.
@@ -1208,6 +1243,22 @@ final class NotchController {
         }
     }
 
+    /// Typing with the cursor nowhere (a bubble or a button was clicked): it goes into Lookup's field, no click needed.
+    func typeOn(_ typed: String) -> Bool {
+        guard model.onStage, model.tab == .ask, !model.editing, !typed.isEmpty,
+              // Not Return, Esc, ⌫, the arrows or F-keys; nor a space that would start a message (it presses buttons).
+              typed.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) && !(0xF700...0xF8FF).contains($0.value) }),
+              typed != " " || !model.chat.draft.isEmpty else { return false }
+        model.chat.draft += typed
+        model.chat.focusRequest += 1
+        return true
+    }
+
+    #if DEBUG
+    /// The screens whose notch can take the keyboard.
+    var keyboardDisplays: [UInt32] { panels.filter(\.value.canBecomeKey).map(\.key) }
+    #endif
+
     /// Left and right go to the next card, unless they move a cursor. In Toolbox the
     /// arrows go between its tiles or notes, and Return uses one.
     private func deckKey(_ event: NSEvent) -> Bool {
@@ -1234,6 +1285,8 @@ final class NotchController {
                 return true
             }
         }
+        if event.window is Panel, (event.window?.firstResponder as? NSText)?.isEditable != true,
+           event.modifierFlags.isDisjoint(with: [.command, .control]), typeOn(event.characters ?? "") { return true }
         guard event.window is Panel, model.onStage, !model.editing, !(event.window?.firstResponder is NSText),
               event.modifierFlags.isDisjoint(with: [.command, .option, .control]) else { return false }
         if model.fan != nil || model.showsGallery {

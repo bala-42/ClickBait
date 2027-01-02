@@ -22,7 +22,7 @@ Rest the pointer on the notch until the circle fills, or click it. On a screen w
 | **Playback** | What's playing in Music, Spotify or a YouTube tab, with its controls and volume |
 | **Inventory** | A shelf for up to 10 files, AirDrop, and a notepad |
 | **Home** | The time, a month calendar, today's events, reminders and public holidays |
-| **Lookup** | A chat with the local model, and search across your Mac |
+| **Lookup** | A chat with the local model, and search across your Mac. Type `/` for skills like `/likeiam5` and `/socrates`, or make your own with `/createaskill`, which asks a few questions and shows a real example before you keep it |
 | **Studio** | A camera mirror, and a teleprompter that scrolls as you speak |
 | **Manager** | How your Mac is doing, what fills its storage, one window to keep an eye on, and keep-awake |
 
@@ -70,7 +70,7 @@ Shake while you drag something, and a ring of actions opens round the pointer: a
 | Hold **⌃⌥**, ask, let go | Answers, points at what to click, or offers a walkthrough |
 | Tap **⌥⌘** with text highlighted | Explains it in plain words |
 | Hold **⌥⌘** and circle or box something | Explains what you circled |
-| Double-tap **⌥⌘** | Opens a chat to type into |
+| Double-tap **⌥⌘** | Turns the companion into a new chat to type into; again, and it folds back |
 | Hold **fn+⌃** and speak | Types what you say where you're typing, or writes it for you if you ask ("reply to this email") |
 | Hold **⌃⇧**, move to an app, let go | Opens your own ring of apps, files, folders and links, with folders of more inside. Tap ⌃⇧ and it stays for a click (can be turned off) |
 | Press **⌘⇥** | Switches between windows, not just apps (can be turned off) |

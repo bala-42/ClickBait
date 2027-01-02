@@ -136,6 +136,8 @@ public struct AskRequest: Sendable {
     public var routeIntent = false
     /// A code question: answered in Markdown (`CodeAnswer`), handed on as the usual answer JSON.
     public var codeAnswer = false
+    /// Asked with a "/" skill: its rule goes after everything else, beside the question.
+    public var skill: ChatSkill.Use?
     /// A snip: the words inside what was marked (from the app, and read off the screen), exact
     /// even when the close-up is soft; and where in the close-up the marked part is (pixels).
     public var snipWords: String?

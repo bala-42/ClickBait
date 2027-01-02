@@ -13,7 +13,7 @@ struct DropRingTests {
     @Test func asManySegmentsAsActionsThatSuit() {
         func options(_ kinds: DropRing.Kind...) -> [DropRing.Option] { DropRing.options(for: .init(kinds)) }
         #expect(file == [.ask, .shelf, .copy, .moveTo, .airDrop] && options() == file)
-        #expect(options(.image, .image) == DropRing.Option.allCases.filter { $0 != .peek })
+        #expect(options(.image, .image) == DropRing.Option.allCases.filter { ![.peek, .savePage, .openLink, .openPage].contains($0) })
         #expect(options(.text) == [.ask, .shelf, .copy, .airDrop])
         #expect(!options(.image, .video).contains(.convert))
         // Zip: several, a folder, or an archive to extract; never one file.
@@ -23,6 +23,14 @@ struct DropRingTests {
         #expect(options(.folder) == [.shelf, .copy, .moveTo, .zip, .airDrop] && options(.wordless) == [.shelf, .copy, .moveTo, .airDrop])
         #expect(options(.folder, .pdf).contains(.ask))
         #expect(DropRing.Kind.of("/a/B.PDF", archives: ["zip"]) == .pdf && DropRing.Kind.of("/a/b.zip", archives: ["zip"]) == .archive)
+    }
+
+    @Test func aLinkCanBeSavedOrOpened() {
+        #expect(DropRing.options(for: .init([.link])) == [.ask, .shelf, .savePage, .openLink, .copy, .airDrop])
+        #expect(DropRing.options(for: .init([.link], extensions: ["webloc"])) == [.ask, .shelf, .savePage, .openLink, .copy, .moveTo, .airDrop])
+        #expect(DropRing.options(for: .init([.page], extensions: ["webarchive"])) == [.ask, .shelf, .openPage, .copy, .moveTo, .airDrop])
+        #expect(DropRing.options(for: .init([.link, .link])) == [.ask, .shelf, .copy, .airDrop])
+        #expect(DropRing.options(for: .init([.link, .link], extensions: ["webloc", "webloc"])).contains(.zip))
     }
 
     @Test func offersOnlyWhatWouldChangeTheFile() {

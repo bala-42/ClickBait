@@ -50,11 +50,26 @@ final class ChatController {
     var isOpen: Bool { panel != nil }
     /// On screen, where the user can read it.
     var isShowing: Bool { isOpen && !model.isTucked && !isAway && !hostedInNotch }
+    /// On screen with the keyboard.
+    var isInUse: Bool { isShowing && panel?.isKeyWindow == true }
     /// The conversation is shown in the notch's Ask tab instead of this window.
     var hostedInNotch = false { didSet { (panel as? ChatPanel)?.suppressed = hostedInNotch } }
     /// The centre of the companion's triangle now (AppKit): the card shrinks back into it
     /// on closing.
     var companionPoint: (() -> CGPoint)?
+    /// The companion at the pointer, as it turns into the chat and back (`OverlayController`).
+    struct Companion {
+        /// It goes; its colour, or nil when it can't just now.
+        var leave: () -> CompanionTone?
+        /// A new one pops out at the pointer.
+        var spawn: () -> Void
+        /// It's back at this point, and flies to the pointer.
+        var land: (CGPoint) -> Void
+    }
+    var companion: Companion?
+    private var morphing: Task<Void, Never>?
+    /// The companion is the chat's just now: whatever happens, it's given back.
+    private var hasCompanion = false
     /// Where the logo opened: the card grows and shrinks around it.
     private var origin: CGPoint?
 
@@ -69,6 +84,7 @@ final class ChatController {
         trace("open\(tucked ? " (tucked)" : "") at \(Int(logoCenter.x)),\(Int(logoCenter.y))")
         model.messages = []
         model.draft = ""
+        model.skill = nil
         model.doing = nil
         model.isBusy = false
         model.isClosing = false
@@ -99,7 +115,7 @@ final class ChatController {
         alignLogo(to: logoCenter)
         aim(at: logoCenter, in: panel.frame)
         model.isTucked = tucked
-        if !tucked { fadeIn(panel) }
+        if !tucked { grow(panel) }
     }
 
     /// Hides the current chat without treating it as a user close. Its messages are
@@ -130,23 +146,6 @@ final class ChatController {
     func openForTyping(logoAt logoCenter: CGPoint) {
         open(logoAt: logoCenter)
         panel?.makeKeyAndOrderFront(nil)
-        model.focusRequest += 1
-    }
-
-    /// Puts the cursor back in an open chat's text field.
-    func focus() {
-        guard let panel else { return }
-        // Summoned again: it belongs to the app in front now, and comes back there.
-        if isAway || homePID != NSWorkspace.shared.frontmostApplication?.processIdentifier {
-            setHome()
-            isAway = false
-        }
-        // Summoned by the hotkey: to where it was pressed.
-        if let point = homePoint ?? companionPoint?() {
-            origin = point
-            alignLogo(to: point)
-        }
-        panel.makeKeyAndOrderFront(nil)
         model.focusRequest += 1
     }
 
@@ -212,7 +211,7 @@ final class ChatController {
     }
 
     /// Tucked on purpose (the reply was said by a pill or the pointer): it stays away, its
-    /// conversation kept, until a long answer, a double tap or a new chat brings it back.
+    /// conversation kept, until a long answer brings it back or a new chat replaces it.
     private(set) var isParked = false
 
     /// Steps aside for a reply the pills can say, keeping the conversation.
@@ -220,7 +219,6 @@ final class ChatController {
         tuck()
         isParked = model.isTucked
     }
-    private var tuckTask: Task<Void, Never>?
     /// The text field had the keyboard when the chat tucked away: give it back.
     private var refocusOnReturn = false
 
@@ -232,13 +230,9 @@ final class ChatController {
         refocusOnReturn = panel.isKeyWindow
         aim(at: companionPoint?() ?? NSEvent.mouseLocation, in: panel.frame)
         model.isTucked = true
-        fadeOut(panel)
-        tuckTask?.cancel()
-        tuckTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(200))  // the shrink (0.18 s) plays out
-            guard !Task.isCancelled, let self, model.isTucked else { return }
-            self.panel?.orderOut(nil)
-            self.panel?.alphaValue = 1
+        fold(panel) { [weak self] in
+            self?.panel?.orderOut(nil)
+            self?.panel?.alphaValue = 1
         }
     }
 
@@ -254,7 +248,6 @@ final class ChatController {
             if model.messages.last?.role == .assistant { onReadyWhileAway?(homeName ?? "the other app") }
             return
         }
-        tuckTask?.cancel()
         // Pops out of the companion wherever it is now (the user may have moved since the
         // hotkey), then stays there.
         let logoCenter = companionPoint?() ?? homePoint ?? NSEvent.mouseLocation
@@ -262,7 +255,7 @@ final class ChatController {
         origin = logoCenter
         alignLogo(to: logoCenter)
         aim(at: logoCenter, in: panel.frame)
-        fadeIn(panel)
+        grow(panel)
         model.isTucked = false
         if refocusOnReturn {
             refocusOnReturn = false
@@ -335,6 +328,63 @@ final class ChatController {
         shown.collectionBehavior.remove(.moveToActiveSpace)
     }
 
+    private static var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// The companion turns into the card (`ChatMorph`), then a new one pops out at the pointer.
+    private func grow(_ panel: NSPanel) {
+        morphing?.cancel()
+        guard !Self.reducesMotion, !hostedInNotch else {
+            giveCompanionBack()
+            return fadeIn(panel)
+        }
+        panel.hasShadow = false  // the whole card's, round a triangle
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
+        takeCompanion()
+        morphing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(280))
+            guard !Task.isCancelled else { return }
+            self?.giveCompanionBack()
+            try? await Task.sleep(for: .milliseconds(300))  // until it has settled
+            guard !Task.isCancelled else { return }
+            panel.hasShadow = true
+            panel.invalidateShadow()
+        }
+    }
+
+    /// The card turns back into the companion, which flies to the pointer. `done` always runs.
+    private func fold(_ panel: NSPanel, then done: @escaping () -> Void) {
+        morphing?.cancel()
+        let plain = Self.reducesMotion || hostedInNotch
+        if plain { fadeOut(panel) } else {
+            panel.hasShadow = false
+            takeCompanion()
+        }
+        let spot = CGPoint(x: panel.frame.minX + model.companionSpot.x, y: panel.frame.maxY - model.companionSpot.y)
+        let closes = model.isClosing
+        morphing = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(plain ? 200 : 340))  // until it has settled
+            // Cancelled, a closing window still goes; a tucked one is on its way back.
+            guard !Task.isCancelled else { return closes ? done() : () }
+            if let self, hasCompanion {
+                hasCompanion = false
+                companion?.land(spot)
+            }
+            done()
+        }
+    }
+
+    private func takeCompanion() {
+        guard let tone = companion?.leave() else { return model.companionTone = .idle }
+        (model.companionTone, hasCompanion) = (tone, true)
+    }
+
+    private func giveCompanionBack() {
+        guard hasCompanion else { return }
+        hasCompanion = false
+        companion?.spawn()
+    }
+
     /// Fades the window in (window server) while SwiftUI grows the card.
     private func fadeIn(_ panel: NSPanel) {
         panel.alphaValue = 0
@@ -360,19 +410,16 @@ final class ChatController {
         model.voice.cancel()  // its microphone goes with it
         aim(at: companionPoint?() ?? NSEvent.mouseLocation, in: closing.frame)
         model.isClosing = true
-        fadeOut(closing)
         panel = nil
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(200))  // the shrink (0.18 s) plays out
-            closing.orderOut(nil)
-            closing.close()
-        }
+        let close = { closing.orderOut(nil); closing.close() }
+        if closing.isVisible { fold(closing, then: close) } else { close() }
     }
 
     private func closeNow() {
         isParked = false
         isAway = false
-        tuckTask?.cancel()
+        morphing?.cancel()
+        giveCompanionBack()
         model.isTucked = false
         panel?.orderOut(nil)
         panel?.close()
@@ -420,13 +467,13 @@ final class ChatController {
         keepOnScreen()
     }
 
-    /// Points the grow/shrink animation at `point` (the companion), wherever the card
-    /// ended up (it's pushed back on screen near edges).
+    /// Where in the card the companion at `point` turns into it, or the nearest place inside: the card is
+    /// pushed back on screen near edges, and the pointer may be anywhere on closing.
     private func aim(at point: CGPoint, in frame: CGRect) {
         guard frame.width > 0, frame.height > 0 else { return }
-        let x = min(max((point.x - frame.minX) / frame.width, 0), 1)
-        let y = min(max((frame.maxY - point.y) / frame.height, 0), 1)
-        model.companionAnchor = UnitPoint(x: x, y: y)
+        let room = CompanionTriangle.size
+        model.companionSpot = CGPoint(x: min(max(point.x - frame.minX, room), frame.width - room),
+                                      y: min(max(frame.maxY - point.y, room), frame.height - room))
     }
 
     private func keepOnScreen() {

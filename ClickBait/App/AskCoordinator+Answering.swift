@@ -251,7 +251,7 @@ extension AskCoordinator {
         // Mac (`SearchIndex`), not the model; the reply links each thing found.
         // After a search: "open it", "open the second one", "show it in Finder" act on the
         // results themselves (in Taby's demo, "open it" opened the picture in Preview).
-        if snip == nil, let followUp = SmartSearch.followUp(in: question, count: lastSearchResults.count) {
+        if snip == nil, typedSkill == nil, let followUp = SmartSearch.followUp(in: question, count: lastSearchResults.count) {
             encoding.cancel()
             let message = SearchResultActions.perform(followUp, on: lastSearchResults)
             if speak { speaker.speak(message) }
@@ -261,7 +261,7 @@ extension AskCoordinator {
             return
         }
         // Any time in a chat, spoken or typed: a search question stands on its own.
-        if snip == nil, let search = SmartSearch.request(in: question) {
+        if snip == nil, typedSkill == nil, let search = SmartSearch.request(in: question) {
             encoding.cancel()
             let found = await SearchIndex.shared.search(search, notchNote: PadController.shared.words, options: settings.visionOptions)
             lastSearchResults = found
@@ -376,6 +376,12 @@ extension AskCoordinator {
             request.turn = flow.modelTurn
             request.detailed = nextTypedIsDetailed
             nextTypedIsDetailed = false
+            if let typedSkill { request.skill = typedSkill }
+            else if snip == nil, !queued, !history.isEmpty, let on = lastingSkill?(),
+                    case .ask(_, let use, _) = ChatSkill.read(question, among: [], on: on, hasAnswer: true) { request.skill = use }
+            else if snip == nil, !queued, !history.isEmpty, hasUsedSkill { request.skill = ChatSkill.usual }
+            if !queued { hasUsedSkill = request.skill != nil }
+            if !queued, let skill = request.skill, skill.checks, let markSkill { request.skill = await markSkill(skill) }
             request.thinksHarder = flow.jobID == nil && takesHarderThinking?() == true
             if snip != nil {
                 request.snipWords = flow.snipWords
@@ -429,6 +435,11 @@ extension AskCoordinator {
                 request.elements = []
                 Log.ask.notice("Follow-up about the last answer, not the screen: asking without the screenshot")
             }
+            // "/shorter" alone, or an answer to Socrates: about the chat, not the screen.
+            if let skill = request.skill, skill.onLast || skill.lasts, !history.isEmpty, !ScreenNeed.followUpNeedsScreen(question) {
+                request.screenshotJPEG = Data()
+                request.elements = []
+            }
             // A follow-up on an unchanged screen: the first question's screenshot, which Ollama
             // has already read, instead of a new one (~1.3 s sooner). Any change: a new one.
             if !queued, snip == nil, !history.isEmpty, !request.screenshotJPEG.isEmpty {
@@ -470,7 +481,7 @@ extension AskCoordinator {
             var extractor = StreamingSpeechExtractor()
             var sentences = SentenceSplitter()
             var codeFilter = CodeFenceFilter()  // code is shown, never read aloud
-            var spokenSoFar = ""
+            var spokenSoFar = "", said = ""
             var isFirstSentence = true
             // Explanations shouldn't open with "The highlighted text refers to…".
             let tidy: (String) -> String = { explaining ? ExplanationCleaner.clean($0) : $0 }
@@ -503,7 +514,15 @@ extension AskCoordinator {
                 } else if !lookingUp, text.contains("\"speech\"") {
                     lookingUp = true  // no subject before the explanation: nothing to look up
                 }
-                let newSpeech = extractor.feed(chunk)
+                var newSpeech = extractor.feed(chunk), isWhole = false
+                if let skill = request.skill, skill.asksOne {
+                    if let whole = skill.ended(said + newSpeech) {  // asked its one question: the rest isn't waited for
+                        newSpeech = String(whole.dropFirst(said.count))
+                        text = (try? JSONSerialization.data(withJSONObject: ["speech": whole, "pointers": [Any]()])).map { String(decoding: $0, as: UTF8.self) } ?? text
+                        isWhole = true
+                    }
+                    said += newSpeech
+                }
                 if case .background(let jobID) = run.destination {
                     backgroundJobs?.append(chunk, speech: newSpeech, to: jobID)
                 } else if !newSpeech.isEmpty, !Task.isCancelled {
@@ -518,6 +537,7 @@ extension AskCoordinator {
                         spokeAnything = true
                     }
                 }
+                if isWhole { break }
             }
             if case .foreground = run.destination, speak, !Task.isCancelled {
                 for sentence in sentences.feed(codeFilter.flush()) {
@@ -538,6 +558,7 @@ extension AskCoordinator {
                 return
             }
             reply = text
+            request.skill = nil  // for this answer only: kept with the question, it would colour the next ones
             let firstChunk = firstChunkAt.map { String(describing: $0 - releasedAt) } ?? "none"
             Log.ask.notice("""
                 Reply: first chunk \(firstChunk, privacy: .public) after release, complete after \

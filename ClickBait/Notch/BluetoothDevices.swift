@@ -135,7 +135,7 @@ struct WiFiState: Equatable {
     var words: String {
         guard on else { return "Off" }
         guard let signal else { return "On, not connected" }
-        return "\(signal >= -60 ? "Strong" : signal >= -70 ? "Good" : "Weak") signal" + (speed > 0 ? " · \(speed) Mbps" : "")
+        return "Connected · \(signal >= -60 ? "strong" : signal >= -70 ? "good" : "weak") signal" + (speed > 0 ? " · \(speed) Mbps" : "")
     }
 }
 
@@ -174,7 +174,8 @@ struct DevicesPage: View {
             }
             .accessibilityElement(children: .combine)
             Spacer()
-            Button("Choose network…") {
+            // Connected, "Choose network…" read as if it wasn't (user's report, 2027-01-02).
+            Button(wifi.signal == nil ? "Choose network…" : "Change network…") {
                 if let page = URL(string: "x-apple.systempreferences:com.apple.wifi-settings-extension") { NSWorkspace.shared.open(page) }
             }
             .buttonStyle(PaperButtonStyle(compact: true))

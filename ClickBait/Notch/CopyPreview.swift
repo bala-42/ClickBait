@@ -256,11 +256,12 @@ struct CopyMorphView: View, Animatable {
 struct CopyOutline: Shape {
     let rect: CGRect
     let open: CGFloat
+    var corner: CGFloat = 12
     /// Points round each corner; the card's sides are the straight lines between.
     private static let points = 24
 
     func path(in _: CGRect) -> Path {
-        let half = CGSize(width: rect.width / 2, height: rect.height / 2), corner = min(12, half.width, half.height)
+        let half = CGSize(width: rect.width / 2, height: rect.height / 2), corner = min(corner, half.width, half.height)
         let card = CopyMorphView.ramp(open, 0, 0.35), tip = CompanionTriangle.size / 3.squareRoot() - EquilateralTriangle.cornerRadius
         var path = Path()
         path.addLines((0..<4 * Self.points).map { index in

@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// files from Finder or VS Code, Mail attachments, Photos, an image from a web page or Google
 /// Images, the screenshot thumbnail, text. Many apps don't drag a file at all: they promise
 /// one, or hand over image data or a web link. Each becomes a real file in ClickBait's shelf
-/// folder. A link with nothing else is kept as a link, or downloaded with Internet Mode on (🌐).
+/// folder. A link with nothing else is kept as a link, or a file downloaded with Internet Mode on (🌐).
 /// What happened is said in the companion's pill.
 @MainActor
 enum ShelfDrop {
@@ -30,7 +30,7 @@ enum ShelfDrop {
     }()
 
     /// Tests have their own: emptying this would take what's on the user's shelf.
-    nonisolated private static let place = NSClassFromString("XCTestCase") == nil
+    nonisolated static let place = NSClassFromString("XCTestCase") == nil
         ? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "ClickBait/Shelf", directoryHint: .isDirectory)
         : FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-shelf", directoryHint: .isDirectory)
 
@@ -243,8 +243,8 @@ enum ShelfDrop {
         }
         if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier),
            let link = try? await webURL(from: provider), let scheme = link.scheme?.lowercased(), scheme == "https" || scheme == "http" {
-            // Kept as a link, which opens in the browser; with Internet Mode on, what it leads to.
-            if internetOn(), let file = try? await download(link) { return file }
+            // Kept as a link, with Save page on its tile; with Internet Mode on, a file it plainly leads to. Never the page by itself.
+            if internetOn(), PageSaver.isFile(link), let file = try? await download(link) { return file }
             return try bookmark(link, named: provider.suggestedName)
         }
         if let text = await plainText(from: provider), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -350,17 +350,14 @@ enum ShelfDrop {
     }
 
     private static func download(_ link: URL) async throws -> URL {
-        let session = URLSession(configuration: .ephemeral)
-        let (temporary, response) = try await session.download(from: link)
-        let name = response.suggestedFilename ?? link.lastPathComponent
+        guard case .file(let temporary, let name) = try await PageVisit(mayGoOn: internetOn).download(link) else { throw Refusal(message: "couldn't add that") }
         let target = unique(name.isEmpty ? "download" : name)
         try FileManager.default.moveItem(at: temporary, to: target)
         return target
     }
 
     /// A free name in the shelf folder: "photo.jpg", then "photo 2.jpg"…
-    nonisolated private static func unique(_ name: String) -> URL {
-        let folder = place
+    nonisolated static func unique(_ name: String, in folder: URL = place) -> URL {
         let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
         var candidate = folder.appending(path: name)
         var n = 2

@@ -256,6 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The notch's Ask is its own conversation, kept like the shelf (`NotchChat`); the
         // overlay chats (⌃⌥, ⌥⌘) are separate and never touch it.
         notchChat.brain = { [weak self] in self?.settings.ollamaModel ?? "" }
+        SkillStore.shared.brain = { [weak self] in self?.settings.ollamaModel ?? "" }
         notchChat.pictureBrain = { [weak self] in
             guard let self, let installed = await OllamaSetup.installedModels() else { return nil }
             return Brain.forPictures(chosen: settings.ollamaModel, installed: installed)
@@ -396,6 +397,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Drops on the notch's shelf say how they went in the companion's pill.
         ShelfDrop.say = { [weak self] text, tone in self?.overlay.showJobResult(text, tone: tone, force: true) }
         ShelfDrop.offerPeek = { [weak self] archive in self?.offerPeek(archive) }
+        PageSaver.shared.ask = { [weak self] question, done in
+            guard let self else { return done(false) }
+            confirm.show(question, at: overlay.companionTopLeft, confirm: "yes", cancel: "no", hint: nil, tone: .idle, answer: done)
+        }
         agents.onNotice = { [weak self] notice in self?.showAgentNotice(notice) }
         wireGallery()
         ClipboardHistory.shared.start()
@@ -429,6 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         ShelfDrop.act = { [weak self] option, choice, files in self?.dropRing.act(option, choice: choice, on: files) }
         dropRing.onDrag = { [weak self] in self?.notch.dragMoved() }
+        dropRing.onDragEnd = { [weak self] in self?.notch.dragEnded() }
         dropRing.start()
         launcher.enabled = { [weak self] in self?.settings.launcher ?? false }
         coordinator.overlayQuietDone = { [weak self] in
@@ -758,10 +764,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             overlay.endGuide()
             chat.openForTyping(logoAt: invokedPoint ?? overlay.companionTriangleCenter)
         }
-        coordinator.onChatFocus = { [weak self] in
-            // Focus first: it re-homes the chat to the app in front and shows it there.
-            self?.chat.focus()
-            self?.chat.untuck()
+        coordinator.onChatFoldAway = { [weak self] in
+            guard let self, chat.isInUse else { return false }
+            closeChat()
+            return true
         }
         // The chat stays up across apps until it's closed with ✕ or Esc (user's ask,
         // 2026-10-25): it used to hide while another app was in front. It goes along with the
@@ -843,16 +849,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return true
         }
         chat.companionPoint = { [weak self] in self?.overlay.companionTriangleCenter ?? NSEvent.mouseLocation }
-        chat.model.onSend = { [weak self] text in
+        chat.companion = .init(leave: { [weak self] in self?.overlay.becomeChat() },
+                               spawn: { [weak self] in self?.overlay.spawnCompanion() },
+                               land: { [weak self] in self?.overlay.setRingOpen(false, from: $0) })
+        chat.model.onSend = { [weak self] text, use in
             guard let self else { return }
             // Your bubble at once and the dots under it, the chat staying where it is, as Lookup's
             // does (user's ask, 2026-12-27): it used to tuck away until the answer came.
-            chat.model.addUser(text)
+            chat.model.addUser(text, use: use)
             chat.model.isBusy = true
             SoundCues.play(.sent)
-            guard coordinator.sendTyped(text) else {  // refused without a word: yours to send again
+            guard coordinator.sendTyped(text, with: use) else {  // refused without a word: yours to send again
                 chat.model.messages.removeLast()
-                chat.model.draft = text
+                chat.model.draft = (use.flatMap { $0.typed ? "/\($0.name) " : nil } ?? "") + (use?.onLast == true ? "" : text)
                 chat.model.isBusy = false
                 return
             }
@@ -862,6 +871,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             overlay.endGuide()
             coordinator.newChat()
             chat.model.messages = []
+            chat.model.skill = nil
             chat.model.doing = nil
             chat.model.isBusy = false
         }
@@ -872,12 +882,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let asked = chat.model.messages.filter { $0.role == .user }.map(\.text)
             guard let question = asked.last(where: WebLookup.hasSubject) ?? asked.last else { return }
             if !settings.internet.isOn { settings.internet.toggle() }
-            chat.model.onSend?(WebLookup.explicitlyAsks(question) ? question : "Look up: \(question)")
+            chat.model.onSend?(WebLookup.explicitlyAsks(question) ? question : "Look up: \(question)", nil)
         }
         coordinator.takesHarderThinking = { [weak self] in
             guard let self, chat.isOpen, chat.model.thinksHarder else { return false }
             chat.model.thinksHarder = false
             return true
+        }
+        coordinator.lastingSkill = { [weak self] in self?.chat.isOpen == true ? self?.chat.model.skill : nil }
+        coordinator.markSkill = { [weak self] use in
+            guard let self else { return use }
+            chat.model.doing = use.checking
+            return await chat.model.mark(use)
         }
         coordinator.isChatShowing = { [weak self] in self?.chat.isShowing ?? false }
         coordinator.onChatDoing = { [weak self] in self?.chat.model.doing = $0 }
@@ -898,7 +914,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             overlay.endGuide()
             // Typed: its bubble is there already.
-            if let last = chat.model.messages.last, last.role == .user, last.text == message {} else { chat.model.addUser(message) }
+            if let last = chat.model.messages.last, last.role == .user, last.text == message || last.tag != nil {} else { chat.model.addUser(message) }
             chat.model.isBusy = true
         }
         confirm.onAnswer = { [weak self] yes in self?.coordinator.answerConfirmation(yes) }
@@ -1097,7 +1113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if !pillSays {
                     chat.untuck()
                 } else if chat.isTucked || !pointers.isEmpty {
-                    chat.park()  // kept in the conversation; a double tap brings it back
+                    chat.park()  // kept in the conversation; a long answer brings it back
                 }
             }
             // The answer is in: the chat waits no longer, open or parked out of sight (a pointing
