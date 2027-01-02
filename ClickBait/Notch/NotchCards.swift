@@ -595,7 +595,8 @@ struct JobFront: View {
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 12) {
+                    // The space is above each message and part of it: scrolled to, a question keeps it, not cut by the card's edge.
+                    VStack(spacing: 0) {
                         ForEach(Array(thread.enumerated()), id: \.offset) { index, message in
                             Group {
                                 if let steps = entry.walkthrough, isDone, index == thread.count - 1 {
@@ -610,14 +611,15 @@ struct JobFront: View {
                                     }
                                 }
                             }
+                            .padding(.top, 12)
                             .id(index)
                         }
-                        if entry.job.isWorking { working }
-                        if isDone, !entry.madeFiles.isEmpty { made }
-                        if isDone, takesFollowUps { suggestions }
+                        if entry.job.isWorking { working.padding(.top, 12) }
+                        if isDone, !entry.madeFiles.isEmpty { made.padding(.top, 12) }
+                        if isDone, takesFollowUps { suggestions.padding(.top, 12) }
                     }
                     .padding(.horizontal, DeckLayout.page.leading)
-                    .padding(.vertical, 12)
+                    .padding(.bottom, 12)
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 // The latest question at the top: a long reply is read from its start.

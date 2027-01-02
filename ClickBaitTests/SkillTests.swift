@@ -300,4 +300,39 @@ struct ChatScrollTests {
         try await settle()
         #expect(abs(y - 780) < 2, "something new is shown: \(y)")
     }
+
+    /// A job's card opens with the whole question in view, and its space above (user's report, 2027-01-02: "scrolled up a bit").
+    @Test func aJobsCardOpensWithItsQuestionWhole() async throws {
+        let long = String(repeating: "The settings file is missing, so the app has no address to connect to. ", count: 14)
+        func entry(_ question: String, chat: [ChatModel.Message]) -> BackgroundJobs.Entry {
+            var entry = BackgroundJobs.Entry(job: BackgroundJob(question: question, kind: .answer, homeBundleID: nil, homePID: nil, conversation: Conversation()))
+            entry.chatMessages = chat
+            return entry
+        }
+        var done = entry("Why is this red?", chat: [])
+        done.job.complete(answer: long, conversation: Conversation())
+        let again = entry("How do I make one?", chat: [.init(role: .user, text: "Why is this red?"), .init(role: .assistant, text: long), .init(role: .user, text: "How do I make one?")])
+        for (name, entry) in [("done", done), ("asked-again", again)] {
+            let card = JobFront(entry: entry, onGo: {}, onRemove: {}, onAsk: { _ in }, onSeen: {}, onEditing: { _ in })
+            let host = NSHostingView(rootView: card.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.gray))
+            // The notch opens around it.
+            let window = NSWindow(contentRect: CGRect(x: -10_000, y: 0, width: 640, height: 120), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.orderFrontRegardless()
+            defer { window.close() }
+            for height in stride(from: 120.0, through: 340, by: 20) {
+                window.setContentSize(CGSize(width: 640, height: height))
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            try await Task.sleep(for: .milliseconds(400))
+            func find(_ view: NSView) -> NSScrollView? { view as? NSScrollView ?? view.subviews.lazy.compactMap(find).first }
+            let scroll = try #require(find(host)), y = scroll.contentView.bounds.minY, end = (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height
+            print("JOBCARD \(name) y \(y) end \(end) insets \(scroll.contentInsets)")
+            let picture = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: picture)
+            try picture.representation(using: .png, properties: [:])?.write(to: FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch/job-opens-\(name).png"))
+            if name == "done" { #expect(y <= 0, "scrolled up by \(y)") }
+        }
+    }
 }
