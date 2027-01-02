@@ -1,9 +1,7 @@
 import Foundation
 
-/// How far the edge of the thing at a part's point is, in each direction, so a parts tour
-/// can stop the triangle's tip at the thing's edge instead of on top of it (user's request,
-/// 2026-10-06). The shape comes from Apple Vision on the device (`OutlineFinder`); this is
-/// the geometry: how far its edge is in each direction, and toward any direction.
+/// How far a pointed-at thing's edge is from its point, in each direction, so the
+/// triangle's tip stops at the edge instead of on top of it.
 public struct PartOutline: Equatable, Sendable {
     public static let directions = 16
 
@@ -33,27 +31,5 @@ public struct PartOutline: Equatable, Sendable {
         let upper = (lower + 1) % Self.directions
         let fraction = position - Double(Int(position))
         return radii[lower] * (1 - fraction) + radii[upper] * fraction
-    }
-
-    public func scaled(by factor: Double) -> PartOutline {
-        PartOutline(radii: radii.map { $0 * factor })
-    }
-
-    /// The outline of the shape `inside` (one flag per pixel, rows top to bottom) as seen
-    /// from `seed`, with radii in those pixels: each direction's distance to where the shape ends.
-    public static func from(mask inside: [Bool], width: Int, height: Int, seed: Point) -> PartOutline {
-        let radii = (0..<directions).map { direction -> Double in
-            let angle = Double(direction) * 2 * .pi / Double(directions)
-            let dx = cos(angle), dy = -sin(angle)  // image rows run downward
-            var distance = 0.0
-            while true {
-                let next = distance + 0.5
-                let x = Int((seed.x + dx * next).rounded(.down)), y = Int((seed.y + dy * next).rounded(.down))
-                guard x >= 0, y >= 0, x < width, y < height, inside[y * width + x] else { break }
-                distance = next
-            }
-            return distance
-        }
-        return PartOutline(radii: radii)
     }
 }

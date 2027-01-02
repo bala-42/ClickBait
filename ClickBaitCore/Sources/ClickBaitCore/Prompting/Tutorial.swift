@@ -288,7 +288,7 @@ public struct TutorialPlan: Equatable, Sendable {
                         #"\s*\b(?:element|id)\s+#?\d+\b"#] {                              // element 7
             text = text.replacingOccurrences(of: pattern, with: "", options: [.regularExpression, .caseInsensitive])
         }
-        text = CoordinateScrubber.scrub(text).text
+        text = CoordinateScrubber.scrub(text)
         // `button "Share"` / `menu item "Clear History…"` → the name alone.
         text = text.replacingOccurrences(
             of: #"\b(?:button|menu item|menu|pop-up menu|checkbox|radio button|text field|tab|link|row)\s+["“]([^"”]+)["”]"#,

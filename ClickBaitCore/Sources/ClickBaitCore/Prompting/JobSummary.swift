@@ -5,7 +5,7 @@ public enum JobSummary {
     public static let maxLength = 140
 
     public static func make(from answer: String) -> String {
-        let prose = CoordinateScrubber.scrub(MessageFormat.spokenText(answer)).text
+        let prose = CoordinateScrubber.scrub(MessageFormat.spokenText(answer))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prose.isEmpty else { return "Done." }
 
@@ -29,7 +29,7 @@ public enum JobSummary {
     /// a word, ending "…". "Done." when there are no words.
     public static func headline(from answer: String) -> String {
         // A pill is plain text: no markdown marks.
-        let prose = CoordinateScrubber.scrub(MessageFormat.spokenText(answer)).text
+        let prose = CoordinateScrubber.scrub(MessageFormat.spokenText(answer))
             .replacingOccurrences(of: "`", with: "").replacingOccurrences(of: "**", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prose.isEmpty else { return "Done." }
@@ -58,7 +58,7 @@ public enum JobSummary {
     /// `stage`: what the job is doing before its answer starts (`JobStage`), instead of the
     /// plain "working on it…" (C6, 2026-10-20).
     public static func liveLine(from speech: String, stage: JobStage? = nil) -> String {
-        let prose = CoordinateScrubber.scrub(MessageFormat.spokenText(speech)).text
+        let prose = CoordinateScrubber.scrub(MessageFormat.spokenText(speech))
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prose.isEmpty else { return stage?.text ?? "working on it…" }
         var splitter = SentenceSplitter()

@@ -88,7 +88,8 @@ public enum WebSourcePicker {
 
 /// Requests for each source (endpoints checked 2026-10-10; no keys anywhere).
 public enum WebRequests {
-    public static let userAgent = WikipediaClient.userAgent
+    /// Wikimedia asks API clients to name themselves and a way to reach them.
+    public static let userAgent = "ClickBait/0.1 (https://github.com/bala-42/ClickBait)"
     public static let searxngBase = URL(string: "http://127.0.0.1:8888")!
 
     static func url(_ base: String, _ items: [(String, String)]) -> URL? {

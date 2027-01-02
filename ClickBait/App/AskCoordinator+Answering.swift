@@ -13,18 +13,6 @@ extension AskCoordinator {
         var closeUp: EncodedScreenshot
         var context: Data?
         var view: SnipView?
-        var text: Task<[TextBox], Never>?
-        /// The separate things in the close-up, found on this Mac, for the tour to point at.
-        var objects: Task<[FoundObject], Never>?
-        /// What the snip shows, looked up on Wikipedia once the reply names its subject
-        /// (`startLookup`), for naming the marks. Nil with lookups off.
-        var reference: Task<WikiReference?, Never>?
-        /// Brought back from the dock ("go there!"): the screen may have changed since, so a
-        /// tour first checks the snipped area still looks the same.
-        var returnedFromBackground = false
-        /// A tour placed while the snip was in the dock: "show me the parts" plays it without
-        /// asking the model again (`playReadyTour`).
-        var readyTour: [ScreenPointer]?
     }
 
 
@@ -63,6 +51,8 @@ extension AskCoordinator {
         let releasedAt = startedAt
         if !queued { answerStartedAt = startedAt }
         var spokeAnything = false
+        // "write a poem and read it aloud": the whole answer, once it's here (`ReadAloud`).
+        let reads = snip == nil && typedSkill == nil && ReadAloud.ask(in: question) != nil
         guard let provider = flow.provider else {
             report("No model is set up for this question.", for: flow)
             return
@@ -300,7 +290,7 @@ extension AskCoordinator {
             return
         }
         // Internet Mode (🌐): online only when the user's words ask (spec decision 3), never
-        // for snips (their subject lookup is separate) or pointing. Starts now, alongside the
+        // for snips or pointing. Starts now, alongside the
         // screenshot's encoding.
         let lookupReason = snip == nil && !question.isEmpty && !ImpliedPointer.isLocating(question)
             ? WebLookup.reason(for: question, selectedText: selectedText) : nil
@@ -338,14 +328,11 @@ extension AskCoordinator {
             }
             if let snip, history.isEmpty {
                 let pending = flow.pendingSnipView
-                let memory = SnipMemory(kind: snip, closeUp: screenshot, context: snipContext,
-                                        view: pending?.view, text: pending?.text, objects: pending?.objects)
+                let memory = SnipMemory(kind: snip, closeUp: screenshot, context: snipContext, view: pending)
                 flow.pendingSnipView = nil
                 if flow.jobID == nil {
-                    snipMemory?.objects?.cancel()
                     snipMemory = memory
                 } else {  // sent away: the foreground's memory is the next question's
-                    flow.snipMemory?.objects?.cancel()
                     flow.snipMemory = memory
                 }
             }
@@ -375,6 +362,7 @@ extension AskCoordinator {
             if flow.jobID != nil { flow.modelTurn.sendToBackground() }
             request.turn = flow.modelTurn
             request.detailed = nextTypedIsDetailed
+            request.readsAloud = reads
             nextTypedIsDetailed = false
             if let typedSkill { request.skill = typedSkill }
             else if snip == nil, !queued, !history.isEmpty, let on = lastingSkill?(),
@@ -389,7 +377,6 @@ extension AskCoordinator {
             }
             if request.codeAnswer { Log.ask.notice("Code question: answering in Markdown") }
             request.remembered = await MemoryStore.shared.block(for: question)
-            request.askSubject = snip != nil && history.isEmpty && settings.internet.isOn
             if let lookup {
                 // What the lookup found within its ~4 s; a question not about the screen is
                 // then answered text-only (faster).
@@ -502,18 +489,9 @@ extension AskCoordinator {
             if backgroundJobs?.entries.contains(where: { $0.job.isWorking && $0.id != flow.jobID }) == true {
                 Log.ask.notice("Foreground answer submitted while Ollama is serving a background capsule; Ollama will queue it")
             }
-            // A first snip explanation opens with its subject: with lookups on, it's looked up
-            // while the rest streams, ready for naming the marks after the answer.
-            var lookingUp = !request.askSubject
             for try await chunk in answerProvider.stream(request) {
                 if firstChunkAt == nil { firstChunkAt = .now }
                 text += chunk
-                if !lookingUp, case .foreground = run.destination, let subject = StreamingSubject.subject(in: text) {
-                    lookingUp = true
-                    startLookup(subject)
-                } else if !lookingUp, text.contains("\"speech\"") {
-                    lookingUp = true  // no subject before the explanation: nothing to look up
-                }
                 var newSpeech = extractor.feed(chunk), isWhole = false
                 if let skill = request.skill, skill.asksOne {
                     if let whole = skill.ended(said + newSpeech) {  // asked its one question: the rest isn't waited for
@@ -531,7 +509,7 @@ extension AskCoordinator {
                         lastPartial = .now
                         onPartialAnswer?(CoordinateScrubber.partial(tidy(spokenSoFar)))
                     }
-                    for sentence in sentences.feed(codeFilter.feed(newSpeech)) where speak {
+                    for sentence in sentences.feed(codeFilter.feed(newSpeech)) where speak && !reads {
                         speaker.speak(isFirstSentence ? tidy(sentence) : sentence)
                         isFirstSentence = false
                         spokeAnything = true
@@ -539,14 +517,14 @@ extension AskCoordinator {
                 }
                 if isWhole { break }
             }
-            if case .foreground = run.destination, speak, !Task.isCancelled {
+            if case .foreground = run.destination, speak, !reads, !Task.isCancelled {
                 for sentence in sentences.feed(codeFilter.flush()) {
                     speaker.speak(isFirstSentence ? tidy(sentence) : sentence)
                     isFirstSentence = false
                     spokeAnything = true
                 }
             }
-            if case .foreground = run.destination, speak, !Task.isCancelled, let rest = sentences.flush() {
+            if case .foreground = run.destination, speak, !reads, !Task.isCancelled, let rest = sentences.flush() {
                 speaker.speak(isFirstSentence ? tidy(rest) : rest)
                 spokeAnything = true
             }
@@ -558,6 +536,7 @@ extension AskCoordinator {
                 return
             }
             reply = text
+            request.readsAloud = false
             request.skill = nil  // for this answer only: kept with the question, it would colour the next ones
             let firstChunk = firstChunkAt.map { String(describing: $0 - releasedAt) } ?? "none"
             Log.ask.notice("""
@@ -598,51 +577,10 @@ extension AskCoordinator {
             if explaining { parsed.response.speech = ExplanationCleaner.limited(ExplanationCleaner.clean(parsed.response.speech)) }
             run.conversation.append(user: Prompt.userText(for: request), assistantSpeech: parsed.response.speech,
                                     code: parsed.response.code, language: parsed.response.language)
-            var finalText = parsed.response.displayText + (webCredit.map { "\n\n" + $0 } ?? "")
-            // A snip in the dock places its tour there too: it waits for "show me the parts".
-            var tourReady = false
-            var hasSnipParts = false
-            if snip != nil, let memory = run.snipMemory, let view = memory.view {
-                var named = parsed.response.parts + parsed.response.pointers
-                // Foreground snips already get a focused parts-only second look when the
-                // explanation omits names. Do the same after auto-peeling; otherwise the
-                // dock answer has no tour to offer even when the close-up has clear parts.
-                if named.isEmpty, history.isEmpty {
-                    var partsRequest = AskRequest(question: parsed.response.speech, screenshotJPEG: memory.closeUp.jpeg,
-                                                  screenshotWidth: memory.closeUp.width, screenshotHeight: memory.closeUp.height,
-                                                  context: request.context)
-                    partsRequest.listParts = true
-                    partsRequest.snipMarked = view.marked
-                    partsRequest.snipWords = request.snipWords
-                    let start = ContinuousClock.now
-                    if let reply = await Self.reply(from: provider, to: partsRequest,
-                                                    within: ProviderOperation.labelTourParts.timeout), !Task.isCancelled {
-                        named = ResponseParser.parse(reply, imageWidth: memory.closeUp.width, imageHeight: memory.closeUp.height,
-                                                     scale: provider.coordinateScale).response.parts
-                        Log.ask.notice("Parts: background second look found \(named.count, privacy: .public) names in \(String(describing: ContinuousClock.now - start), privacy: .public)")
-                    } else {
-                        Log.ask.notice("Parts: background second look unavailable")
-                    }
-                }
-                hasSnipParts = !named.isEmpty
-                if hasSnipParts, await !isLabelled(named, memory: memory, view: view), !Task.isCancelled {
-                    let placed = await placeTour(named, explanation: parsed.response.speech, memory: memory, view: view,
-                                                 provider: provider)
-                    if !placed.tour.isEmpty, !Task.isCancelled {
-                        var ready = memory
-                        ready.readyTour = placed.tour
-                        backgroundJobs?.setSnipMemory(ready, for: jobID)
-                        if let credit = placed.credit { finalText += "\n\n" + credit }
-                        tourReady = true
-                    }
-                }
-            }
+            let finalText = parsed.response.displayText + (webCredit.map { "\n\n" + $0 } ?? "")
             guard !Task.isCancelled else { return }
             settleChat(of: run, finalText: finalText)
             backgroundJobs?.setChatMessages(run.chatMessages, for: jobID)
-            if tourReady || (snip != nil && history.isEmpty && hasSnipParts) {
-                backgroundJobs?.setLeadingSuggestion(PeelRule.suggestedPartsPrompt, for: jobID)
-            }
             backgroundJobs?.complete(jobID, answer: finalText, conversation: run.conversation)
             return
         }
@@ -650,7 +588,7 @@ extension AskCoordinator {
         var parsed = ResponseParser.parse(reply, imageWidth: screenshot.width, imageHeight: screenshot.height, elements: listed,
                                          scale: provider.coordinateScale)
         if explaining { parsed.response.speech = ExplanationCleaner.limited(ExplanationCleaner.clean(parsed.response.speech)) }
-        // From here a peeled snip keeps its explanation and skips the tour.
+        // From here a peeled snip keeps its explanation.
         run.explanation = parsed.response.displayText
         let userText = Prompt.userText(for: request), speech = parsed.response.speech
         let code = parsed.response.code, language = parsed.response.language
@@ -658,9 +596,6 @@ extension AskCoordinator {
         if snip != nil { flow.phase = .explained }
         // An ⌥⌘ explanation is about the text or area, never about where to click (and a
         // snip's close-up has no screen coordinates anyway).
-        // A snip's "where is X?" may come back as pointers: treat them as parts (they're in
-        // the close-up's pixels, not the screen's).
-        let snipPointers = snip != nil ? parsed.response.pointers : []
         if explaining, !parsed.response.pointers.isEmpty {
             Log.ask.notice("Explain: ignoring \(parsed.response.pointers.count, privacy: .public) pointer(s) the model added")
             parsed.response.pointers = []
@@ -718,7 +653,9 @@ extension AskCoordinator {
         }
         guard !Task.isCancelled else { return }
         // No streamed "speech" field (e.g. plain-text fallback): speak the parsed answer.
-        if speak, !spokeAnything {
+        if reads {
+            if case .foreground = run.destination { readAloud(parsed.response.speech) }
+        } else if speak, !spokeAnything {
             var sentences = SentenceSplitter()
             sentences.feed(MessageFormat.spokenText(parsed.response.speech)).forEach { speaker.speak($0) }
             sentences.flush().map { speaker.speak($0) }
@@ -734,21 +671,6 @@ extension AskCoordinator {
         // The answer lives in the chat bubble now; the companion goes back to its arrowhead.
         if state == .thinking || state == .speaking { state = .idle }
         if snip == nil { flow.phase = .explained }  // an answer stays peelable until here
-        // Snips: tour the named parts of what was marked — but only when the names aren't
-        // already printed in the image (then a tour adds nothing). Where they are is worked
-        // out after the answer is shown (`PartPlacer`): on things found on this Mac where it
-        // can, else the model's own guesses, so every pill is marked approximate: "~ jupiter".
-        var named: [Pointer] = []
-        var needsPartsLook = false
-        if snip != nil, let memory = snipMemory, let view = memory.view {
-            let candidates = parsed.response.parts + snipPointers
-            let labelled = await isLabelled(candidates, memory: memory, view: view)
-            guard !Task.isCancelled, answerFlowID == answerID else { return }
-            // Nothing named at all in a first explanation: a focused second look follows.
-            needsPartsLook = !labelled && candidates.isEmpty && history.isEmpty
-            if !labelled { named = candidates }
-            run.expectsTour = !named.isEmpty || needsPartsLook
-        }
         // A reply a pill can say ("Yep, it's on!") opens no chat: the companion says it.
         // Web answers always go to the chat, where their sources can show (spec decision 11).
         // A fact answered from memory alone, Internet Mode off or not asked: offered, as Lookup does.
@@ -762,53 +684,7 @@ extension AskCoordinator {
         onAnswer?(parsed.response, pointers)
         if let webNote { onChatSource?(webNote) }
         if offersLookUp || !webPages.isEmpty { onChatWeb?(webPages, offersLookUp) }
-        // A snip stays red and spinning until its parts are pointed at; with nothing more to
-        // look for, it ends here.
-        if snip != nil, named.isEmpty, !needsPartsLook { onSnipAnswering?(false) }
-
-        // Place the named parts and tour them, while the user reads. An explanation that came
-        // back without parts (a 7B model often forgets them while writing) is asked once
-        // more, just for the parts, first.
-        if !named.isEmpty || needsPartsLook, let memory = snipMemory, let view = memory.view, let provider = self.provider {
-            defer { if answerFlowID == answerID { onSnipAnswering?(false) } }
-            finishAnswering(answerID)
-            beginRefining(answerID)
-            defer { finishRefining(answerID) }
-            if needsPartsLook {
-                flow.phase = .partsLook
-                var partsRequest = AskRequest(question: parsed.response.speech, screenshotJPEG: memory.closeUp.jpeg,
-                                              screenshotWidth: memory.closeUp.width, screenshotHeight: memory.closeUp.height,
-                                              context: context)
-                partsRequest.listParts = true
-                let start = ContinuousClock.now
-                guard let reply = await Self.reply(from: provider, to: partsRequest,
-                                                   within: ProviderOperation.labelTourParts.timeout), !Task.isCancelled else { return }
-                named = ResponseParser.parse(reply, imageWidth: memory.closeUp.width, imageHeight: memory.closeUp.height,
-                                             scale: provider.coordinateScale).response.parts
-                Log.ask.notice("""
-                    Parts look: \(named.count, privacy: .public) named (\(String(describing: ContinuousClock.now - start), privacy: .public)) \
-                    in a \(memory.closeUp.width, privacy: .public)×\(memory.closeUp.height, privacy: .public) close-up, marked \
-                    \(Int(view.marked.minX), privacy: .public),\(Int(view.marked.minY), privacy: .public)–\
-                    \(Int(view.marked.maxX), privacy: .public),\(Int(view.marked.maxY), privacy: .public), scale \
-                    \(String(describing: provider.coordinateScale), privacy: .public)
-                    """)
-            }
-            flow.phase = .tourPrep
-            let placed = await placeTour(named, explanation: parsed.response.speech, memory: memory, view: view,
-                                         provider: provider)
-            if let credit = placed.credit { onChatSource?(credit) }
-            let tour = placed.tour
-            guard !tour.isEmpty, !Task.isCancelled, answerFlowID == answerID else { return }
-            if memory.returnedFromBackground, await !stillShows(view) {
-                guard !Task.isCancelled, answerFlowID == answerID else { return }
-                Log.ask.notice("Parts: the snipped area has changed since it was sent away; no tour")
-                onQuickEnding?(PeelRule.movedPill, .capture, true)
-                return
-            }
-            guard !Task.isCancelled, answerFlowID == answerID else { return }
-            flow.phase = .tour
-            onTour?(tour)
-        }
+        if snip != nil { onSnipAnswering?(false) }
 
         // Pointers no accessibility element backs up: the triangle is already on its
         // way to the rough spot; take a sharp, zoomed-in look and nudge it if needed.
@@ -832,39 +708,6 @@ extension AskCoordinator {
             Log.ask.notice("Close-up: withdrew \(pointers.count - kept.count, privacy: .public) pointer(s) that matched nothing on screen")
         }
         onPointersRefined?(kept)
-    }
-
-    /// Whether a tour of these parts adds nothing: the snip is mostly text (a paragraph,
-    /// code), or the names are already printed in it. Only unlabelled figures, diagrams,
-    /// drawings and charts get a tour.
-    func isLabelled(_ candidates: [Pointer], memory: SnipMemory, view: SnipView) async -> Bool {
-        var text: [TextBox] = []
-        if let reading = memory.text { text = await TextReader.read(reading, within: .milliseconds(1500)) }
-        let printed = PartsMatcher.match(parts: candidates, speech: "", text: text).verified
-        let share = await PartPlacer.colourfulShare(of: view)
-        let mostlyText = PartsTour.isMostlyText(text, marked: view.marked, colourfulShare: share)
-        let labelled = mostlyText || (!printed.isEmpty && printed.count * 2 >= max(candidates.count, 1))
-        Log.ask.notice("""
-            Parts: \(candidates.count, privacy: .public) named, \(printed.count, privacy: .public) printed in the image \
-            (\(mostlyText ? "text, no tour" : labelled ? "labelled, no tour" : "unlabelled", privacy: .public))
-            """)
-        return labelled
-    }
-
-    /// Where the named parts are (`PartPlacer`) and the tour through them on screen. The
-    /// credit line when Wikipedia helped name them. Empty when nothing could be placed.
-    func placeTour(_ named: [Pointer], explanation: String, memory: SnipMemory, view: SnipView,
-                           provider: any LLMProvider) async -> (tour: [ScreenPointer], credit: String?) {
-        let placing = ContinuousClock.now
-        let objects = await memory.objects?.value ?? []
-        let reference = await memory.reference?.value
-        let placement = await PartPlacer.place(named, explanation: explanation, view: view, objects: objects,
-                                               reference: reference, provider: provider)
-        let credit = placement.usedReference ? reference?.credit : nil
-        guard !placement.stops.isEmpty, !Task.isCancelled else { return ([], credit) }
-        let tour = await Self.tourPointers(placement.stops, outlines: placement.outlines, in: view)
-        Log.ask.notice("Parts: tour of \(tour.count, privacy: .public) stop(s) by \(placement.method, privacy: .public) starts \(String(describing: ContinuousClock.now - placing), privacy: .public) after the explanation")
-        return (tour, credit)
     }
 
     enum RefineResult {

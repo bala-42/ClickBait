@@ -43,8 +43,6 @@ struct LiveOllamaTests {
             request.screenshotWidth = w
             request.screenshotHeight = h
             request.snip = .circled
-            // CLICKBAIT_LIVE_SUBJECT=1: as with Wikipedia lookups on (the reply opens with "subject").
-            request.askSubject = ProcessInfo.processInfo.environment["CLICKBAIT_LIVE_SUBJECT"] != nil
             print("LIVE size \(w)x\(h)")
         }
         if ProcessInfo.processInfo.environment["CLICKBAIT_LIVE_TUTORIAL"] != nil {
@@ -64,11 +62,6 @@ struct LiveOllamaTests {
         }
         if let menus = ProcessInfo.processInfo.environment["CLICKBAIT_LIVE_MENUS"] {
             request.menuOutline = menus.components(separatedBy: "|")  // "History ▸ Clear History…|…"
-        }
-        if let explanation = ProcessInfo.processInfo.environment["CLICKBAIT_LIVE_PARTS"] {
-            // The background "list the parts" look.
-            request.listParts = true
-            request.question = explanation
         }
         if ProcessInfo.processInfo.environment["CLICKBAIT_LIVE_DIAGRAM"] != nil {
             // A labelled diagram as the close-up (see SyntheticScreen.diagram for positions).

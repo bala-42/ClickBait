@@ -524,7 +524,6 @@ private struct OpenNotch: View {
         case .job(let id):
             if let entry = model.jobs.first(where: { $0.id == id }) {
                 JobFront(entry: entry, onGo: { onCollapse(); model.goToJob(id) }, onRemove: { model.removeJob(id) }, onAsk: { text in
-                    if text == PeelRule.suggestedPartsPrompt { onCollapse() }  // shown on the window it's about
                     model.askJob(id, text)
                 }, onSeen: { model.seenJob(id) }, onEditing: { model.editing = $0 })
                 .id(id)

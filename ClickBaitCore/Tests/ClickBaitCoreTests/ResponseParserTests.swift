@@ -182,3 +182,12 @@ struct CodeFieldTests {
         #expect(parse(#"{"speech": "s"}"#).response.displayText == "s")
     }
 }
+
+struct NullCodeTests {
+    @Test func aReplyWithNullCodeHasNoCode() {
+        let reply = #"{"speech": "A model of the Solar System.", "code": "null", "language": "none"}"#
+        let parsed = ResponseParser.parse(reply, imageWidth: 1280, imageHeight: 800)
+        #expect(parsed.response.speech == "A model of the Solar System.")
+        #expect(parsed.response.code == nil && parsed.response.language == nil)
+    }
+}

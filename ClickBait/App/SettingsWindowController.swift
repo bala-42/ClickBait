@@ -239,9 +239,10 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 8) { CommandsSettingsSection(settings: settings) }.settingsRow()
             }
         case .voice:
-            SettingsGroup("Voice") {
+            SettingsGroup("Speaking") {
                 VStack(alignment: .leading, spacing: 8) { VoiceSettingsSection(settings: settings, speaker: speaker) }.settingsRow()
             }
+            VoiceRows(settings: settings)
         case .microphone:
             SettingsGroup("Input device") {
                 RadioRow("System Default", selected: settings.microphoneUID == nil) { settings.microphoneUID = nil }
@@ -725,46 +726,48 @@ private struct BlocklistEditor: View {
     }
 }
 
-private struct VoiceOption: Identifiable, Sendable {
-    let id: String
-    let title: String
+/// Every voice as a row to click: macOS's own menu, opened from the notch, was the one place a voice
+/// couldn't be picked (user's report, 2027-01-02). "Read it aloud" uses the voice with the switch off too.
+private struct VoiceRows: View {
+    @Bindable var settings: AppSettings
+    /// Asked of macOS once: reading the list on every redraw stuck the main thread for 123 ms.
+    private static let macVoices = Speaker.availableVoices.map {
+        (id: $0.identifier, title: "\($0.name) — \($0.language), \($0.quality.label)")
+    }
+
+    var body: some View {
+        SettingsGroup("Voice") { row("Automatic (best for your language)", nil) }
+        SettingsGroup("Kokoro — natural, English, on this Mac") {
+            ForEach(Array(KokoroVoice.offered.enumerated()), id: \.element.id) { index, voice in
+                if index > 0 { Divider().overlay(SettingsLook.hairline) }
+                row(voice.title, KokoroVoice.prefix + voice.id)
+            }
+        }
+        SettingsGroup("macOS voices") {
+            ForEach(Array(Self.macVoices.enumerated()), id: \.element.id) { index, voice in
+                if index > 0 { Divider().overlay(SettingsLook.hairline) }
+                row(voice.title, voice.id)
+            }
+        }
+    }
+
+    private func row(_ title: String, _ id: String?) -> some View {
+        RadioRow(title, selected: settings.voiceIdentifier == id) { settings.voiceIdentifier = id }
+    }
 }
 
 private struct VoiceSettingsSection: View {
     @Bindable var settings: AppSettings
     let speaker: Speaker
 
-    private let voices = Speaker.availableVoices.map {
-        VoiceOption(id: $0.identifier, title: "\($0.name) — \($0.language), \($0.quality.label)")
-    }
-
-    private nonisolated static func voiceRow(_ voice: VoiceOption) -> some View {
-        Text(voice.title).tag(Optional(voice.id))
-    }
-
-    private var kokoroChosen: Bool { KokoroVoice.name(in: settings.voiceIdentifier) != nil }
-
     var body: some View {
         Toggle("Read answers aloud", isOn: $settings.speakAnswers)
-        Picker("Voice", selection: $settings.voiceIdentifier) {
-            Text("Automatic (best for your language)").tag(String?.none)
-            Section("Kokoro — natural, English, on this Mac") {
-                ForEach(KokoroVoice.offered, id: \.id) { voice in
-                    Text(voice.title).tag(Optional(KokoroVoice.prefix + voice.id))
-                }
-            }
-            Section("macOS voices") {
-                ForEach(voices, content: Self.voiceRow)
-            }
-        }
-        .disabled(!settings.speakAnswers)
-        if kokoroChosen { KokoroDownloadRow() }
+        if KokoroVoice.name(in: settings.voiceIdentifier) != nil { KokoroDownloadRow() }
         HStack {
             Text("Speed")
             Slider(value: $settings.speechRate, in: 0.4...0.62)
             Button("Preview") { speaker.preview() }
         }
-        .disabled(!settings.speakAnswers)
         Text("Uses the voices built into macOS, on your Mac. For nicer voices, download “Enhanced” or “Premium” ones in System Settings → Accessibility → Spoken Content → System Voice → Manage Voices.")
             .font(.callout)
             .foregroundStyle(.secondary)

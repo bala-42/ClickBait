@@ -48,7 +48,7 @@ extension AskCoordinator {
             return true
         case .peelNow:
             guard let flow else { return true }
-            if let run = flow.run { return peel(flow, run, situation) }
+            if let run = flow.run { return peel(flow, run) }
             return queuePeel(flow)
         case .peelWhenReady:
             guard let flow else { return true }
@@ -130,8 +130,8 @@ extension AskCoordinator {
     }
 
     /// The answer is streaming: peel it. A snip whose explanation is already complete keeps
-    /// it in the done card and skips its tour, offering "show me the parts" instead.
-    func peel(_ flow: QuestionFlow, _ run: AnswerRun, _ situation: PeelRule.Situation) -> Bool {
+    /// it in the done card.
+    func peel(_ flow: QuestionFlow, _ run: AnswerRun) -> Bool {
         guard case .foreground = run.destination else {
             Log.ask.notice("Peel skipped: the answer is already in the background")
             return false
@@ -142,10 +142,7 @@ extension AskCoordinator {
         }
         attach(run, to: flow, appendingQuestion: false)
         Log.ask.notice("Peeled answer \(job.id.uuidString, privacy: .public) into a background capsule")
-        if run.explanation != nil {
-            let parts = PeelRule.skipsTourAndSuggestsParts(situation) && run.expectsTour != false
-            keepExplanation(of: run, jobID: job.id, suggestParts: parts)
-        }
+        if run.explanation != nil { keepExplanation(of: run, jobID: job.id) }
         return true
     }
 
@@ -224,22 +221,9 @@ extension AskCoordinator {
             if !situation.hasRoom, flow.phase.hasRun { Log.ask.notice("Auto-peel skipped: three's a crowd, finishing in front") }
             return
         }
-        if peel(flow, run, situation) {
+        if peel(flow, run) {
             Log.ask.notice("Auto-peeled: the user moved on (\(flow.work == .snip ? "snip" : "explanation", privacy: .public))")
         }
-    }
-
-    /// Whether the snipped area still looks as it did: captured again and compared with
-    /// the close-up (`SnipMatch`, on this Mac, no model).
-    func stillShows(_ view: SnipView) async -> Bool {
-        let center = NSPoint(x: view.crop.midX, y: view.primaryDisplayHeight - view.crop.midY)
-        guard let capture = try? await capturer.captureDisplayUnderCursor(excluding: settings.blocklist, at: center,
-                                                                          ignoreClickBait: settings.ignoreNotchInCaptures),
-              let fresh = try? SnipRenderer.view(capture, region: view.markedOnScreen),
-              fresh.crop == view.crop else { return false }
-        let difference = SnipMatch.difference(view.thumbnail, fresh.thumbnail)
-        Log.ask.notice("Parts: snipped area differs by \(difference.map { String(format: "%.1f", $0) } ?? "?", privacy: .public) grey levels")
-        return SnipMatch.matches(view.thumbnail, fresh.thumbnail)
     }
 
     /// A flow for work that doesn't start from a spoken question or a snip (⌥⌘ explain, typed
@@ -256,16 +240,15 @@ extension AskCoordinator {
         return flow
     }
 
-    func keepExplanation(of run: AnswerRun, jobID: UUID, suggestParts: Bool) {
+    func keepExplanation(of run: AnswerRun, jobID: UUID) {
         guard let text = run.explanation, let backgroundJobs else { return }
         run.recordTurn?(&run.conversation)
         run.recordTurn = nil
         settleChat(of: run, finalText: text)
         backgroundJobs.setChatMessages(run.chatMessages, for: jobID)
         backgroundJobs.complete(jobID, answer: text, conversation: run.conversation)
-        if suggestParts { backgroundJobs.setLeadingSuggestion(PeelRule.suggestedPartsPrompt, for: jobID) }
-        run.task?.cancel()  // the tour: marks, placement and pointing never run
-        Log.ask.notice("Peel kept the explanation and skipped the tour: \(jobID.uuidString, privacy: .public)")
+        run.task?.cancel()
+        Log.ask.notice("Peel kept the explanation: \(jobID.uuidString, privacy: .public)")
     }
 
     /// The answer's text goes into the run's chat messages: the last assistant message after
@@ -340,8 +323,6 @@ extension AskCoordinator {
     func end(_ flow: QuestionFlow) {
         if currentFlow === flow { currentFlow = nil }
         shadowRoute(flow)
-        flow.pendingSnipView?.text.cancel()  // left over if the run never took it
-        flow.pendingSnipView?.objects.cancel()
         flow.pendingSnipView = nil
         guard let id = flow.jobID, !flow.joined, backgroundJobs?.job(id)?.isWorking == true else { return }
         backgroundJobs?.remove(id)
@@ -469,8 +450,9 @@ extension AskCoordinator {
 
         // Highlighted code counts for a spoken question too ("why does this crash?"); other
         // selections don't, since a selection turns pointing off.
-        var highlighted: String?
+        var highlighted: String?, selected: String?
         if let snapshot = await snapshotTask?.value {
+            selected = snapshot.selectedText
             highlighted = snapshot.selectedText.flatMap { CodeAnswer.looksLikeCode($0) ? $0 : nil }
             flow.context.windowTitle = snapshot.windowTitle
             flow.context.windowFrame = snapshot.windowFrame
@@ -572,9 +554,21 @@ extension AskCoordinator {
             return
         }
 
+        // "read it aloud": what's there, no model (it took this for an order to play music, 2027-01-02).
+        let reading = ReadAloud.ask(in: transcript)
+        if let reading, let words = wordsToRead(reading, highlighted: selected) {
+            encoding.cancel()
+            flow.kind = .command
+            guard await settleQuick(flow) else { return }
+            state = .idle
+            if chatShown { onChatUserMessage?(transcript) }
+            onAnswer?(AssistantResponse(speech: readAloud(words)), [])
+            return
+        }
+
         // "Find that note about the plumber" is smart search (in `respond`): not an order or a
         // walkthrough ("show me the picture…" was sorted as a possible walkthrough first).
-        let searching = SmartSearch.request(in: transcript) != nil
+        let searching = reading != nil || SmartSearch.request(in: transcript) != nil
             || SmartSearch.followUp(in: transcript, count: lastSearchResults.count) != nil
         // Direct orders run right away, without the model.
         if !searching, settings.commandsEnabled,

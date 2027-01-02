@@ -10,7 +10,7 @@ struct ScreenPointer: Equatable {
     var appKit: Point
     /// Global Quartz point (top-left origin) — for Accessibility hit-testing.
     var quartz: Point
-    /// A tour part's outline around the point, in screen points: the triangle's tip stops
+    /// The target's outline around the point, in screen points: the triangle's tip stops
     /// at its edge instead of on top of the thing. Nil: the tip goes to the point.
     var outline: PartOutline? = nil
 }
@@ -102,9 +102,7 @@ final class AskCoordinator {
     @ObservationIgnored var onActionStarted: ((String) -> Void)?
     /// Called after a spoken command ran, with a short confirmation.
     @ObservationIgnored var onActionDone: ((String) -> Void)?
-    /// Named parts of a snipped thing to show one by one (the red tour).
-    @ObservationIgnored var onTour: (([ScreenPointer]) -> Void)?
-    /// A tour's names were checked against Wikipedia: its credit line, for the chat.
+    /// A line under the open chat's answer, about where it came from.
     @ObservationIgnored var onChatSource: ((String) -> Void)?
     /// The answer's web pages, for its globe; or (true) the web may know better: offer to look it up.
     @ObservationIgnored var onChatWeb: (([WebPassage], Bool) -> Void)?

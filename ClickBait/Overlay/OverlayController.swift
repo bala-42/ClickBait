@@ -12,7 +12,7 @@ final class OverlayController {
     var onDismiss: (() -> Void)?
     /// Escape: returns true if it stopped or closed something (see AppDelegate).
     var onEscape: (() -> Bool)?
-    /// The triangle sets off for a target (a guide, tour or walkthrough step).
+    /// The triangle sets off for a target (a guide or walkthrough step).
     var onGuide: (() -> Void)?
 
     private var guideLabelStage: StagePanel?
@@ -634,13 +634,13 @@ final class OverlayController {
     }
 
     /// The companion shows ClickBait at work: listening, thinking, working, spinning,
-    /// pulsing, red over a snip, or pointing and touring. Esc belongs to ClickBait then.
+    /// pulsing, red over a snip, or pointing. Esc belongs to ClickBait then.
     var looksBusy: Bool {
         switch model.bubble {
         case .listening, .thinking, .explaining, .working: return true
         default: break
         }
-        return model.isSpinning || model.isPulsing || model.isSnipThinking || model.isSnipping || model.isTouring || isGuiding
+        return model.isSpinning || model.isPulsing || model.isSnipThinking || model.isSnipping || isGuiding
     }
 
     /// After a taken Esc: back to idle blue at the cursor. Clears only ClickBait's own
@@ -678,7 +678,7 @@ final class OverlayController {
         var index = 0
         /// Unit vector from the target toward where the triangle sits.
         var approach = CGVector(dx: -0.7071, dy: 0.7071)
-        /// How far the target's edge is along `approach` (a tour part's outline; else 0):
+        /// How far the target's edge is along `approach` (its outline; else 0):
         /// the tip stops there instead of on top of the thing.
         var edge: CGFloat = 0
         /// The triangle's centre, sprung toward its spot each frame.
@@ -687,8 +687,6 @@ final class OverlayController {
         var targetStarted: CFTimeInterval = 0
         /// When the triangle came to rest at the current target (the wait counts from here).
         var settledAt: CFTimeInterval?
-        /// Touring the parts of a snipped thing: red, names as labels, shorter stops.
-        var isTour = false
         /// A tutorial step: lavender, the instruction as the label, no timeout, and clicks
         /// don't move it on (the tutorial watches the screen for that).
         var isTutorial = false
@@ -726,7 +724,7 @@ final class OverlayController {
     private var wantedAngle = CompanionTriangle.restingAngle
     private var angleVelocity = 0.0
     // Hold times live in `GuideTiming` (Core), all timed from arrival: 3 s for one blue
-    // target, 2 s each for several, 2.4 s per tour part; walkthrough steps wait for a click.
+    // target, 2 s each for several; walkthrough steps wait for a click.
     /// The mouse this close to a blue target means it's been found.
     private static let reachedDistance: CGFloat = 24
     /// Distance from the triangle's centre (its centroid) to its rounded tip — size/√3 less
@@ -832,16 +830,6 @@ final class OverlayController {
         setCompanionHidden(false)
     }
 
-    /// The red tour of a snip's parts: the triangle visits each, its name in the label.
-    func tour(_ targets: [ScreenPointer]) {
-        guide(to: targets)
-        guard var guide else { return }
-        guide.isTour = true
-        self.guide = guide
-        model.isTouring = true
-        beginTarget()
-    }
-
     func guide(to targets: [ScreenPointer], label: String? = nil) {
         endGuide()
         endHomeFlight()
@@ -905,7 +893,6 @@ final class OverlayController {
         model.isGuideSettled = false
         model.guideLabel = nil
         model.guideTarget = nil
-        model.isTouring = false
         wantedAngle = CompanionTriangle.restingAngle  // turns back while gliding home
     }
 
@@ -945,8 +932,8 @@ final class OverlayController {
         self.guide = guide
 
         let label = guide.targets[guide.index].label
-        model.guideLabel = guide.isTour || guide.isTutorial
-            ? label  // the part's name ("probably supraspinatus")
+        model.guideLabel = guide.isTutorial
+            ? label
             : guide.label ?? GuidePhrase.next(step: guide.index, of: guide.targets.count, avoiding: model.guideLabel)
         model.guideTarget = label.isEmpty ? nil : label
         model.isGuiding = true
@@ -958,19 +945,17 @@ final class OverlayController {
         guard var guide else { return }
         let target = guide.targets[guide.index].appKit
         let point = CGPoint(x: target.x, y: target.y)
-        if let hold = GuideTiming.hold(isTour: guide.isTour, isTutorial: guide.isTutorial, targetCount: guide.targets.count) {
+        if let hold = GuideTiming.hold(isTutorial: guide.isTutorial, targetCount: guide.targets.count) {
             // Held from arrival (not from setting off); blue also ends when the mouse gets there.
             let clock = CACurrentMediaTime()
             if let settledAt = guide.settledAt, clock - settledAt > hold {
                 advanceGuide(reason: "timeout")
                 return
             }
-            if !guide.isTour {
-                let mouse = NSEvent.mouseLocation
-                if hypot(mouse.x - point.x, mouse.y - point.y) < Self.reachedDistance {
-                    advanceGuide(reason: "mouse reached it")
-                    return
-                }
+            let mouse = NSEvent.mouseLocation
+            if hypot(mouse.x - point.x, mouse.y - point.y) < Self.reachedDistance {
+                advanceGuide(reason: "mouse reached it")
+                return
             }
             if clock - guide.targetStarted > GuideTiming.maxStop {
                 advanceGuide(reason: "never settled")

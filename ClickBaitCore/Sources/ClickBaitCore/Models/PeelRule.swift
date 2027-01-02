@@ -7,7 +7,7 @@ public enum PeelRule {
     /// How far the foreground work has got. Spoken questions run idle → listening →
     /// transcribing → orderCheck → elementPick → buildingRequest → streaming; a snip starts
     /// at buildingRequest (its circle is closed), streams its explanation, then
-    /// explained → partsLook → tourPrep → tour.
+    /// explained.
     public enum Phase: Equatable, Sendable {
         case idle
         case listening
@@ -18,12 +18,8 @@ public enum PeelRule {
         case elementPick
         case buildingRequest
         case streaming
-        /// A snip's explanation is complete; its parts tour has not started.
+        /// The answer is complete.
         case explained
-        case partsLook
-        /// Red tour prep: marks are being placed.
-        case tourPrep
-        case tour
 
         /// Between the words being heard and the answer's model request starting.
         public var isPreRun: Bool {
@@ -31,10 +27,7 @@ public enum PeelRule {
         }
 
         /// The answer run exists (streaming, or a snip's explanation is done).
-        public var hasRun: Bool { [.streaming, .explained, .partsLook, .tourPrep].contains(self) }
-
-        /// Past streaming: an answer's pointing/tour, or a snip's explanation-done phases.
-        public var isPastStreaming: Bool { [.explained, .partsLook, .tourPrep, .tour].contains(self) }
+        public var hasRun: Bool { [.streaming, .explained].contains(self) }
     }
 
     public enum Work: Equatable, Sendable {
@@ -90,7 +83,7 @@ public enum PeelRule {
     }
 
     public enum Outcome: Equatable, Sendable {
-        /// The press is a normal one: ⌃⌥ listens (ending any pointing or tour), ⌥⌘ explains.
+        /// The press is a normal one: ⌃⌥ listens (ending any pointing), ⌥⌘ explains.
         case startNew
         /// Peel the running answer now; the same press is the next question.
         case peelNow
@@ -106,25 +99,18 @@ public enum PeelRule {
     public static let quickPill = "that one was quick — nothing to send away"
 
     /// Known-quick work wins over a full dock (`tooQuick` before `threesACrowd`): nothing
-    /// would be sent away anyway. A snip's running tour, and an answer past streaming, are
-    /// not peelable: a new question (or a ⌥⌘ explanation) just starts and ends them, as today.
+    /// would be sent away anyway. An answer past streaming isn't
+    /// peelable: a new question (or a ⌥⌘ explanation) just starts and ends it, as today.
     public static func outcome(of trigger: Trigger, in situation: Situation) -> Outcome {
         let phase = situation.phase
         if phase == .idle { return .startNew }
         if phase == .listening { return .ignore(.alreadyListening) }
-        if phase == .tour || (phase.isPastStreaming && situation.work == .answer) { return .startNew }
+        if phase == .explained, situation.work == .answer { return .startNew }
         if phase.isPreRun, [.command, .instantPick].contains(situation.kind) { return .tooQuick }
         guard situation.hasRoom else { return .ignore(.threesACrowd) }
         return phase.hasRun ? .peelNow : .peelWhenReady
     }
 
-    /// A snip peeled before its tour starts keeps its explanation in the done card, skips the
-    /// tour, and suggests "show me the parts".
-    public static func skipsTourAndSuggestsParts(_ situation: Situation) -> Bool {
-        situation.work == .snip && [.explained, .partsLook, .tourPrep].contains(situation.phase)
-    }
-
-    public static let suggestedPartsPrompt = "show me the parts"
     /// A snip's card: the short explanation, then this for the full one (user's ask, 2026-10-25).
     public static let tellMorePrompt = "tell me more"
 
@@ -138,7 +124,7 @@ public enum PeelRule {
     /// needs, with a lavender "planning…" pill held this long to be read (user's ask, 2026-10-24).
     public static let walkthroughDockAfter: Duration = .milliseconds(600)
 
-    /// The two holds — Strawberry Red while a snip is worked out until its tour, Lavender while
+    /// The two holds — Strawberry Red while a snip is worked out, Lavender while
     /// a walkthrough is planned until it starts — follow one set of rules (user's rule,
     /// 2026-10-14: "Lavender mode hold behavior must match Strawberry Red mode exactly"): still
     /// still working when the user moves on, it goes to the dock (if there's room); while held
@@ -163,12 +149,12 @@ public enum PeelRule {
 
     /// What the card offers to carry on where the hold left off.
     public static func resumeAction(_ hold: Hold) -> String {
-        hold == .snip ? suggestedPartsPrompt : walkthroughResumePrompt
+        hold == .snip ? tellMorePrompt : walkthroughResumePrompt
     }
 
     /// A first ⌥⌘ explanation or snip still working when the user moves on peels by
-    /// itself, as ⌃⌥ would: an explanation while it streams, a snip until its tour starts
-    /// (it then skips the tour). Spoken questions and follow-ups never do, nor anything when
+    /// itself, as ⌃⌥ would: an explanation while it streams, a snip until it's answered.
+    /// Spoken questions and follow-ups never do, nor anything when
     /// the dock is full (it just finishes in front).
     /// `answeredAlready`: the explanation was complete when the user moved on — an
     /// answer already in stays in front with the companion it has; no peel, no new companion
@@ -176,17 +162,11 @@ public enum PeelRule {
     public static func autoPeels(_ situation: Situation, answeredAlready: Bool = false) -> Bool {
         guard situation.hasRoom, !answeredAlready else { return false }
         if situation.work == .snip {
-            let working = [.streaming, .explained, .partsLook, .tourPrep].contains(situation.phase)
+            let working = [.streaming, .explained].contains(situation.phase)
             return holdPeels(.snip, stillWorking: working, answeredAlready: answeredAlready, hasRoom: situation.hasRoom)
         }
-        switch situation.work {
-        case .answer: return situation.phase == .streaming
-        case .snip: return [.streaming, .explained, .partsLook, .tourPrep].contains(situation.phase)
-        }
+        return situation.phase == .streaming
     }
-
-    /// The line shown instead of a tour whose snipped area no longer looks the same.
-    public static let movedPill = "that's moved — snip it again to tour it"
 
     // MARK: A queued peel resolving
 

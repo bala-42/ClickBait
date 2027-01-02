@@ -15,6 +15,8 @@ final class BackgroundJobs {
         var job: BackgroundJob
         var task: Task<Void, Never>?
         var chatMessages: [ChatModel.Message] = []
+        /// The Lookup conversation it's also kept as (`ChatModel.chat`).
+        var lookupChat: UUID?
         var snipMemory: AskCoordinator.SnipMemory?
         /// The highlighted text the answer was about: follow-ups in the card get it again (they
         /// were asked with none, so a card about a document lost the document; 2026-11-01).
@@ -28,18 +30,15 @@ final class BackgroundJobs {
         var stage: JobStage?
         /// "suggested next:" for a done card: nil until asked (when it first opens).
         var suggestions: [String]?
-        /// A suggestion that comes before the asked-for ones (a snip peeled before its tour offers
-        /// "show me the parts").
-        var leadingSuggestion: String?
         /// A file job's new files: its card's "show me!" reveals them in Finder.
         var madeFiles: [URL] = []
         /// Its card has been opened since it finished: the tile stops pulsing.
         var seen = false
         var id: UUID { job.id }
 
-        /// What a done card offers: the leading one, then the asked-for ones, without repeats.
+        /// What a done card offers: the asked-for ones, without repeats.
         var offeredSuggestions: [String] {
-            ([leadingSuggestion].compactMap { $0 } + (suggestions ?? [])).reduce(into: []) {
+            (suggestions ?? []).reduce(into: []) {
                 if !$0.contains($1) { $0.append($1) }
             }
         }
@@ -48,7 +47,6 @@ final class BackgroundJobs {
         func looksSame(as other: Entry) -> Bool {
             job == other.job && liveText == other.liveText && seen == other.seen && progress == other.progress
                 && chatMessages.count == other.chatMessages.count && suggestions == other.suggestions
-                && leadingSuggestion == other.leadingSuggestion
         }
     }
 
@@ -127,7 +125,6 @@ final class BackgroundJobs {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[index].job.fail(reason)
         entries[index].task = nil
-        cancelSnipWork(in: entries[index])
         entries[index].snipMemory = nil
     }
 
@@ -135,11 +132,6 @@ final class BackgroundJobs {
         guard let index = entries.firstIndex(where: { $0.id == id }), !entries[index].job.isWorking,
               !entries[index].seen else { return }
         entries[index].seen = true
-    }
-
-    func setLeadingSuggestion(_ suggestion: String, for id: UUID) {
-        guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
-        entries[index].leadingSuggestion = suggestion
     }
 
     func rename(_ id: UUID, to question: String) {
@@ -191,7 +183,6 @@ final class BackgroundJobs {
         entries[index].liveText = ""
         entries[index].progress = .uncounted
         entries[index].suggestions = nil
-        entries[index].leadingSuggestion = nil
         entries[index].seen = false
     }
 
@@ -200,15 +191,15 @@ final class BackgroundJobs {
         entries[index].task = task
     }
 
-    func setChatMessages(_ messages: [ChatModel.Message], for id: UUID) {
+    func setChatMessages(_ messages: [ChatModel.Message], as chat: UUID? = nil, for id: UUID) {
         guard let index = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[index].chatMessages = messages
+        if let chat { entries[index].lookupChat = chat }
     }
 
     func stop(_ id: UUID) {
         guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].job.isWorking else { return }
         entries[index].task?.cancel()
-        cancelSnipWork(in: entries[index])
         entries.remove(at: index)
     }
 
@@ -221,17 +212,8 @@ final class BackgroundJobs {
     }
 
     func removeAll() {
-        entries.forEach {
-            $0.task?.cancel()
-            cancelSnipWork(in: $0)
-        }
+        entries.forEach { $0.task?.cancel() }
         entries.removeAll()
-    }
-
-    private func cancelSnipWork(in entry: Entry) {
-        entry.snipMemory?.text?.cancel()
-        entry.snipMemory?.objects?.cancel()
-        entry.snipMemory?.reference?.cancel()
     }
 }
 

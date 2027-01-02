@@ -34,16 +34,16 @@ extension OverlayController {
             }
             try? await Task.sleep(for: .seconds(6))
             show(.idle)
-            // Six stops around the middle of the main screen, a 2.4 s tour each.
+            // Six stops around the middle of the main screen, 2 s each.
             let stops = (0..<6).map { index in
                 let angle = Double(index) * .pi / 3
                 let x = screen.midX + 320 * cos(angle), y = screen.midY + 220 * sin(angle)
                 return ScreenPointer(label: "part \(index + 1)", appKit: Point(x: x, y: y),
                                      quartz: Point(x: x, y: screen.maxY - y))
             }
-            Log.app.notice("Bench: tour")
-            tour(stops)
-            // Six parts, each a flight plus 2.4 s held from arrival.
+            Log.app.notice("Bench: several points")
+            guide(to: stops)
+            // Six points, each a flight plus 2 s held from arrival.
             try? await Task.sleep(for: .seconds(20))
             Log.app.notice("Bench: point")
             guide(to: [stops[3]], label: "this one!")

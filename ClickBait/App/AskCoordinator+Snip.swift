@@ -123,15 +123,9 @@ extension AskCoordinator {
             return
         }
         let encoding = Task.detached(priority: .userInitiated) { try ScreenshotEncoder.encode(view.image) }
-        // Printed labels, read on this Mac while the model answers (for the parts tour).
-        if flow.jobID == nil {  // sent away: the foreground's memory is the next question's
-            snipMemory?.text?.cancel()
-            snipMemory?.objects?.cancel()
-            snipMemory?.reference?.cancel()
-        }
+        // Printed labels, read on this Mac.
         let text = Task { await TextReader.read(view.image) }
-        let objects = Self.findObjects(in: view)
-        flow.pendingSnipView = (view, text, objects)
+        flow.pendingSnipView = view
         // The words inside what was marked, for the model as exact text: from the app, and read off
         // the close-up (a small circle on a 1× display came out too soft to read, 2026-10-25).
         flow.snipMarked = view.marked
@@ -151,7 +145,6 @@ extension AskCoordinator {
                           snip: kind, snipContext: contextImage, flow: flow)
         } onCancel: {
             text.cancel()
-            objects.cancel()
         }
     }
 

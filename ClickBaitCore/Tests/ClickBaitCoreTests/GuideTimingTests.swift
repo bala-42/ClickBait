@@ -12,10 +12,9 @@ struct GuideTimingTests {
     }
 
     @Test func holdsAfterArriving() {
-        #expect(GuideTiming.hold(isTour: false, isTutorial: false, targetCount: 1) == 3)
-        #expect(GuideTiming.hold(isTour: false, isTutorial: false, targetCount: 2) == 2)
-        #expect(GuideTiming.hold(isTour: true, isTutorial: false, targetCount: 6) == 2.4)
-        #expect(GuideTiming.hold(isTour: false, isTutorial: true, targetCount: 3) == nil)  // waits for a click
+        #expect(GuideTiming.hold(isTutorial: false, targetCount: 1) == 3)
+        #expect(GuideTiming.hold(isTutorial: false, targetCount: 2) == 2)
+        #expect(GuideTiming.hold(isTutorial: true, targetCount: 3) == nil)  // waits for a click
     }
 
     @Test func theSafetyCapNeverCutsANormalStopShort() {

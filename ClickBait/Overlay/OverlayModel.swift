@@ -89,8 +89,6 @@ final class OverlayModel {
     var isSnipping = false
     /// Working out what was snipped: thinking stays red (and spins).
     var isSnipThinking = false
-    /// Touring the named parts of a snipped thing (red, like snipping).
-    var isTouring = false
     /// A guided tutorial is running: everything is lavender.
     var isTutoring = false
     /// The guiding triangle has arrived at its target (it pulses only then).
@@ -110,8 +108,8 @@ final class OverlayModel {
         // Lavender from the planning until the walkthrough is done or exited, opening apps
         // included (user's rule, 2026-10-23).
         if isTutoring { return .tutorial }
-        // Red from the circling until the parts are pointed at (or there's nothing to point).
-        if isSnipping || isTouring || isSnipThinking { return .capture }
+        // Red from the circling until it's answered.
+        if isSnipping || isSnipThinking { return .capture }
         // A finished job's pill and the companion wear the job's colour together.
         if case .jobResult(_, let job) = bubble { return job }
         if isGuiding { return .idle }  // pointing is blue, even while the words are still coming
@@ -127,9 +125,8 @@ final class OverlayModel {
         if isSnipping { return true }
         return switch bubble {
         case .working: true  // listening shows the waveform instead
-        // A gentle beat once it's there, not while gliding — and never on a red parts tour,
-        // which holds steady on each part (user's rule, 2026-10-11).
-        default: isGuiding && isGuideSettled && !isTouring
+        // A gentle beat once it's there, not while gliding.
+        default: isGuiding && isGuideSettled
         }
     }
 
@@ -146,7 +143,7 @@ final class OverlayModel {
     /// The AI is thinking: the triangle turns a third at a time with a springy overshoot.
     var isSpinning: Bool {
         if isTutoring, isTutorialChecking { return true }
-        if isSnipThinking, !isGuiding, !isTouring { return true }  // working out a snip, until the tour
+        if isSnipThinking, !isGuiding { return true }  // working out a snip
         guard !isSnipping, !isGuiding else { return false }
         return switch bubble {
         case .thinking, .explaining: true

@@ -53,7 +53,6 @@ public enum ProviderOperation: Sendable, Equatable {
     case selectElement
     case planTutorialTextOnly
     case planTutorialWithScreenshot
-    case labelTourParts
 
     public var timeout: Duration {
         switch self {
@@ -62,7 +61,6 @@ public enum ProviderOperation: Sendable, Equatable {
         case .selectElement: .seconds(5)
         case .planTutorialTextOnly: .seconds(15)
         case .planTutorialWithScreenshot: .seconds(25)
-        case .labelTourParts: .seconds(20)
         }
     }
 }

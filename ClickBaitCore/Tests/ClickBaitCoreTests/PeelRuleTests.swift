@@ -28,15 +28,9 @@ struct PeelRuleTests {
             (.buildingRequest, .answer, .peelWhenReady, .ignore(.threesACrowd)),
             (.streaming, .answer, .peelNow, .ignore(.threesACrowd)),
             (.explained, .answer, .startNew, .startNew),
-            (.partsLook, .answer, .startNew, .startNew),
-            (.tourPrep, .answer, .startNew, .startNew),
-            (.tour, .answer, .startNew, .startNew),
             (.buildingRequest, .snip, .peelWhenReady, .ignore(.threesACrowd)),
             (.streaming, .snip, .peelNow, .ignore(.threesACrowd)),
             (.explained, .snip, .peelNow, .ignore(.threesACrowd)),
-            (.partsLook, .snip, .peelNow, .ignore(.threesACrowd)),
-            (.tourPrep, .snip, .peelNow, .ignore(.threesACrowd)),
-            (.tour, .snip, .startNew, .startNew),
         ]
         for (phase, work, withRoom, noRoom) in table {
             #expect(chord(phase, work) == withRoom, "\(phase) \(work) with room")
@@ -58,26 +52,13 @@ struct PeelRuleTests {
         #expect(chord(.elementPick, kind: .modelAnswer) == .peelWhenReady)
     }
 
-    @Test func aSnipInPartsLookKeepsItsExplanationAndSuggestsTheParts() {
-        func skips(_ phase: PeelRule.Phase, _ work: PeelRule.Work) -> Bool {
-            PeelRule.skipsTourAndSuggestsParts(.init(phase: phase, work: work))
-        }
-        #expect(skips(.explained, .snip))
-        #expect(skips(.partsLook, .snip))
-        #expect(skips(.tourPrep, .snip))
-        #expect(!skips(.tour, .snip))
-        #expect(!skips(.streaming, .snip))
-        #expect(!skips(.explained, .answer))
-        #expect(PeelRule.suggestedPartsPrompt == "show me the parts")
-    }
-
     /// Using ClickBait again while it works sends the work to the dock, whichever key.
     @Test func explainPeelsLikeTheChord() {
         let busy: [PeelRule.Phase] = [.transcribing, .orderCheck, .elementPick, .buildingRequest, .streaming]
         for phase in busy {
             #expect(PeelRule.outcome(of: .explain, in: .init(phase: phase)) == PeelRule.outcome(of: .chord, in: .init(phase: phase)))
         }
-        let snipBusy: [PeelRule.Phase] = [.buildingRequest, .streaming, .explained, .partsLook, .tourPrep]
+        let snipBusy: [PeelRule.Phase] = [.buildingRequest, .streaming, .explained]
         for phase in snipBusy {
             let situation = PeelRule.Situation(phase: phase, work: .snip)
             #expect(PeelRule.outcome(of: .explain, in: situation) == PeelRule.outcome(of: .chord, in: situation))
@@ -85,11 +66,8 @@ struct PeelRuleTests {
         #expect(PeelRule.outcome(of: .explain, in: .init(phase: .streaming)) == .peelNow)
     }
 
-    @Test func explainStillWorksDuringPointingAndTours() {
-        for phase: PeelRule.Phase in [.explained, .partsLook, .tourPrep, .tour] {
-            #expect(PeelRule.outcome(of: .explain, in: .init(phase: phase)) == .startNew)
-        }
-        #expect(PeelRule.outcome(of: .explain, in: .init(phase: .tour, work: .snip)) == .startNew)
+    @Test func explainStillWorksDuringPointing() {
+        #expect(PeelRule.outcome(of: .explain, in: .init(phase: .explained)) == .startNew)
     }
 
     @Test func reasonsReadAsLogLines() {
@@ -169,24 +147,20 @@ struct AutoPeelTests {
 
     @Test func explanationPeelsOnlyWhileStreaming() {
         #expect(auto(.streaming, .answer))
-        for phase: PeelRule.Phase in [.idle, .listening, .buildingRequest, .explained, .tour] {
+        for phase: PeelRule.Phase in [.idle, .listening, .buildingRequest, .explained] {
             #expect(!auto(phase, .answer))
         }
     }
 
-    @Test func snipPeelsUntilItsTourStarts() {
-        for phase: PeelRule.Phase in [.streaming, .explained, .partsLook, .tourPrep] {
-            #expect(auto(phase, .snip))
-            #expect(PeelRule.skipsTourAndSuggestsParts(.init(phase: phase, work: .snip)) == (phase != .streaming))
-        }
-        #expect(!auto(.tour, .snip))
+    @Test func snipPeelsUntilItsAnswered() {
+        #expect(auto(.streaming, .snip) && auto(.explained, .snip))
         #expect(!auto(.buildingRequest, .snip))
     }
 
     /// Already answered when the user moves on: the answer is in before the peel would start, so the companion stays and no
-    /// new one appears at the cursor — for snips too, which otherwise peel until their tour.
+    /// new one appears at the cursor — for snips too.
     @Test func aFastAnswerNeverPeels() {
-        for phase: PeelRule.Phase in [.streaming, .explained, .partsLook, .tourPrep] {
+        for phase: PeelRule.Phase in [.streaming, .explained] {
             #expect(!PeelRule.autoPeels(.init(phase: phase, work: .snip), answeredAlready: true))
             #expect(!PeelRule.autoPeels(.init(phase: phase, work: .answer), answeredAlready: true))
         }
@@ -196,37 +170,5 @@ struct AutoPeelTests {
     @Test func fullDockKeepsItInFront() {
         #expect(!auto(.streaming, .answer, room: false))
         #expect(!auto(.explained, .snip, room: false))
-    }
-}
-
-struct SnipMatchTests {
-    private let side = SnipMatch.side
-
-    private func picture(_ value: (Int, Int) -> Int) -> [UInt8] {
-        (0..<side * side).map { UInt8(clamping: value($0 % side, $0 / side)) }
-    }
-
-    @Test func samePictureMatches() {
-        let stripes = picture { x, _ in x % 4 < 2 ? 30 : 220 }
-        #expect(SnipMatch.matches(stripes, stripes))
-        #expect(SnipMatch.difference(stripes, stripes) == 0)
-    }
-
-    @Test func aBlinkingCaretStillMatches() {
-        let page = picture { _, y in y % 6 == 0 ? 40 : 235 }
-        var caret = page
-        for y in 10..<16 { caret[y * side + 20] = 0 }
-        #expect(SnipMatch.matches(page, caret))
-    }
-
-    @Test func aScrollDoesNot() {
-        let page = picture { _, y in y % 6 < 3 ? 40 : 235 }
-        let scrolled = picture { _, y in (y + 3) % 6 < 3 ? 40 : 235 }
-        #expect(!SnipMatch.matches(page, scrolled))
-    }
-
-    @Test func wrongSizesNeverMatch() {
-        #expect(!SnipMatch.matches([1, 2, 3], [1, 2, 3]))
-        #expect(SnipMatch.difference([], []) == nil)
     }
 }

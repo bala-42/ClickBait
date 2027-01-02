@@ -66,23 +66,6 @@ public struct AskRequest: Sendable {
     /// For snips: a small picture of the whole screen sent after the close-up, so the
     /// model knows what app and what surroundings the marked thing is in.
     public var contextJPEG: Data?
-    /// For snips whose explanation came back without parts: list them (`Prompt.partsSystem`).
-    /// `question` then holds the explanation, as a hint to what the image shows.
-    public var listParts = false
-    /// Name the numbered marks on a snip's close-up (`Prompt.marksSystem`): which mark is
-    /// each of these names. `question` then holds the explanation.
-    public var markNames: [String] = []
-    /// How many marks are drawn, numbered from 1.
-    public var markCount = 0
-    /// The marks are grid cells (each number sits in the top-left of its cell).
-    public var marksAreCells = false
-    /// Background on what the snip shows (Wikipedia lookups on), for telling the named
-    /// things apart when naming the marks.
-    public var reference: WikiReference?
-    /// A first snip explanation with Wikipedia lookups on: the reply opens with "subject"
-    /// (`Prompt.subjectLine`; Ollama's structured output puts it first), looked up while
-    /// the rest streams.
-    public var askSubject = false
     /// Internet Mode's first step (`Prompt.lookupSystem`, text only): write the search words.
     public var lookupQuery = false
     /// A finished background answer's card (`Prompt.nextSystem`, text only): up to two short
@@ -146,6 +129,8 @@ public struct AskRequest: Sendable {
     public var snipMarked: Rect?
     /// "Tell me more" on a snip's card: explain it in depth this time, not in 2–4 sentences.
     public var detailed = false
+    /// Its answer is read aloud: the whole of it, and nothing else (`ReadAloud`).
+    public var readsAloud = false
     /// A follow-up on an unchanged screen: no new screenshot, the first question's (in the
     /// history) still shows it (`Conversation.historyReusingScreen`).
     public var sameScreen = false

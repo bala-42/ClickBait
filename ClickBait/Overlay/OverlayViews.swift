@@ -363,7 +363,7 @@ struct GuideLabelView: View {
         Group {
             if let label = model.guideLabel, !label.isEmpty {
                 // One pill that pops in (and a blue one types) anew for each label: a new
-                // view per label (`.id`) caused ~90 ms stalls on a tour (2026-10-11).
+                // view per label (`.id`) caused ~90 ms stalls (2026-10-11).
                 GuidePill(label: label, tone: model.tone, style: style, target: model.guideTarget)
             }
         }
@@ -375,7 +375,6 @@ struct GuideLabelView: View {
     }
 
     private var style: GuidePill.Style {
-        if model.isTouring { return .tour }
         if model.isTutoring { return .walkthrough }
         return .point
     }
@@ -384,12 +383,11 @@ struct GuideLabelView: View {
 /// One guide label, after Clicky's (MIT) pointing bubble: it pops in from half size with a
 /// spring (response 0.4, damping 0.6), its glow starting bright (+1.0 opacity, +16 pt at
 /// half size) and settling as it grows. A blue point's words type themselves out, 30–60 ms
-/// a character; a lavender instruction and a red "~ name" only pop (they're long, or
-/// centred by their ink). The full text is laid out from the start, invisibly, so the pill
+/// a character; a lavender instruction only pops (it's long). The full text is laid out from the start, invisibly, so the pill
 /// never changes size while typing and its far-side placement holds. VoiceOver reads it
 /// whole. Reduce Motion: no pop, no typing, just the fade.
 private struct GuidePill: View {
-    enum Style { case point, walkthrough, tour }
+    enum Style { case point, walkthrough }
 
     let label: String
     let tone: CompanionTone
@@ -426,7 +424,7 @@ private struct GuidePill: View {
         .modifier(ToneFill(fill: tone.color.opacity(0.9), glow: tone.color.opacity(Glow.opacity),
                            shape: RoundedRectangle(cornerRadius: Look.Corner.pill, style: .continuous)))
         // The pop's bright glow (+1.0 opacity, +16 pt), drawn once and faded out as the pill
-        // grows: animating the shadow's radius re-blurred it every frame (+0.12 s a tour).
+        // grows: animating the shadow's radius re-blurred it every frame.
         .background {
             RoundedRectangle(cornerRadius: Look.Corner.pill, style: .continuous)
                 .fill(tone.color)
@@ -465,7 +463,7 @@ private struct GuidePill: View {
         Text(shown)
             .font(.system(size: 12, weight: .semibold))
             // The pill's width comes from the whole label, whatever is shown so far.
-            .wrapped(label, maxWidth: Self.maxWidth, alignment: style == .tour ? .center : .leading)
+            .wrapped(label, maxWidth: Self.maxWidth, alignment: .leading)
             // Every label sits in the middle of its pill up-down, by its ink (wrapped too).
             .inkCentred(label, maxWidth: Self.maxWidth)
     }

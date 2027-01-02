@@ -27,6 +27,18 @@ struct NotchChatTests {
         #expect(chat.model.messages.isEmpty)
     }
 
+    @Test func writesThenReadsAloud() async throws {
+        let chat = NotchChat(folder: try temporaryFolder())
+        chat.brain = { ProcessInfo.processInfo.environment["CLICKBAIT_NOTCH_CHAT"] ?? "" }
+        var heard = ""
+        chat.read = { heard = $0; return ReadAloud.reading }
+        chat.send("write a four-line poem about rain and read it aloud")
+        let deadline = Date().addingTimeInterval(90)
+        while chat.model.isBusy || heard.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(200)) }
+        print("NOTCH read aloud: \(heard)")
+        #expect(heard.localizedCaseInsensitiveContains("rain") && !heard.localizedCaseInsensitiveContains("accessibility") && !heard.contains("can't read"))
+    }
+
     @Test func searchesThisMac() async throws {
         let chat = NotchChat(folder: try temporaryFolder())
         chat.brain = { ProcessInfo.processInfo.environment["CLICKBAIT_NOTCH_CHAT"] ?? "" }
@@ -121,6 +133,57 @@ struct NotchChatsTests {
         #expect(model.chats.map(\.id) == [second] && model.messages.count == 2)
         chat.delete(second)
         #expect(model.messages.isEmpty && NotchChat(folder: folder).model.chats.isEmpty)
+    }
+
+    /// A double-tapped ⌥⌘ chat is one of Lookup's conversations (user's ask, 2027-01-02).
+    @Test func aPopUpChatBecomesALookupChat() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let chat = NotchChat(folder: folder), model = chat.model, id = UUID()
+        var said: [ChatModel.Message] = [.init(role: .user, text: "who painted it?")]
+        chat.take(said, as: id, skill: nil)
+        chat.take(said, as: id, skill: nil)  // kept again with nothing new: once
+        #expect(model.chats.map(\.title) == ["who painted it?"] && model.chats.first?.last == "who painted it?")
+        said.append(.init(role: .assistant, text: "Leonardo."))
+        chat.take(said, as: id, skill: nil)
+        said += [.init(role: .user, text: "when?"), .init(role: .assistant, text: "About 1503.")]
+        chat.take(said, as: id, skill: nil)
+        #expect(model.chats.count == 1)
+        chat.pick(id)
+        #expect(model.messages.map(\.text) == said.map(\.text))
+        // Carried on here, then there: neither's words are lost or doubled.
+        model.addUser("where is it?")
+        model.setAssistant("The Louvre.")
+        chat.startNew()
+        said += [.init(role: .user, text: "how big?"), .init(role: .assistant, text: "77 by 53 cm.")]
+        chat.take(said, as: id, skill: nil)
+        let after = NotchChat(folder: folder)
+        after.pick(id)
+        #expect(after.model.messages.map(\.text) == ["who painted it?", "Leonardo.", "when?", "About 1503.", "where is it?", "The Louvre.", "how big?", "77 by 53 cm."])
+        // Deleted in Lookup: more said in the pop-up doesn't bring it back.
+        chat.delete(id)
+        said.append(.init(role: .user, text: "thanks"))
+        chat.take(said, as: id, skill: nil)
+        #expect(!model.chats.contains { $0.id == id })
+        chat.take([], as: UUID(), skill: nil)
+        #expect(model.chats.isEmpty)
+    }
+
+    /// Deckhand reads aloud itself (user's ask, 2027-01-02).
+    @Test func readItAloudReadsTheLastReply() async throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let chat = NotchChat(folder: folder)
+        var heard: [String] = []
+        chat.read = { heard.append($0); return ReadAloud.reading }
+        let id = UUID()
+        chat.take([.init(role: .user, text: "a poem about rain"), .init(role: .assistant, text: "Rain on the roof,\nall night.")], as: id, skill: nil)
+        chat.pick(id)
+        chat.send("read it aloud")
+        for _ in 0..<100 where heard.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(heard == ["Rain on the roof,\nall night."])
+        for _ in 0..<100 where chat.model.messages.last?.text != ReadAloud.reading { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(chat.model.messages.last?.text == ReadAloud.reading)
     }
 
     /// No limit (user's ask, 2027-01-02: "why the limit of 3 chats?").

@@ -8,8 +8,6 @@ public enum GuideTiming {
     public static let singlePointHold: Double = 3
     /// Each of several blue targets holds this long after arriving.
     public static let multiPointHold: Double = 2
-    /// Each part of a red tour holds this long after arriving.
-    public static let tourHold: Double = 2.4
     /// A safety cap from setting off, should a stop never settle (targets kept being
     /// corrected): longer than the longest flight (1.4 s) + a final turn + the longest hold.
     public static let maxStop: Double = 12
@@ -17,9 +15,8 @@ public enum GuideTiming {
     public static let spotTolerance: Double = 0.5
 
     /// How long a stop holds after arriving, or nil for a walkthrough step (it waits for a click).
-    public static func hold(isTour: Bool, isTutorial: Bool, targetCount: Int) -> Double? {
+    public static func hold(isTutorial: Bool, targetCount: Int) -> Double? {
         if isTutorial { return nil }
-        if isTour { return tourHold }
         return targetCount > 1 ? multiPointHold : singlePointHold
     }
 

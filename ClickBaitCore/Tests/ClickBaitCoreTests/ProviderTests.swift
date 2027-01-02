@@ -34,7 +34,6 @@ struct RequestBuilderTests {
     @Test func secondaryRequestsHaveLocalDeadlines() {
         #expect(ProviderOperation.classifyRequest.timeout == .seconds(3))
         #expect(ProviderOperation.selectElement.timeout == .seconds(5))
-        #expect(ProviderOperation.labelTourParts.timeout == .seconds(20))
     }
 
     @Test func ollamaBodyIsLocalJSONModeWithImage() throws {
@@ -168,9 +167,8 @@ struct TwoModelTests {
     }
 
     @Test func thousandthsComeBackAsPixels() {
-        let parsed = ResponseParser.parse(#"{"speech": "There.", "pointers": [{"x": 569, "y": 493, "label": "Jupiter"}], "parts": [{"x": 500, "y": 500, "label": "Sun"}]}"#,
+        let parsed = ResponseParser.parse(#"{"speech": "There.", "pointers": [{"x": 569, "y": 493, "label": "Jupiter"}]}"#,
                                           imageWidth: 1280, imageHeight: 887, scale: .thousandths).response
         #expect(abs(parsed.pointers[0].x - 728.3) < 0.5 && abs(parsed.pointers[0].y - 437.3) < 0.5)
-        #expect(parsed.parts[0].x == 640 && parsed.parts[0].y == 443.5)
     }
 }

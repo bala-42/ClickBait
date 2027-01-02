@@ -543,48 +543,6 @@ extension AskCoordinator {
         if state == .thinking { state = .idle }
     }
 
-    /// A tour's stops on screen, labelled as guesses ("~ name"), each with the outline of the
-    /// thing at its point where one stands out (found off the main thread).
-    /// `known`: outlines the marks already have (close-up pixels, nil where they don't).
-    nonisolated static func tourPointers(_ stops: [Pointer], outlines known: [PartOutline?] = [], in view: SnipView) async -> [ScreenPointer] {
-        let start = ContinuousClock.now
-        let pointsPerPixel = view.crop.width / Double(view.image.width)
-        let outlines = await Task.detached(priority: .userInitiated) {
-            stops.enumerated().map { index, stop -> PartOutline? in
-                if index < known.count, let outline = known[index] { return outline.scaled(by: pointsPerPixel) }
-                return view.outlines(at: [stop]).first.flatMap { $0 }
-            }
-        }.value
-        Log.ask.notice("Parts: outlines for \(outlines.compactMap { $0 }.count, privacy: .public) of \(stops.count, privacy: .public) in \(String(describing: ContinuousClock.now - start), privacy: .public) (the tip stops at their edges)")
-        // Where each part is and how far its edges are, so a tip that's off can be read off:
-        // the model's spot (close-up pixels) or the outline (points: nearest–farthest edge).
-        for (stop, outline) in zip(stops, outlines) {
-            let edges = outline.map { "edges \(Int($0.radii.min() ?? 0))–\(Int($0.radii.max() ?? 0)) pt" } ?? "no outline"
-            Log.ask.notice("Parts: \(stop.label, privacy: .public) at \(Int(stop.x), privacy: .public),\(Int(stop.y), privacy: .public) of \(view.image.width, privacy: .public)×\(view.image.height, privacy: .public): \(edges, privacy: .public)")
-        }
-        return zip(stops, outlines).map { stop, outline in
-            var pointer = view.screenPointer(Pointer(x: stop.x, y: stop.y, label: "~ " + stop.label.lowercased()))
-            pointer.outline = outline
-            return pointer
-        }
-    }
-
-    /// Faces in a snip's close-up, found off the main thread.
-    /// Starts finding the separate things in a snip's close-up, off the main thread.
-    nonisolated static func findObjects(in view: SnipView) -> Task<[FoundObject], Never> {
-        let cancellation = ObjectFinder.CancellationFlag()
-        return Task.detached(priority: .userInitiated) {
-            await withTaskCancellationHandler {
-                let start = ContinuousClock.now
-                let objects = ObjectFinder.objects(in: view.image, marked: view.marked, cancellation: cancellation)
-                Log.ask.notice("Objects: \(objects.count, privacy: .public) found in \(String(describing: ContinuousClock.now - start), privacy: .public)")
-                return objects
-            } onCancel: {
-                cancellation.cancel()
-            }
-        }
-    }
-
     struct WebLookupResult: Sendable {
         var passages: [WebPassage] = []
         var needsScreen = false
@@ -693,39 +651,6 @@ extension AskCoordinator {
 
     static func markdownSafe(_ title: String) -> String {
         title.replacingOccurrences(of: "[", with: "(").replacingOccurrences(of: "]", with: ")")
-    }
-
-    /// Looks up the subject a snip's reply opened with (Wikipedia lookups on). Only those
-    /// words are sent, and not at all when the close-up shows a face (a person's name is
-    /// never sent) or is mostly text (no tour follows). Stored in the snip's memory.
-    func startLookup(_ subject: String) {
-        guard let memory = snipMemory, let view = memory.view else { return }
-        let reading = memory.text
-        snipMemory?.reference = Task { [weak self] in
-            if !(await Self.faces(in: view)).isEmpty {
-                Log.ask.notice("Lookup: skipped, the snip shows a face")
-                return nil
-            }
-            let share = await PartPlacer.colourfulShare(of: view)
-            if let reading, PartsTour.isMostlyText(await TextReader.read(reading, within: .milliseconds(1500)), marked: view.marked,
-                                                   colourfulShare: share) {
-                Log.ask.notice("Lookup: skipped, the snip is mostly text")
-                return nil
-            }
-            guard !Task.isCancelled, let self, settings.internet.isOn else { return nil }
-            settings.internet.record("Wikipedia: \(subject)")
-            let start = ContinuousClock.now
-            let reference = await WikipediaClient().reference(for: subject)
-            Log.ask.notice("""
-                Lookup: Wikipedia for \(subject, privacy: .private) → \(reference?.title ?? "nothing", privacy: .private) \
-                (\(String(describing: ContinuousClock.now - start), privacy: .public))
-                """)
-            return reference
-        }
-    }
-
-    nonisolated static func faces(in view: SnipView) async -> [(center: Point, width: Double)] {
-        await Task.detached(priority: .userInitiated) { FaceFinder.faces(in: view.image) }.value
     }
 
     /// What "where's / show me …" asks for is clickable on screen now, by (nearly) its name.

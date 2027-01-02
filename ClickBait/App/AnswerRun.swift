@@ -21,12 +21,10 @@ final class AnswerRun {
     var chatMessages: [ChatModel.Message] = []
     var destination: Destination = .foreground
     var task: Task<Void, Never>?
-    /// A snip's explanation, once complete (before its tour): what a peel keeps.
+    /// A snip's explanation, once complete: what a peel keeps.
     var explanation: String?
-    /// Set once known: whether the snip's parts tour was going to happen.
-    var expectsTour: Bool?
-    /// Adds this answer's turn to a conversation; set once the answer is parsed, so a snip
-    /// peeled before its tour can still record it.
+    /// Adds this answer's turn to a conversation; set once the answer is parsed, so a
+    /// peel after that can still record it.
     var recordTurn: ((inout Conversation) -> Void)?
 
     init(id: UUID, question: String, kind: BackgroundJob.Kind, homeBundleID: String?, homePID: Int32?,
@@ -91,8 +89,8 @@ final class QuestionFlow {
     var conversation: Conversation?
     var snipMemory: AskCoordinator.SnipMemory?
     var chatMessages: [ChatModel.Message] = []
-    /// A snip's close-up geometry and text recognition, from `finishSnip` to `respond`.
-    var pendingSnipView: (view: SnipView, text: Task<[TextBox], Never>, objects: Task<[FoundObject], Never>)?
+    /// A snip's close-up, from `finishSnip` to `respond`.
+    var pendingSnipView: SnipView?
     /// A snip's words inside what was marked, and where that is in the close-up (`AskRequest`).
     var snipWords: String?
     var snipMarked: Rect?

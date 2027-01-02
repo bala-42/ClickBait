@@ -79,6 +79,7 @@ final class ChatController {
     /// when the answer starts arriving.
     func open(logoAt logoCenter: CGPoint, tucked: Bool = false) {
         closeNow()
+        model.chat = nil
         setHome()
         homePoint = logoCenter
         trace("open\(tucked ? " (tucked)" : "") at \(Int(logoCenter.x)),\(Int(logoCenter.y))")
@@ -131,8 +132,9 @@ final class ChatController {
     }
 
     /// Restores a stashed conversation at the companion, belonging to its original app.
-    func restore(_ messages: [ChatModel.Message], logoAt logoCenter: CGPoint, homeApp: NSRunningApplication?) {
+    func restore(_ messages: [ChatModel.Message], as chat: UUID?, logoAt logoCenter: CGPoint, homeApp: NSRunningApplication?) {
         open(logoAt: logoCenter)
+        model.chat = chat
         model.messages = messages
         model.isBusy = false
         if let homeApp {
@@ -145,6 +147,7 @@ final class ChatController {
     /// ready to type. Takes the keyboard without activating ClickBait, like Spotlight.
     func openForTyping(logoAt logoCenter: CGPoint) {
         open(logoAt: logoCenter)
+        model.chat = UUID()
         panel?.makeKeyAndOrderFront(nil)
         model.focusRequest += 1
     }

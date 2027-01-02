@@ -52,6 +52,8 @@ public enum Prompt {
         point; Deckhand does any action itself, after asking the user.
         - If the request could mean two different things, ask one short question naming \
         both ("The Notes app, or the note on screen?") instead of guessing. No pointers then.
+        - Deckhand reads aloud itself when asked to ("read it aloud"): never say it can't, and \
+        never send the user to a Mac setting for it.
         - No filler: never start with "Great question", "Sure" or "As an AI".
         - "speech" is read aloud: plain friendly words, no markdown, no lists.
         - A simple answer (yes or no, a date, a number, a name) is a few friendly words: \
@@ -66,15 +68,7 @@ public enum Prompt {
         or does, defining any jargon. Never start with "The user", "The image" or "This \
         shows", and never mention images, close-ups, circles, boxes, outlines or screenshots. \
         Put code or a formula worth copying in "code". No "pointers".
-        - When explaining part of the screen, if what's shown has named parts you can see \
-        (anatomy, a labelled diagram, a machine, a map, a chart's series, a UI panel), add \
-        "parts": up to 10 of them in a sensible order — the people and things your answer \
-        names come first, each person by name — each {"x": X, "y": Y, "label": "name"} \
-        with x, y the CENTER of that part in the close-up's pixels and a 1–3 word name. If a \
-        part has a written label in the image, use that label's text. Only parts you can \
-        actually see and place; leave "parts" out when there are none. In follow-ups about \
-        the close-up, "where is X?" also goes in "parts". Never write coordinates or \
-        positions in "speech": Deckhand points at the parts itself.
+        - Never write coordinates or positions in "speech".
         - Follow-ups continue the conversation: answer the NEW question itself, using earlier \
         messages as context. Never repeat an earlier answer. Typed follow-ups are read, not \
         heard, so "speech" may run to 4 sentences.
@@ -103,8 +97,6 @@ public enum Prompt {
         else if request.pickElement { text = pickSystem }
         else if request.sortRequest { text = sortSystem }
         else if request.interpretOrder { text = orderSystem }
-        else if !request.markNames.isEmpty { text = marksSystem }
-        else if request.listParts { text = partsSystem }
         else if request.planTutorial { text = tutorialSystem }
         else if request.tutorialCheck != nil { text = progressSystem }
         else if request.codeAnswer { text = CodeAnswer.system }
@@ -213,37 +205,6 @@ public enum Prompt {
         - "done": true only if the whole task is clearly finished.
         """
 
-    /// A second, focused look at a snip's close-up: just the named parts and where they are.
-    public static let partsSystem = """
-        You point out the named people and parts of what's in an image.
-
-        Reply with ONLY one JSON object, no other text:
-        {"parts": [{"x": X, "y": Y, "label": "name"}]}
-
-        - First every person and thing the explanation names, where you can see them — a person \
-        labelled by their name ("Keerthy Suresh"), on their face or body.
-        - Then other named parts you can actually see, up to 10 in all, in a sensible order.
-        - x and y are the CENTER of that part in this image's pixels, origin at the top-left.
-        - "label" is the part's or person's proper name, 1–3 words (e.g. "Supraspinatus", "Jupiter", "Keerthy Suresh").
-        - If nothing in it has named parts, reply {"parts": []}.
-        """
-
-    /// What each numbered mark (found on the device, drawn on the close-up) is on: the model
-    /// names things well but can't place them (`ObjectMarks`). Asked mark by mark, keyed by
-    /// number: asked name by name it just counted 1, 2, 3… onto fish in the wallpaper
-    /// (1/9); a bare list lost track of which entry was which mark (9/15).
-    public static let marksSystem = """
-        Red numbered markers have been placed on things in this image. Look at each marker in \
-        turn, from 1 up, and say what the thing it is on is.
-
-        Reply with ONLY one JSON object with one key per marker number: {"1": "name", "2": "name", ...}
-        - Each value is one of the given names, or "none" when the marked thing is none of them \
-        (background, something else).
-        - Each name goes to at most one marker.
-        - Decide by what the marked thing looks like (colour, size, shape, details) and where \
-        it sits, not by the order of the numbers.
-        """
-
     /// Text-only: map an order the rules didn't recognise onto one known action.
     public static let orderSystem = """
         You turn a spoken order to a Mac assistant into one action, or none.
@@ -333,6 +294,7 @@ public enum Prompt {
         var text = baseUserText(for: request)
         if !request.web.isEmpty { text += "\n\n" + webBlock(request.web) }
         if request.detailed { text += "\n\n" + detailedRule }
+        if request.readsAloud { text += "\n\n" + ReadAloud.rule }
         // A plain ask gets today's date, and any "days until …" worked out: the model has no
         // clock and counts days badly ("30 days until Christmas" on 20 October).
         // An app the request names gets its card (`AppCards`): the real menus, not guessed ones.
@@ -401,31 +363,6 @@ public enum Prompt {
                 They were on step \(check.expected). Which step should they do next?
                 """
         }
-        if !request.markNames.isEmpty {
-            var text = """
-                Names: \(request.markNames.joined(separator: ", "))
-                Markers: 1–\(request.markCount).
-                The explanation: "\(request.question)"
-                """
-            if request.marksAreCells {
-                text += "\nThe markers number the cells of a red grid (each in its cell's top-left corner): give each name the cell holding most of that part."
-            }
-            if let reference = request.reference {
-                text += """
-
-                    Background from Wikipedia ("\(reference.title)"), for what the named things look like and where they sit:
-                    \(reference.extract)
-                    """
-            }
-            return text
-        }
-        if request.listParts {
-            return """
-                The image is \(request.screenshotWidth)×\(request.screenshotHeight) pixels.
-                It was just explained like this: "\(request.question)"
-                Point out the people and things it names first (each person by name), then its other visible named parts, with their positions.
-                """
-        }
         if request.interpretOrder {
             let app = request.context.appName.map { " (frontmost app: \($0))" } ?? ""
             return "The user said\(app): \"\(request.question)\""
@@ -485,9 +422,8 @@ public enum Prompt {
             lines.append("")
             let question = request.question.trimmingCharacters(in: .whitespacesAndNewlines)
             lines.append(question.isEmpty
-                ? "Explain it: start with what it is. If it has named parts you can see, also list them in \"parts\" with their positions."
+                ? "Explain it: start with what it is."
                 : "The user said: \(question)")
-            if request.askSubject { lines.append(subjectLine) }
         } else if let selected = request.selectedText, !selected.isEmpty {
             lines.append("The user highlighted this text:")
             lines.append("<<<")
@@ -501,16 +437,6 @@ public enum Prompt {
         }
         return lines.joined(separator: "\n")
     }
-
-    /// Asked of a first snip explanation while Wikipedia lookups are on (`AskRequest.askSubject`).
-    /// Asked as an optional last key, never forced: with a schema making it the first key,
-    /// qwen3.5:9b's "speech" ran on for 4,000+ characters until the token cap cut the reply
-    /// off, and the snip got no parts and no tour (2026-10-11).
-    static let subjectLine = """
-        Also give "subject" as the last key: what it shows as an encyclopedia would title it, \
-        1–4 words ("Rotator cuff", "Solar System", "Mona Lisa"), or "none" for a person or people, \
-        text, code, a message or an app's screen.
-        """
 
     /// fn+⌃ dictation's tidy-up (text only, ~1 s): the same words, cleaned, for typing.
     public static let dictationSystem = """

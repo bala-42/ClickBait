@@ -230,15 +230,11 @@ public struct OllamaProvider: LLMProvider {
     /// (one ran to 10,000 characters and 2 minutes) from blocking the next question; 800
     /// cut whole programs ("write a snake game") off mid-JSON, so the code was lost.
     static let maxReplyTokens = 2048
-    /// Six parts fit easily; the 7B model otherwise repeats "Optic chiasm" until the cap.
-    static let partsReplyTokens = 320
-
     static func options(for ask: AskRequest) -> [String: Any] {
         var options: [String: Any] = ["temperature": 0.1, "num_ctx": contextTokens, "num_predict": maxReplyTokens]
         if ask.thinksHarder { options["num_predict"] = 2 * maxReplyTokens }  // the thinking counts too
         // A whole program changed in a follow-up came to 8,300 characters: 2,048 cut it off.
         if ask.codeAnswer { options["num_predict"] = 2 * maxReplyTokens }
-        if ask.listParts { options["num_predict"] = partsReplyTokens }
         if ask.lookupQuery { options["num_predict"] = 60 }
         if ask.suggestNextAfter != nil { options["num_predict"] = 60 }
         if ask.morningBrief != nil { options["num_predict"] = 120; options["temperature"] = 0.4 }
@@ -246,17 +242,11 @@ public struct OllamaProvider: LLMProvider {
         if let heard = ask.dictation { options["num_predict"] = 40 + heard.count / 2 }
         if ask.writeInstruction != nil { options["num_predict"] = 2_000; options["temperature"] = 0.4 }
         if ask.writeCommand { options["num_predict"] = 300; options["temperature"] = 0 }
-        // ~9 tokens a mark ("12": "Neptune",); 15 marks took 138.
-        if !ask.markNames.isEmpty { options["num_predict"] = max(partsReplyTokens, ask.markCount * 14) }
         return options
     }
 
-    /// The exact shape of a parts reply, enforced by Ollama's structured output: numbers
-    /// for x and y, a name for each, at most six — no garbled positions, no endless lists.
     /// Structured output for the requests that have a fixed shape.
     static func schema(for ask: AskRequest) -> [String: Any]? {
-        if ask.listParts { return partsSchema }
-        if !ask.markNames.isEmpty { return marksSchema(for: ask) }
         if ask.pickElement { return pickSchema }
         if ask.sortRequest { return sortSchema }
         if ask.routeIntent { return routeSchema }
@@ -321,29 +311,6 @@ public struct OllamaProvider: LLMProvider {
         "type": "object",
         "properties": ["next_step": ["type": "integer"], "done": ["type": "boolean"]],
         "required": ["next_step", "done"],
-    ] }
-
-    /// One key per mark ("1"…"N"), each one of the names or "none".
-    static func marksSchema(for ask: AskRequest) -> [String: Any] {
-        let keys = (1...max(ask.markCount, 1)).map(String.init)
-        let value: [String: Any] = ["type": "string", "enum": ask.markNames + ["none"]]
-        return ["type": "object", "properties": Dictionary(uniqueKeysWithValues: keys.map { ($0, value) }), "required": keys]
-    }
-
-    static var partsSchema: [String: Any] { [
-        "type": "object",
-        "properties": [
-            "parts": [
-                "type": "array",
-                "maxItems": 6,
-                "items": [
-                    "type": "object",
-                    "properties": ["x": ["type": "number"], "y": ["type": "number"], "label": ["type": "string"]],
-                    "required": ["x", "y", "label"],
-                ] as [String: Any],
-            ] as [String: Any],
-        ],
-        "required": ["parts"],
     ] }
 
     static func chatBody(for ask: AskRequest, model: String) -> [String: Any] {

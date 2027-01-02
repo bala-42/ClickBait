@@ -48,7 +48,9 @@ final class ChatModel {
     var messages: [Message] = []
     var draft = ""
     /// Waiting for (or streaming) a reply: sending is disabled meanwhile.
-    var isBusy = false
+    var isBusy = false { didSet { if oldValue, !isBusy { onSettled?() } } }
+    /// An answer's in, or there won't be one.
+    @ObservationIgnored var onSettled: (() -> Void)?
     /// The chat is shrinking away (then its window closes).
     var isClosing = false
     /// Tucked into the companion while an answer is on its way (the panel is hidden but
@@ -89,6 +91,7 @@ final class ChatModel {
     /// screenshot goes with the next message.
     @ObservationIgnored var onClear: (() -> Void)?
     /// Lookup's kept chats, the latest first, and the one shown (it's among them once answered).
+    /// The pop-up: the Lookup conversation it's also kept as, when the double tap summoned it.
     struct Kept: Identifiable, Equatable { let id: UUID; let title: String; var last = "" }
     var chats: [Kept] = []
     var chat: UUID?

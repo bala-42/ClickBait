@@ -45,9 +45,9 @@ struct FollowUpPanelTests {
         _ = panel.tap(.voice)
         panel.recordingStarted()
         _ = panel.tap(.voice)
-        panel.transcribed(" show me the parts ")
+        panel.transcribed(" tell me more ")
         #expect(panel.voice == .ready)
-        #expect(panel.draft == "show me the parts")
+        #expect(panel.draft == "tell me more")
         panel.draft = "show me the moons"  // edited
         #expect(panel.submit() == .send("show me the moons"))
     }

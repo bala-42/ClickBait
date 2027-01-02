@@ -20,29 +20,7 @@ extension AskCoordinator {
     func restoreBackgroundConversation(_ restored: Conversation, snipMemory: SnipMemory? = nil) {
         conversation = restored
         chatShown = true
-        var snipMemory = snipMemory
-        snipMemory?.returnedFromBackground = true
         self.snipMemory = snipMemory
-    }
-
-    /// "show me the parts" on a done card whose tour was placed in the dock: tour it now, if
-    /// the snipped area still looks the same. False when there is no such tour (then the
-    /// suggestion is asked as usual).
-    func playReadyTour() -> Bool {
-        guard var memory = snipMemory, let tour = memory.readyTour, let view = memory.view else { return false }
-        memory.readyTour = nil
-        snipMemory = memory
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            if await stillShows(view) {
-                Log.ask.notice("Parts: tour of \(tour.count, privacy: .public) stop(s) placed in the dock")
-                onTour?(tour)
-            } else {
-                Log.ask.notice("Parts: the snipped area has changed since it was sent away; no tour")
-                onQuickEnding?(PeelRule.movedPill, .capture, true)
-            }
-        }
-        return true
     }
 
     func closeChat() {
@@ -53,11 +31,6 @@ extension AskCoordinator {
         askTask = nil
         conversation = nil
         chatShown = false
-        currentFlow?.pendingSnipView?.text.cancel()
-        currentFlow?.pendingSnipView?.objects.cancel()
-        snipMemory?.text?.cancel()
-        snipMemory?.objects?.cancel()
-        snipMemory?.reference?.cancel()
         currentFlow?.pendingSnipView = nil
         snipMemory = nil
         invalidateAnswerFlow()
@@ -114,6 +87,13 @@ extension AskCoordinator {
             }
             dropPendingReminder()
         }
+        if skill == nil, speaker.isSpeaking, ReadAloud.isStop(text) {
+            onChatUserMessage?(text)
+            speaker.stop()
+            onChatReply?("Stopped.")
+            return true
+        }
+        let reading = skill == nil ? ReadAloud.ask(in: text) : nil
         // "remember …" / "forget …": the user's own facts (`Memory`), answered in the chat.
         if skill == nil, let command = Memory.command(in: text) {
             onChatUserMessage?(text)
@@ -123,7 +103,7 @@ extension AskCoordinator {
             return true
         }
         // Typed orders run like spoken ones ("combine these files"), answered in the chat.
-        if skill == nil, settings.commandsEnabled,
+        if skill == nil, reading == nil, settings.commandsEnabled,
            let command = CommandParser.parse(text, allowedShortcuts: settings.allowedShortcuts),
            !isUnknownApp(command) {
             Log.ask.notice("Command recognised (typed): \(command.name, privacy: .public)")
@@ -154,7 +134,16 @@ extension AskCoordinator {
             defer { if state == .thinking { state = .idle } }
             let startedAt = ContinuousClock.now
             // "Find the march invoice" is smart search (in `respond`): not an order or a walkthrough.
-            let searching = SmartSearch.request(in: text) != nil
+            if let reading {
+                let selected = await Task.detached(priority: .userInitiated) { AXInspector.snapshot(frontmostPID: pid).selectedText }.value
+                guard !Task.isCancelled else { return }
+                if let words = wordsToRead(reading, highlighted: selected) {
+                    onChatUserMessage?(text)
+                    onChatReply?(readAloud(words))
+                    return
+                }
+            }
+            let searching = reading != nil || SmartSearch.request(in: text) != nil
                 || SmartSearch.followUp(in: text, count: lastSearchResults.count) != nil
             if !searching, skill == nil, let (order, proposal) = await understandOrder(text) {
                 onChatUserMessage?(text)
@@ -189,6 +178,34 @@ extension AskCoordinator {
                           speak: false, display: text, elements: elements, autoPeels: autoPeels, highlightIsContext: true)
         }
         return true
+    }
+
+    // MARK: - Reading aloud (`ReadAloud`)
+
+    /// The words "read it aloud" means, or nil when the model has to find or write them: what's highlighted for
+    /// "this", else the open chat's last answer, else what's highlighted.
+    func wordsToRead(_ ask: ReadAloud.Ask, highlighted: String?) -> String? {
+        let highlighted = highlighted.flatMap { ReadAloud.pieces($0).isEmpty ? nil : $0 }
+        switch ask {
+        case .text(let words): return words
+        case .answer: return nil
+        case .existing(let pointing):
+            let said = conversation?.turns.last { $0.role == .assistant }
+                .map { ResponseParser.parse($0.content, imageWidth: 1, imageHeight: 1).response.speech }
+            return pointing ? highlighted ?? said : said ?? highlighted
+        }
+    }
+
+    /// Says it with Deckhand's voice, "Read answers aloud" on or off: it was asked for. What to reply.
+    @discardableResult
+    func readAloud(_ words: String) -> String {
+        guard !settings.muted else { return "Deckhand is muted. Click the speaker at the top of a card, then ask me again." }
+        speaker.stop()
+        let pieces = ReadAloud.pieces(words)
+        guard !pieces.isEmpty else { return "There are no words in that to read." }
+        for piece in pieces { speaker.speak(piece, force: true) }
+        Log.ask.notice("Reading aloud: \(pieces.count, privacy: .public) piece(s)")
+        return ReadAloud.reading
     }
 
     /// Escape while listening or thinking abandons the question.

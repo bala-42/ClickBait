@@ -271,6 +271,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let blocked = settings.blocklist
             return await Task.detached(priority: .userInitiated) { AXInspector.frontOrigin().flatMap { AXInspector.page(of: $0, excluding: blocked) } }.value
         }
+        notchChat.read = { [weak self] in self?.coordinator.readAloud($0) ?? "" }
+        notchChat.stopReading = { [weak self] in
+            guard let speaker = self?.coordinator.speaker, speaker.isSpeaking else { return false }
+            speaker.stop()
+            return true
+        }
+        notchChat.highlighted = { [settings] in
+            guard let front = NSWorkspace.shared.frontmostApplication, !settings.blocklist.isBlocked(bundleID: front.bundleIdentifier) else { return nil }
+            let pid = front.processIdentifier
+            return await Task.detached(priority: .userInitiated) { AXInspector.snapshot(frontmostPID: pid).selectedText }.value
+        }
         notchChat.searchSettings = { [weak self] in
             guard let self else { return nil }
             let options = settings.visionOptions
@@ -310,8 +321,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KeepAwake.shared.resume()
         ScreenSwitches.shared.restoreIcons()
         coordinator.backgroundJobs = backgroundJobs
-        backgroundJobs.onDone = { [weak self] _ in
+        backgroundJobs.onDone = { [weak self] id in
             guard let self else { return }
+            if let entry = backgroundJobs.entries.first(where: { $0.id == id }), let kept = entry.lookupChat {
+                notchChat.take(entry.thread, as: kept, skill: nil)
+            }
             SoundCues.play(.done, enabled: settings.soundCues && !settings.muted)
         }
         backgroundJobs.onChange = { [weak self] entries in
@@ -355,8 +369,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // A follow-up chip ("tell me more", a suggested question) carries on in this card's
             // own conversation, its answer in the mini-chat: it used to go back to the window,
             // ask in the main chat and, slow, land in the dock as a new task (user's report,
-            // 2026-10-25). The walkthrough and the parts tour still need the window.
-            if text != PeelRule.walkthroughResumePrompt, text != PeelRule.suggestedPartsPrompt {
+            // 2026-10-25). The walkthrough still needs the window.
+            if text != PeelRule.walkthroughResumePrompt {
                 coordinator.nextTypedIsDetailed = text == PeelRule.tellMorePrompt
                 if let problem = coordinator.askInBackground(text, jobID: id) { overlay.showShortAnswer(problem) }
                 return
@@ -366,8 +380,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // Its walkthrough was planned in the dock: start it now, back where it was asked.
                 if text == PeelRule.walkthroughResumePrompt, let pending { coordinator.resumeWalkthrough(pending); return }
                 guard chat.isOpen else { return }
-                // Its tour was placed in the dock: play it, no model asked.
-                if text == PeelRule.suggestedPartsPrompt, coordinator.playReadyTour() { return }
                 coordinator.nextTypedIsDetailed = text == PeelRule.tellMorePrompt
                 chat.model.draft = text
                 coordinator.nextTypedIsSuggestion = true  // slow → back to the dock
@@ -388,8 +400,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         coordinator.onPeel = { [weak self] job in
             guard let self else { return [] }
+            let kept = chat.model.chat
+            chat.model.chat = nil  // kept whole once its answer is in
             let messages = chat.stash()
-            backgroundJobs.setChatMessages(messages, for: job.id)
+            backgroundJobs.setChatMessages(messages, as: kept, for: job.id)
             overlay.peel(tone: job.kind.tone)
             return messages
         }
@@ -868,12 +882,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         chat.model.onClear = { [weak self] in
             guard let self else { return }
+            keepInLookup()
+            if chat.model.chat != nil { chat.model.chat = UUID() }
             overlay.endGuide()
             coordinator.newChat()
             chat.model.messages = []
             chat.model.skill = nil
             chat.model.doing = nil
             chat.model.isBusy = false
+        }
+        // Once this turn is over: its finds and sources come just after the answer.
+        chat.model.onSettled = { [weak self] in
+            guard let id = self?.chat.model.chat else { return }
+            Task { @MainActor in if self?.chat.model.chat == id { self?.keepInLookup() } }
         }
         chat.model.internet = settings.internet
         // The question again, from the web this time; the button says when it switches Internet Mode on.
@@ -996,6 +1017,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         coordinator.onChatClose = { [weak self] in
             self?.overlay.endGuide()
+            self?.keepInLookup()
             self?.chat.close()
             self?.chat.hostedInNotch = false
         }
@@ -1003,7 +1025,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             statusBar?.update(for: state)
             // A tap's explanation, still undoable by a second tap: not shown yet.
             if state == .thinking, self?.coordinator.isExplainProvisional == true { return }
-            // Red snip thinking lasts until the tour (the coordinator ends it); a problem or a
+            // Red snip thinking lasts until the answer (the coordinator ends it); a problem or a
             // new question ends it too.
             switch state {
             case .error, .listening: self?.overlay.setSnipAnswering(false)
@@ -1060,7 +1082,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 overlay.show(.error(message))
             }
         }
-        coordinator.onTour = { [weak self] parts in self?.overlay.tour(parts) }
         coordinator.onPointersRefined = { [weak self] pointers in self?.overlay.retarget(pointers) }
         coordinator.onInstantPointer = { [weak self] pointers in
             self?.chat.park()  // it may be over what's pointed at
@@ -1518,6 +1539,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let oldHome = chat.homeApp
             let oldBundleID = chat.homeBundleID
             let oldPID = chat.homeProcessID
+            let oldChat = chat.model.chat
             let oldMessages = chat.stash()
             let detached = coordinator.detachChatForCapsule()
             let oldConversation = detached?.conversation ?? Conversation()
@@ -1530,7 +1552,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             displaced.complete(summary: "your chat about \(firstQuestion)", answer: answer, conversation: oldConversation)
             backgroundJobs.remove(id)
             if backgroundJobs.add(displaced, task: nil) {
-                backgroundJobs.setChatMessages(oldMessages, for: displaced.id)
+                backgroundJobs.setChatMessages(oldMessages, as: oldChat, for: displaced.id)
                 backgroundJobs.setSnipMemory(detached?.snipMemory, for: displaced.id)
             }
         } else {
@@ -1544,7 +1566,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // (it used to open at once, left behind on the desktop the user came from).
             await returnHome(job, homeApp: homeApp)
             let spot = chatSpot(snipArea: snipArea, homeApp: homeApp)
-            chat.restore(messages, logoAt: spot, homeApp: homeApp)
+            chat.restore(messages, as: entry.lookupChat, logoAt: spot, homeApp: homeApp)
             Log.app.notice("Go there: chat opened \(snipArea != nil ? "by the snipped area" : "in its window", privacy: .public)")
             then?()
         }
@@ -1616,6 +1638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// ✕ or Escape on the chat bubble: close it and forget the conversation.
     private func closeChat() {
+        keepInLookup()  // with a question still unanswered too
         coordinator.closeChat()
         overlay.endGuide()
         chat.close()
@@ -1624,6 +1647,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             chat.hostedInNotch = false
             notch.model.tab = .home
         }
+    }
+
+    /// A chat summoned with the double tap is a conversation in Lookup too (user's ask, 2027-01-02).
+    private func keepInLookup() {
+        guard let id = chat.model.chat else { return }
+        notchChat.take(chat.model.messages, as: id, skill: chat.model.skill?.name)
     }
 
     /// "Saved" / "Remembered" in the chat's header for a moment. (Was inside `#if DEBUG`, so
@@ -1936,9 +1965,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             chat.model.isBusy = true
             try? await Task.sleep(for: .seconds(1))
             Log.app.notice("Bench: chat stream")
-            // The companion tours meanwhile, so a stall during streaming is logged.
+            // The companion points meanwhile, so a stall during streaming is logged.
             if let screen = NSScreen.main?.frame {
-                overlay.tour((0..<4).map { index in
+                overlay.guide(to: (0..<4).map { index in
                     let x = screen.midX + 300 * cos(Double(index) * .pi / 2), y = screen.midY + 200 * sin(Double(index) * .pi / 2)
                     return ScreenPointer(label: "part \(index + 1)", appKit: Point(x: x, y: y), quartz: Point(x: x, y: screen.maxY - y))
                 })

@@ -32,8 +32,7 @@ enum SnipRenderer {
             image: image,
             crop: Rect(x: crop.x + capture.displayFrame.minX, y: crop.y + displayTop, width: crop.width, height: crop.height),
             marked: Rect(x: (local.x - crop.x) * perPoint, y: (local.y - crop.y) * perPoint,
-                         width: local.width * perPoint, height: local.height * perPoint),
-            primaryDisplayHeight: capture.primaryDisplayHeight)
+                         width: local.width * perPoint, height: local.height * perPoint))
     }
 
     /// Global Quartz points → the captured display's top-left-origin points.
@@ -52,41 +51,11 @@ struct SnipView: @unchecked Sendable {
     let crop: Rect
     /// What the user marked, in the image's pixels.
     let marked: Rect
-    let primaryDisplayHeight: Double
 
     /// What the user marked, back in global Quartz points (the region the snip was made from).
     var markedOnScreen: Rect {
         let perPoint = Double(image.width) / crop.width
         return Rect(x: crop.x + marked.x / perPoint, y: crop.y + marked.y / perPoint,
                     width: marked.width / perPoint, height: marked.height / perPoint)
-    }
-
-    /// The close-up as a `SnipMatch.side`² greyscale thumbnail, for "is it still there?".
-    var thumbnail: [UInt8] {
-        let side = SnipMatch.side
-        var pixels = [UInt8](repeating: 0, count: side * side)
-        pixels.withUnsafeMutableBytes { buffer in
-            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8,
-                                          bytesPerRow: side, space: CGColorSpaceCreateDeviceGray(),
-                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return }
-            context.interpolationQuality = .medium
-            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-        }
-        return pixels
-    }
-
-    func screenPointer(_ part: Pointer) -> ScreenPointer {
-        let perPoint = Double(image.width) / crop.width
-        let quartz = Point(x: crop.x + part.x / perPoint, y: crop.y + part.y / perPoint)
-        return ScreenPointer(label: part.label, appKit: Point(x: quartz.x, y: primaryDisplayHeight - quartz.y), quartz: quartz)
-    }
-
-    /// The outline of the thing at each part (`OutlineFinder`), in screen points; nil where
-    /// no separate thing is seen whole.
-    func outlines(at parts: [Pointer]) -> [PartOutline?] {
-        let pointsPerPixel = crop.width / Double(image.width)
-        return parts.map { part in
-            OutlineFinder.outline(in: image, at: Point(x: part.x, y: part.y))?.scaled(by: pointsPerPixel)
-        }
     }
 }

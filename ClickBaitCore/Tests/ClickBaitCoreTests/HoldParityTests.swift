@@ -34,15 +34,15 @@ struct HoldParityTests {
     }
 
     @Test func bothWaitForTheUsersGoOnTheCard() {
-        #expect(PeelRule.resumeAction(.snip) == "show me the parts")
+        #expect(PeelRule.resumeAction(.snip) == "tell me more")
         #expect(PeelRule.resumeAction(.walkthrough) == "show me!")
     }
 
     /// The snip's own auto-peel goes through the shared rule (so the two can't drift apart).
     @Test func theSnipsAutoPeelIsTheSharedRule() {
-        for phase: PeelRule.Phase in [.streaming, .explained, .partsLook, .tourPrep, .tour, .buildingRequest] {
+        for phase: PeelRule.Phase in [.streaming, .explained, .buildingRequest] {
             for room in [true, false] {
-                let working = [.streaming, .explained, .partsLook, .tourPrep].contains(phase)
+                let working = [.streaming, .explained].contains(phase)
                 #expect(PeelRule.autoPeels(.init(phase: phase, work: .snip, hasRoom: room))
                         == PeelRule.holdPeels(.snip, stillWorking: working, hasRoom: room))
             }

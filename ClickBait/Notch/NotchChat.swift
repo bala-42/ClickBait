@@ -25,6 +25,12 @@ final class NotchChat {
     var plan: (String) async -> PendingWalkthrough? = { _ in nil }
     /// Looks a question up online: the question, the one before it, why (set by the app delegate).
     var lookUp: (String, String?, WebLookup.Reason) async -> AskCoordinator.WebLookupResult? = { _, _, _ in nil }
+    /// Reads words aloud with Deckhand's voice, and what to reply (set by the app delegate).
+    var read: (String) -> String = { _ in "" }
+    /// Stops that; false when nothing was being read.
+    var stopReading: () -> Bool = { false }
+    /// What's highlighted in the app in front (set by the app delegate).
+    var highlighted: () async -> String? = { nil }
     /// The last search's finds: "open the second one" acts on them.
     private var lastResults: [SmartSearch.Item] = []
 
@@ -40,6 +46,8 @@ final class NotchChat {
         var use: ChatSkill.Use?
         /// The page it's about. Like a screenshot, not kept on disk; only the latest goes along (the context is small).
         var page: SourcePage?
+        /// Its answer is read aloud (`ReadAloud`).
+        var reads = false
     }
     private var turns: [Turn] = []
     private var task: Task<Void, Never>?
@@ -86,14 +94,40 @@ final class NotchChat {
         let place = kept.firstIndex { $0.id == current }
         let saved = Saved(
             id: current, name: place.flatMap { kept[$0].name }, skill: model.skill?.name,
-            messages: model.messages.map { message in
-                let role = switch message.role { case .user: "user" case .assistant: "assistant" case .error: "error" }
-                return .init(role: role, text: message.text, results: message.results, tag: message.tag, step: message.step)
-            },
+            messages: model.messages.map(Self.saved),
             turns: turns.map { .init(role: $0.role, text: $0.text) })
         if let place { kept.remove(at: place) }
         kept.insert(saved, at: first ? 0 : place ?? 0)
         write()
+    }
+
+    /// How much of each pop-up chat is here already.
+    private var taken: [UUID: Int] = [:]
+
+    /// A chat summoned with the double tap is one of Lookup's too (user's ask, 2027-01-02): what's new in it is added
+    /// to its conversation here, which may have gone on by itself. Words only, like the others.
+    func take(_ messages: [ChatModel.Message], as id: UUID, skill: String?) {
+        let known = taken[id] ?? 0, new = messages.dropFirst(known)
+        guard !new.isEmpty, messages.contains(where: { $0.role == .user }) else { return }
+        guard !(id == current && model.isBusy) else { return }  // answering in it here: next time
+        let place = kept.firstIndex { $0.id == id }
+        guard place != nil || known == 0 else { return }  // deleted here: it stays deleted
+        taken[id] = messages.count
+        var said: [Saved.Said] = []
+        let fresh = messages.dropFirst(known > 0 && messages[known - 1].role == .user ? known - 1 : known)  // its question may be here already
+        for (ask, reply) in zip(fresh, fresh.dropFirst()) where ask.role == .user && reply.role == .assistant && reply.text != ReadAloud.reading {
+            said += [.init(role: "user", text: ask.text.isEmpty ? "/" + (ask.tag ?? "") : ask.text), .init(role: "assistant", text: reply.text)]
+        }
+        let old = place.map { kept.remove(at: $0) }
+        let all = Saved(id: id, name: old?.name, skill: skill, messages: (old?.messages ?? []) + new.map(Self.saved), turns: (old?.turns ?? []) + said)
+        kept.insert(all, at: 0)
+        if id == current { show(all) }
+        write()
+    }
+
+    private static func saved(_ message: ChatModel.Message) -> Saved.Message {
+        let role = switch message.role { case .user: "user" case .assistant: "assistant" case .error: "error" }
+        return .init(role: role, text: message.text, results: message.results, tag: message.tag, step: message.step)
     }
 
     private func write() {
@@ -315,6 +349,13 @@ final class NotchChat {
             await reply(Turn(role: "user", text: text, image: nil, use: use), thinking: thinking)
             return
         }
+        let reading = use == nil ? ReadAloud.ask(in: text) : nil
+        if use == nil, ReadAloud.isStop(text), stopReading() { return said("Stopped.") }
+        if let reading, !asked, let words = await wordsToRead(reading) {
+            guard !Task.isCancelled else { return }
+            return said(read(words))
+        }
+        guard !Task.isCancelled else { return }
         // Smart search, as in the overlay chat (it was lost when the notch got its own chat:
         // "now no smart search from vision memory?", 2026-11-02): finds on this Mac, not the model.
         if !asked, use == nil, let settings = searchSettings() {
@@ -365,9 +406,27 @@ final class NotchChat {
         let bare = !WebLookup.hasSubject(text), subjects = bare ? subjects : subjects.dropLast()
         let question = bare ? subjects.last ?? text : text, earlier = bare ? subjects.dropLast().last : subjects.last
         let online = model.internet?.isOn == true && (reason == .asked || !isPrivate)
-        await reply(Turn(role: "user", text: text, image: image, use: use, page: page), thinking: thinking,
+        await reply(Turn(role: "user", text: text, image: image, use: use, page: page, reads: reading != nil), thinking: thinking,
                     online: online ? reason.map { (question, earlier, $0) } : nil,
                     wantsWeb: !online && reason != nil, maybeScreen: need == .offer)
+    }
+
+    /// A reply of Deckhand's own, not part of what the model remembers.
+    private func said(_ reply: String) {
+        model.setAssistant(reply)
+        model.isBusy = false
+    }
+
+    /// What "read it aloud" means here, or nil when the model has to find or write it.
+    private func wordsToRead(_ ask: ReadAloud.Ask) async -> String? {
+        switch ask {
+        case .text(let words): return words
+        case .answer: return nil
+        case .existing(let pointing):
+            let last = turns.last { $0.role == "assistant" }?.text
+            if let last, !pointing { return last }
+            return await highlighted().flatMap { ReadAloud.pieces($0).isEmpty ? nil : $0 } ?? last
+        }
     }
 
     /// `online`: look this up first. `wantsWeb`: Internet Mode is off and it's a fact: about 2 in 18 were made up without a word of doubt (2026-12-27).
@@ -412,7 +471,7 @@ final class NotchChat {
                 let asksBack = asking.use?.lasts == true  // a question of its own: nothing to offer
                 if !asksBack, asking.image == nil, asking.page == nil, maybeScreen || ScreenNeed.admitsBlindness(reply) { model.offerLook() }
                 else if !asksBack, online == nil, model.internet != nil, !isPrivate, wantsWeb || WebLookup.admitsDoubt(reply) { model.offerLookUp() }
-                SoundCues.play(.answered)
+                if turn.reads { _ = read(reply) } else { SoundCues.play(.answered) }
             }
             turns.append(Turn(role: "assistant", text: reply, image: nil))
         } catch {
@@ -432,7 +491,8 @@ final class NotchChat {
         mistake only when it is one they are likely to make. Keep it to what helps most: short \
         paragraphs, under 180 words, no introduction and no summary. Use Markdown only for lists, key \
         words and code. Never invent facts, names, dates or numbers: leave out any you aren't sure of, \
-        and if you don't know or can't tell, say so in a few words. If an image comes with a message, it is a \
+        and if you don't know or can't tell, say so in a few words. Deckhand reads aloud itself when asked to \
+        ("read it aloud"): never say it can't or send the user to a Mac setting for it. If an image comes with a message, it is a \
         screenshot of the user's screen or a picture that they asked you to look at.
         """
 
@@ -479,6 +539,7 @@ final class NotchChat {
         if let last = turns.last, last.use == nil {
             if isThanks(last.text) { rule += "\n\n(Only thanks: answer in a few words.)" } else if turns.contains(where: { $0.role == "assistant" }) { rule += wantsMore(last.text) ? moreRule : followRule }
         }
+        if turns.last?.reads == true { rule += "\n\n" + ReadAloud.rule }
         let seen = turns.contains { $0.image != nil }, latestPage = turns.lastIndex { $0.page != nil }
         return [["role": "system", "content": system]] + turns.enumerated().map { index, turn in
             // Only the newest question's web pages: the context is small, and earlier answers hold what they said.

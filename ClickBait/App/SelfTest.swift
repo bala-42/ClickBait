@@ -9,7 +9,6 @@ import AppKit
 enum SelfTest: String, CaseIterable {
     // Run, then quit; launch side effects are skipped.
     case renderDock = "CLICKBAIT_RENDER_DOCK"
-    case tourBench = "CLICKBAIT_TOUR_BENCH"
     case askBench = "CLICKBAIT_ASK_BENCH"
     // Run inside a normal launch.
     case greeting = "CLICKBAIT_TEST_GREETING"
@@ -23,12 +22,10 @@ enum SelfTest: String, CaseIterable {
     case testDrive = "CLICKBAIT_TEST_DRIVE"
     case goThere = "CLICKBAIT_TEST_GOTHERE"
     case guidance = "CLICKBAIT_TEST_GUIDANCE"
-    case tourSteps = "CLICKBAIT_TOUR_STEPS"
 
     var summary: String {
         switch self {
         case .renderDock: "folder: render the agent dock to PNGs"
-        case .tourBench: "boxes file: benchmark parts tours (CLICKBAIT_TOUR_BENCH_OUT, _RUNS, _ONLY)"
         case .askBench: "sizes, e.g. 1280,896: benchmark screen answers (CLICKBAIT_ASK_BENCH_OUT, CLICKBAIT_ASK_RUNS)"
         case .greeting: "show the companion's greeting after 2 s"
         case .notch: "hover, open and close the notch, logging each (CLICKBAIT_TEST_NOTCH_HUD, _RENDER folder)"
@@ -41,7 +38,6 @@ enum SelfTest: String, CaseIterable {
         case .notchVoice: "the notch Ask card's voice: start, stop, dictation taking over, Esc; logs PASS/FAIL (no model)"
         case .goThere: "Chrome pid: \"go there!\" to a hidden tab, then checks it is focused and showing"
         case .guidance: "a labelled highlight and an armed arrow, checked end to end (=folder also renders it)"
-        case .tourSteps: "which parts-tour steps are on (A, C, D, E), for the tour benchmark"
         }
     }
 
@@ -65,7 +61,6 @@ enum SelfTest: String, CaseIterable {
             Log.app.notice("Self-test: \(requested.map(\.rawValue).joined(separator: ", "), privacy: .public)")
         }
         AgentDockRender.runIfRequested()  // renders and quits
-        if TourBench.runIfRequested(settings: settings) { return true }  // benchmarks tours, then quits
         return AskBench.runIfRequested(settings: settings)  // benchmarks screen answers, then quits
     }
 }

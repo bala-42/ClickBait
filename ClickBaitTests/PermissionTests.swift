@@ -28,11 +28,11 @@ struct PermissionTests {
         }
     }
 
-    /// The whole page, to look at (ClickBaitTests-notch/permissions.png).
-    @Test func thePageDraws() async throws {
+    /// The whole page, to look at (ClickBaitTests-notch/permissions.png), and the voices' (voice.png).
+    @Test(arguments: [SettingsPage.permissions, .voice]) func thePageDraws(page: SettingsPage) async throws {
         let settings = AppSettings()
         let view = SettingsView(settings: settings, speech: SpeechModelManager(settings: settings), speaker: Speaker(settings: settings), searxng: SearXNGStatus(fetcher: settings.web),
-                                permissions: PermissionsManager(), startPage: .permissions, returnLabel: "Home", onBack: {}, onCollapse: {})
+                                permissions: PermissionsManager(), startPage: page, returnLabel: "Home", onBack: {}, onCollapse: {})
         let host = NSHostingView(rootView: view.frame(width: 860, height: 1150).background(Color.white).environment(\.colorScheme, .light))
         host.frame = CGRect(x: 0, y: 0, width: 860, height: 1150)
         let window = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: 860, height: 1150), styleMask: .borderless, backing: .buffered, defer: false)
@@ -45,6 +45,6 @@ struct PermissionTests {
         host.layoutSubtreeIfNeeded()
         let folder = FileManager.default.temporaryDirectory.appending(path: "ClickBaitTests-notch")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try #require(host.sharpRep()).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "permissions.png"))
+        try #require(host.sharpRep()).representation(using: .png, properties: [:])?.write(to: folder.appending(path: "\(page.rawValue).png"))
     }
 }
