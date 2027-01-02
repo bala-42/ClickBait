@@ -506,11 +506,15 @@ enum AXInspector {
                           fontName: font?["AXFontName"] as? String, fontSize: (font?["AXFontSize"] as? NSNumber)?.doubleValue)
     }
 
-    /// The words in the window around the field being typed in, without the field's own. Off the main thread.
+    /// The words in the window around the field being typed in, without the field's own. Off the main thread, and a
+    /// little at a time: the app answers on the thread it draws typing with. Nil once its task is cancelled.
     static func textAroundField(pid: pid_t) -> String? {
         guard isTrusted else { return nil }
         let app = element(appElement(pid))
-        return app.element(kAXFocusedWindowAttribute).map { windowText($0, focused: app.element(kAXFocusedUIElementAttribute)) }
+        let text = app.element(kAXFocusedWindowAttribute).map {
+            windowText($0, focused: app.element(kAXFocusedUIElementAttribute), budget: 4, rest: 0.008)
+        }
+        return Task.isCancelled ? nil : text
     }
 
     /// The app's focused window on the current desktop (Quartz), for placing the chat.
@@ -990,12 +994,13 @@ extension AXInspector {
     /// The window's words, in reading order as far as Accessibility gives them (static text and
     /// text areas), those nearest the cursor when there are many (a mail app's list comes first, the open
     /// message last); a short time budget so the press never waits on a huge page.
-    private static func windowText(_ window: AXElement, focused: AXElement?, budget: TimeInterval = 0.35) -> String {
+    private static func windowText(_ window: AXElement, focused: AXElement?, budget: TimeInterval = 0.35, rest: TimeInterval = 0) -> String {
         let deadline = Date().addingTimeInterval(budget)
         var parts: [String] = []
         var total = 0
         var stack = [window], cursorAt: Int?
-        while let element = stack.popLast(), Date() < deadline, total < 10 * DictationWriting.maxScreen {
+        while let element = stack.popLast(), Date() < deadline, !Task.isCancelled, total < 10 * DictationWriting.maxScreen {
+            if rest > 0 { Thread.sleep(forTimeInterval: rest) }
             let role = element.string(kAXRoleAttribute) ?? ""
             if role == "AXSecureTextField" { continue }
             // The field itself is sent on its own.

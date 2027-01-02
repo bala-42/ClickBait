@@ -27,7 +27,8 @@ busy or answering. Off until switched on in Settings ▸ General; "On battery to
 
 **What it goes by (user's ask, 2026-12-31).** The text before the caret, and before that the window's text around the field
 (`AXInspector.textAroundField`: up to 900 characters nearest the field, read once a field and again every 3 minutes, off the main
-thread, used from the next pause on) and, with "Remember how I write" on, up to 600 characters of what the user wrote before
+thread, used from the next pause on; only after 1.5 s without a key, 8 ms between pieces, and stopped by the next key: an app answers on
+the thread it draws typing with, and in WhatsApp each message sent starts a new field, user's report, 2027-01-02) and, with "Remember how I write" on, up to 600 characters of what the user wrote before
 (`SentenceCompletion.prompt`). "Hi Priya, great, I will book the" gave "meeting with you." alone and "Merlion room and send out
 invites" with both; the first words in a field take about 0.4 s longer, the rest don't (Ollama keeps the part that stays the same).
 

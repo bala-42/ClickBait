@@ -65,6 +65,48 @@ struct SentenceFinisherTests {
         finisher.hide()
     }
 
+    /// The window is read once the typing stops, and a key stops the reading (user's report, 2027-01-02: WhatsApp typed slowly).
+    @Test func theWindowIsReadOnlyWhenTypingStops() async throws {
+        final class Reads: @unchecked Sendable {
+            private let lock = NSLock()
+            private var all = (begun: 0, stopped: 0)
+            var seen: (begun: Int, stopped: Int) { lock.withLock { all } }
+            func begin() -> Int { lock.withLock { all.begun += 1; return all.begun } }
+            func stop() { lock.withLock { all.stopped += 1 } }
+        }
+        let finisher = SentenceFinisher(), reads = Reads()
+        finisher.reads = { _ in
+            // The first goes on until it's stopped.
+            guard reads.begin() == 1 else { return "Priya: lunch at one?" }
+            for _ in 0..<1000 {
+                if Task.isCancelled { reads.stop(); return nil }
+                Thread.sleep(forTimeInterval: 0.01)
+            }
+            return nil
+        }
+        func until(_ done: () -> Bool) async throws {
+            for _ in 0..<80 where !done() { try await Task.sleep(for: .milliseconds(100)) }
+        }
+        for text in ["H", "Hi", "Hi P", "Hi Pr"] {
+            finisher.typed("x", isShortcut: false)
+            finisher.follow(text, pid: 1, app: "WhatsApp")
+            try await Task.sleep(for: .milliseconds(450))
+        }
+        #expect(reads.seen.begun == 0, "read while typing")
+        try await until { reads.seen.begun == 1 }
+        #expect(reads.seen.begun == 1)
+        finisher.typed("i", isShortcut: false)
+        try await until { reads.seen.stopped == 1 }
+        #expect(reads.seen.stopped == 1, "a key didn't stop it")
+        // Stopped half way, it's read again at the next rest, and then not again.
+        finisher.follow("Hi Pri", pid: 1, app: "WhatsApp")
+        try await until { reads.seen.begun == 2 }
+        try await Task.sleep(for: .milliseconds(500))
+        finisher.follow("Hi Priy", pid: 1, app: "WhatsApp")
+        try await Task.sleep(for: .milliseconds(1800))
+        #expect(reads.seen.begun == 2 && reads.seen.stopped == 1)
+    }
+
     @Test func escapeOnlyHidesThem() {
         let (finisher, typed) = finisher(" payment to Friday.")
         #expect(finisher.take(.hide) && finisher.offered == nil && typed().isEmpty && !finisher.take(.hide))

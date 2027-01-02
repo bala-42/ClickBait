@@ -46,6 +46,9 @@ final class SentenceFinisher {
         var now: String, near: String? = nil, readAt: ContinuousClock.Instant? = nil
     }
     private var field: Field?
+    /// Reading the window's text, which waits for the typing to stop and gives way to the next key.
+    private var around: Task<Void, Never>?
+    var reads: @Sendable (pid_t) -> String? = { AXInspector.textAroundField(pid: $0) }
     private var keeping: Task<Void, Never>?
     /// The letters typed since the last look, so the first ones in a field count as the user's.
     private var letters = ""
@@ -55,6 +58,7 @@ final class SentenceFinisher {
     // MARK: Keys (called inside the event tap: quick)
 
     func take(_ key: Key) -> Bool {
+        around?.cancel()
         guard let offered else { return false }
         switch key {
         case .hide: hide()
@@ -70,6 +74,7 @@ final class SentenceFinisher {
     }
 
     func typed(_ characters: String, isShortcut: Bool) {
+        around?.cancel()
         if let offered, !isShortcut, let rest = SentenceCompletion.rest(of: offered, typed: characters) {
             return advance(over: characters, to: rest)
         }
@@ -166,12 +171,20 @@ final class SentenceFinisher {
     }
 
     /// The window's text, read once and again every 3 minutes; it's used from the next pause on, so this one isn't held up.
+    /// Only after 1.5 s without a key: each message sent starts a new field, and reading WhatsApp's window as the next
+    /// was being typed held up its letters (user's report, 2027-01-02).
     private func readAround() {
+        around?.cancel()
         guard let field, field.readAt.map({ ContinuousClock.now - $0 > .seconds(180) }) ?? true else { return }
-        self.field?.readAt = .now
-        Task { [weak self] in
-            let text = await Task.detached(priority: .userInitiated) { AXInspector.textAroundField(pid: field.pid) }.value
-            if self?.field?.id == field.id { self?.field?.near = text }
+        around = Task { [weak self, reads] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled, self?.field?.id == field.id else { return }
+            let started = ContinuousClock.now, reading = Task.detached(priority: .utility) { reads(field.pid) }
+            let text = await withTaskCancellationHandler { await reading.value } onCancel: { reading.cancel() }
+            guard !Task.isCancelled, let self, self.field?.id == field.id else { return }
+            self.field?.near = text
+            self.field?.readAt = .now
+            Log.input.info("Finish: window read in \(String(describing: ContinuousClock.now - started), privacy: .public)")
         }
     }
 
