@@ -47,10 +47,11 @@ extension AskCoordinator {
     /// slower than `Dictation.tidyLimit` or fails; the caller then uses the raw words.
     /// fn+⌃ writing: the request carried out by the local model; nil when it couldn't (never
     /// the raw request, which isn't text to type).
-    func writeDictation(_ instruction: String, subject: String?, screen: String?, app: String?, like: [String] = []) async -> String? {
+    func writeDictation(_ instruction: String, subject: String?, screen: String?, app: String?, like: [String] = [], isCommand: Bool = false) async -> String? {
         var ask = AskRequest(question: "", screenshotJPEG: Data(), screenshotWidth: 0, screenshotHeight: 0,
                              context: ScreenContext(appName: app), selectedText: nil)
         ask.writeInstruction = instruction
+        ask.writeCommand = isCommand
         ask.writeSubject = subject
         ask.writeAs = AppSettings.callsYou()
         ask.writeLike = like

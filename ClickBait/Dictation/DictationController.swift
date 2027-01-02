@@ -98,7 +98,8 @@ final class DictationController {
         }
         let plan = DictationWriting.plan(heard: heard, hasSelection: target.selectedText != nil, hasLastResult: recent != nil,
                                          fieldHasText: !(target.fieldText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                                         toAssistant: Dictation.talksToAssistant(app: app?.localizedName, windowTitle: target.windowTitle))
+                                         toAssistant: Dictation.talksToAssistant(app: app?.localizedName, windowTitle: target.windowTitle),
+                                         inTerminal: Dictation.Style(app: app?.localizedName) == .code)
         let note = noteTarget()
         if note == nil, case .write(let instruction, let subject) = plan {
             await writeForUser(instruction, subject: subject, target: target, recent: recent, started: started)
@@ -156,18 +157,24 @@ final class DictationController {
         case .selection: target.selectedText
         case .lastResult: recent
         case .field: target.fieldText
-        case .screen: nil
+        case .screen, .command: nil
         }
-        guard let written = await coordinator.writeDictation(instruction, subject: reworked, screen: target.windowText,
+        let isCommand = subject == .command
+        guard var written = await coordinator.writeDictation(instruction, subject: reworked, screen: target.windowText,
                                                              app: app?.localizedName,
-                                                             like: writing?.memory.examples(app: app?.localizedName, subject: instruction) ?? []) else {
+                                                             like: writing?.memory.examples(app: app?.localizedName, subject: instruction) ?? [],
+                                                             isCommand: isCommand) else {
             overlay.show(.error("Couldn't write that. Try again, or start with \"type\" to type your words."))
             Log.ask.notice("Dictation: writing failed (\(subject.rawValue, privacy: .public))")
             return
         }
         let pid = app?.processIdentifier
         let sameApp = app != nil && NSWorkspace.shared.frontmostApplication?.processIdentifier == pid
-        let delivery = Dictation.delivery(role: target.role, subrole: target.subrole, editable: target.editable, sameApp: sameApp)
+        var delivery = Dictation.delivery(role: target.role, subrole: target.subrole, editable: target.editable, sameApp: sameApp)
+        if isCommand {
+            written = ShellCommand.clean(written) ?? written
+            if !ShellCommand.isSafeToPaste(written) { delivery = .copyOnly }
+        }
         // The selection is already selected; the last result or the draft get selected now.
         var replacing = subject == .selection
         if delivery == .paste, subject == .lastResult || subject == .field {
@@ -177,9 +184,9 @@ final class DictationController {
         overlay.clearAction()
         switch delivery {
         case .paste:
-            Clipboard.paste(replacing ? written : Dictation.joined(written, after: target.textBeforeCaret))
-            if let pid { lastWritten = (written, pid, Date()) }
-            overlay.showDone("written ✓ · ⌘Z to undo")
+            Clipboard.paste(replacing || isCommand ? written : Dictation.joined(written, after: target.textBeforeCaret))
+            if let pid, !isCommand { lastWritten = (written, pid, Date()) }
+            overlay.showDone(isCommand ? "written ✓ · check it, then ↩" : "written ✓ · ⌘Z to undo")
         case .copyOnly:
             Clipboard.copy(written)
             overlay.showDone("written · ⌘V to paste")

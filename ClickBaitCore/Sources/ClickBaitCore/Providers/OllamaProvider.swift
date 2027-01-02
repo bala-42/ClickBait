@@ -245,6 +245,7 @@ public struct OllamaProvider: LLMProvider {
         if ask.routeIntent { options["num_predict"] = 40 }
         if let heard = ask.dictation { options["num_predict"] = 40 + heard.count / 2 }
         if ask.writeInstruction != nil { options["num_predict"] = 2_000; options["temperature"] = 0.4 }
+        if ask.writeCommand { options["num_predict"] = 300; options["temperature"] = 0 }
         // ~9 tokens a mark ("12": "Neptune",); 15 marks took 138.
         if !ask.markNames.isEmpty { options["num_predict"] = max(partsReplyTokens, ask.markCount * 14) }
         return options

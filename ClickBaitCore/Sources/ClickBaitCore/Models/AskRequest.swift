@@ -101,6 +101,8 @@ public struct AskRequest: Sendable {
     /// fn+⌃ writing (`DictationWriting`, `Prompt.writingSystem`): the request as said, the text
     /// it works on (a selection, the draft, the last result) and the window's text for context.
     public var writeInstruction: String?
+    /// It asks for a terminal command (`Prompt.commandSystem`).
+    public var writeCommand = false
     /// Whom it's written as: an email is signed with it.
     public var writeAs: String?
     public var writeSubject: String?

@@ -16,6 +16,8 @@ public enum DictationWriting {
         case field
         /// Nothing to rework: written new at the caret, from what's on screen (the email it replies to).
         case screen
+        /// A command for the terminal (`ShellCommand`): typed at the caret, never run.
+        case command
     }
 
     public enum Plan: Sendable, Equatable {
@@ -44,13 +46,14 @@ public enum DictationWriting {
 
     /// `toAssistant`: the field is a prompt to an AI or a terminal (`Dictation.talksToAssistant`), where
     /// "write a test" and "make it blue" are the words to type, not a request for Deckhand.
-    public static func plan(heard: String, hasSelection: Bool, hasLastResult: Bool, fieldHasText: Bool, toAssistant: Bool = false) -> Plan {
+    public static func plan(heard: String, hasSelection: Bool, hasLastResult: Bool, fieldHasText: Bool, toAssistant: Bool = false, inTerminal: Bool = false) -> Plan {
         let said = ImpliedPointer.normalized(heard).split(separator: " ").map(String.init)
         // "type …": always the words, as said.
         if said.first == "type" {
             let rest = heard.drop { !$0.isWhitespace }.trimmingCharacters(in: .whitespaces)
             return .type(rest.isEmpty ? heard : rest)
         }
+        if inTerminal, ShellCommand.isAsked(heard) { return .write(instruction: heard, subject: .command) }
         let words = Array(said.drop { politeness.contains($0) })
         guard let first = words.first else { return .type(heard) }
         let text = " " + words.joined(separator: " ") + " "

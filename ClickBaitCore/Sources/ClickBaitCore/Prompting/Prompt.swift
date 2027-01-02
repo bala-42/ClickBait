@@ -93,7 +93,8 @@ public enum Prompt {
     /// The system prompt for a request: the normal one, or the close-up locate one.
     public static func system(for request: AskRequest) -> String {
         let text: String
-        if request.writeInstruction != nil { text = writingSystem }
+        if request.writeCommand { text = commandSystem }
+        else if request.writeInstruction != nil { text = writingSystem }
         else if request.dictation != nil { text = dictationSystem }
         else if request.routeIntent { text = routeSystem }
         else if request.lookupQuery { text = lookupSystem }
@@ -306,6 +307,7 @@ public enum Prompt {
     public static func userText(for request: AskRequest) -> String {
         if request.lookupQuery { return lookupText(for: request) }
         if let instruction = request.writeInstruction {
+            if request.writeCommand { return "App: \(request.context.appName ?? "Terminal")\n\nRequest: \(instruction)" }
             let document = request.writeSubject == nil && DictationWriting.isDocument(instruction)
             let style = document ? DictationWriting.documentStyle : Dictation.Style(app: request.context.appName).instruction
             return ["App: \(request.context.appName ?? "unknown")", "Style: \(style)",
@@ -539,6 +541,24 @@ public enum Prompt {
 
     /// fn+⌃ writing (text only): the user's spoken request carried out, the result typed into
     /// their app in place of the text it reworks, or at the caret.
+    public static let commandSystem = """
+        You write the exact command someone asks for, which Deckhand types into their terminal on a Mac (zsh). They read it \
+        and run it themselves.
+
+        Reply with ONLY one JSON object: {"text": "..."}
+        - "text" is the command and nothing else, on ONE line: no explanation, no comment, no "$", no backticks.
+        - The request was spoken, in any language, and may be misheard ("pie thon", "get status"): work out what was meant. \
+        The command itself is always real, working syntax.
+        - If a language or tool is named (Python, Node, SQL, git, docker, PowerShell, a regex…), write it for that. Asked for \
+        code, one line of it that runs from the terminal (python3 -c '…', node -e '…'). Asked for SQL or a regex, just that.
+        - A Mac's own tools: python3, not python; BSD options, never the Linux ones, which fail here: ps aux -m sorts by memory \
+        and ps aux -r by CPU (never --sort), sed -i '' edits a file, date -v-1d is yesterday; brew, not apt.
+        - The simplest command that does it. A name or path that wasn't said gets a plain stand-in (file.txt, FOLDER). Never \
+        delete, overwrite, use sudo or force anything unless the request needs it.
+        Examples: "the command to check Python version" {"text": "python3 --version"}; "what's using port 3000" \
+        {"text": "lsof -i :3000"}; "the three busiest processes" {"text": "ps aux -r | head -n 4"}; "el comando para ver los archivos ocultos" {"text": "ls -a"}.
+        """
+
     public static let writingSystem = """
         You write text for the user, which Deckhand then types into the app they're using.
 
